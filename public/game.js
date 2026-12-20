@@ -21,7 +21,7 @@ import {corners,damagedGrip,suspensionStep,boxContact,closest,massOf,resolveImpa
 import {createCrashEffects} from '/crash-effects.js';
 import {bindStreetProps,buildPartitions,loadPanel,resistance,pedestrianPhysics} from '/crash-world.js';
 import {dressWaterfront,lagoonBirds} from '/waterfront.js';
-import {displaySettings,turnPhone} from "/boot.js";
+import {displaySettings,turnPhone,launchFull,toggleFull} from "/boot.js";
 import {bindStick,mobileScale,graphicsProfile} from '/touch.mjs';
 import {assetURL,buildingRuns,actorIndices,actorDetail,tileHarbour} from '/render-budget.js';
 import {streetLens,createPortraitLens} from '/portrait.js';
@@ -2676,6 +2676,8 @@ function enterCity(){
     field.reportValidity();return;
   }
   if(active||turnPhone.open)return;
+  field.blur();
+  launchFull();
   save.playerName=name;
   quay.decorate(life.story,name);quay.setFlat(life.air);
   avatar.removeFromParent();
@@ -2929,10 +2931,7 @@ get('touchFull').hidden=!document.fullscreenEnabled;
 get('touchFull').onclick=async()=>{
   touchMenu.close();
   try{
-    if(document.fullscreenElement){await document.exitFullscreen();return;}
-    await document.documentElement.requestFullscreen();
-    // iOS and embedded web views may only support manual rotation.
-    await screen.orientation?.lock?.('landscape').catch(()=>{});
+    await toggleFull();
   }catch{boardingHint('Full screen unavailable in this browser');}
 };
 for(const button of get('cityTouch').querySelectorAll('[data-key]')) {

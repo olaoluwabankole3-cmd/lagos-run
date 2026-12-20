@@ -528,3 +528,5 @@ footer span{white-space:nowrap}
 #deviceTools #deviceLong,#deviceTools #deviceApply{color:var(--green);border:1px solid #b9ed633d}
 #deviceTools #deviceResult{white-space:pre-line;margin:14px 0 4px}
 body[data-solo] #pair,body[data-solo] [data-open="pair"]{display:none!important}
+#titleFull{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));padding:11px 14px;background:#071e21dc;color:#fff7e7;border:1px solid #ffffff52;border-radius:7px;font:600 14px Arial,sans-serif;z-index:1}
+#titleFull[hidden]{display:none}

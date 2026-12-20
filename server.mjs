@@ -19,6 +19,9 @@ import {serveUnrealApi,unrealPageHeaders} from './unreal/web.mjs';
 
 const optimizedFleet=['camry','danfo','g63','range','boat'];
 const files = new Map([
+  ['/game.webmanifest',['public/game.webmanifest','application/manifest+json']],
+  ['/lagos-run.svg',['public/lagos-run.svg','image/svg+xml']],
+  ...[192,512].map(n=>['/lagos-'+n+'.png',['public/lagos-'+n+'.png','image/png']]),
   ...['actors',...optimizedFleet].map(id=>['/models/performance/'+id+'.bin',['public/models/performance/'+id+'.bin','application/octet-stream']]),
   ...['world-index.mjs','world-stream.mjs'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
   ['/traffic.mjs',['public/traffic.mjs','text/javascript']],

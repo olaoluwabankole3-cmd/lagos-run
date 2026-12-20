@@ -1,6 +1,31 @@
 import {progress} from '/recovery.mjs';
 import {landscapeGate} from '/touch.mjs';
 export const turnPhone=landscapeGate();
+const titleFull=document.getElementById('titleFull');
+const touch=matchMedia('(pointer:coarse)');
+const installed=matchMedia('(display-mode: fullscreen)');
+let exited=false;
+function syncFull(){
+  const full=!!document.fullscreenElement;
+  titleFull.hidden=!touch.matches||!document.fullscreenEnabled||(!full&&installed.matches);
+  titleFull.textContent=full?'Exit full screen':'Full screen';
+  document.getElementById('touchFull').textContent=titleFull.textContent;
+}
+document.addEventListener('fullscreenchange',()=>{
+  exited=!document.fullscreenElement;
+  syncFull();
+});
+syncFull();
+export async function toggleFull(){
+  if(document.fullscreenElement)return document.exitFullscreen();
+  await document.documentElement.requestFullscreen({navigationUI:'hide'});
+  try{await screen.orientation?.lock?.('landscape');}catch{/* Manual rotation remains available. */}
+}
+export function launchFull(){
+  if(touch.matches&&!exited&&document.fullscreenEnabled&&!document.fullscreenElement&&!installed.matches)
+    toggleFull().catch(()=>{}); // A declined request must never prevent play.
+}
+titleFull.onclick=()=>toggleFull().catch(()=>{titleFull.textContent='Unavailable';});
 const nameField=document.getElementById('playerName');
 try {
   const name=JSON.parse(progress.getItem('lagos-run:foundation'))?.playerName;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lagos Run</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><link rel="preload" as="image" href="/lagos-sunset.webp"><link rel="preload" as="font" href="/anton.ttf" type="font/ttf" crossorigin><script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lagos Run</title><link rel="manifest" href="/game.webmanifest"><meta name="theme-color" content="#071f22"><link rel="icon" href="/lagos-run.svg"><link rel="stylesheet" href="/style.css"><link rel="preload" as="image" href="/lagos-sunset.webp"><link rel="preload" as="font" href="/anton.ttf" type="font/ttf" crossorigin><script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
 <script type="application/json" id="assetURLs">{}</script>
 <link rel="modulepreload" href="/three.core.js">
 <link rel="modulepreload" href="/three.module.js">
@@ -87,6 +87,7 @@
 <dialog id="intro" aria-label="Lagos Run">
   <div class="titleScreen">
     <div class="titleLocation"><span class="flag"></span>Lagos Island, Nigeria</div>
+    <button id="titleFull" type="button" hidden>Full screen</button>
     <section class="titleMenu">
       <h1 tabindex="-1" autofocus>Lagos <span>Run</span></h1>
       <form id="welcome" autocomplete="off">
