@@ -136,8 +136,24 @@ if(process.argv.includes('--static')){
     await mkdir(dirname('dist'+url),{recursive:true});
     await copyFile(path,'dist'+url);
   }
-  const html=(await launchPage(files,models)).replace('<body class="game">','<body class="game" data-solo>');
+  const {createHash}=await import('node:crypto');
+  const hash=data=>createHash('sha256').update(data).digest('hex');
+  await copyFile('public/offline-worker.js','dist/offline-worker.js');
+  await copyFile('public/offline.js','dist/offline.js');
+  const entries=[];
+  for(const path of [...assets.keys(),'/offline.js']){
+    const bytes=await readFile('dist'+path);
+    entries.push([path,bytes.length,hash(bytes)]);
+  }
+  const bytes=entries.reduce((n,e)=>n+e[1],0);
+  const template=await launchPage(new Map([...files].filter(([url])=>!url.startsWith('/unreal/'))),models);
+  const release=hash(template+JSON.stringify(entries)).slice(0,20);
+  const html=template.replace('<body class="game">','<body class="game" data-solo data-release="'+release+'">')
+    .replace('<!--offline-size-->',Math.ceil((bytes+Buffer.byteLength(template)+512)/1e6)+' MB')
+    .replace('</body>','<script type="module" src="/offline.js"></script></body>');
   await writeFile('dist/index.html',html);
+  entries.push(['/',Buffer.byteLength(html),hash(html)]);
+  await writeFile('dist/offline-list.json',JSON.stringify({release,bytes:bytes+Buffer.byteLength(html),files:entries}));
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');
   process.exit(0);

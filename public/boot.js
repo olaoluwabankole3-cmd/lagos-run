@@ -81,11 +81,11 @@ function showFailure(message) {
   retry.type='button';
   retry.textContent='Reload game';
   function checkConnection(){
-    retry.disabled=!navigator.onLine;
+    retry.disabled=!navigator.onLine&&!document.body.dataset.offlineReady;
     retry.textContent=retry.disabled?'Waiting for connection…':'Reload game';
   }
   checkConnection();
-  for(const event of ['online','offline'])addEventListener(event,checkConnection);
+  for(const event of ['online','offline','packready'])addEventListener(event,checkConnection);
   retry.onclick=()=>location.reload();
   const gallery=document.createElement('a');
   gallery.href='/characters/tare';

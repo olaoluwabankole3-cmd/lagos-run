@@ -85,14 +85,19 @@ export function landscapeGate(){
 // worst interval per window so a single shader compile cannot cut detail.
 export function mobileScale(initial=1,desktop=false,profile){
   const fastTarget=profile?profile.target===60:desktop;
-  let tier=profile?.tier??0,elapsed=0,count=0,worst=0,fast=0,boost=false;
-  function reset(){elapsed=count=worst=fast=0;}
+  let tier=profile?.tier??0,elapsed=0,count=0,worst=0,fast=0,boost=false,slowFrames=0;
+  function reset(){elapsed=count=worst=fast=slowFrames=0;}
   return {
     get tier(){return tier;},
-    get value(){return boost?(initial>1?1.25:1.12):Math.max(.66,initial*[1,.88,.76,.66][tier]);},
+    get value(){return boost?(initial>1?1.45:1.12):Math.max(.66,initial*[1,.88,.76,.66][tier]);},
     sample(dt){
       if(!Number.isFinite(dt)||dt<=0)return false;
       const value=Math.min(.12,dt);
+      // Drop extra resolution quickly when turning into a busy street.
+      if(boost){
+        slowFrames=value>(fastTarget?.027:.046)?slowFrames+1:0;
+        if(slowFrames>=3){boost=false;reset();return true;}
+      }
       elapsed+=value;worst=Math.max(worst,value);
       if(++count<10||elapsed<.5)return false;
       const average=(elapsed-worst)/(count-1);
@@ -100,7 +105,7 @@ export function mobileScale(initial=1,desktop=false,profile){
       const before=tier,wasBoost=boost;
       fast=average<(fastTarget?.0185:.024)?fast+1:0;
       if(average>(fastTarget?.022:.037)){
-        if(boost)boost=false;
+        if(boost){boost=false;slowFrames=0;}
         else tier=Math.min(3,tier+(average>.055?2:1));
       }else if(fast>=7){
         if(tier)tier--;

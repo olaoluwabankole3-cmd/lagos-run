@@ -68,3 +68,14 @@ test('quick sessions avoid false trend claims and keep smooth manual quality',()
  assert.equal(report.quality,'high');
  assert.equal(report.summary.fps,50);
 });
+
+test('fast phones earn extra detail and shed it on sustained frame drops',()=>{
+ const p=graphicsProfile({cores:8,memory:8,mobile:true,textureSize:8192,floatColor:true});
+ const scale=mobileScale(p.scale,false,p);
+ for(let i=0;i<250;i++)scale.sample(1/60);
+ assert.equal(scale.value,1.45);
+ scale.sample(.05);
+ assert.equal(scale.value,1.45);
+ scale.sample(.05);scale.sample(.05);
+ assert.equal(scale.value,p.scale);
+});

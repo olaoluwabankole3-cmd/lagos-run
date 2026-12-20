@@ -72,11 +72,11 @@ let saveInterval=0;
 let graphicsLost=false,fatal=false;
 function sessionStatus(){
   const banner=get('sessionStatus');
-  banner.textContent=[!storageReady?'Progress could not be saved':'',!navigator.onLine?'Offline · city detail paused':''].filter(Boolean).join(' · ');
+  banner.textContent=[!storageReady?'Progress could not be saved':'',!navigator.onLine&&!document.body.dataset.offlineReady?'Offline · city detail paused':''].filter(Boolean).join(' · ');
   banner.hidden=!banner.textContent;
-  get('recoverReload').disabled=!navigator.onLine;
+  get('recoverReload').disabled=!navigator.onLine&&!document.body.dataset.offlineReady;
 }
-for(const event of ['online','offline'])addEventListener(event,sessionStatus);
+for(const event of ['online','offline','packready'])addEventListener(event,sessionStatus);
 sessionStatus();
 function persist(){
   if(fatal)return;

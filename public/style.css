@@ -530,3 +530,10 @@ footer span{white-space:nowrap}
 body[data-solo] #pair,body[data-solo] [data-open="pair"]{display:none!important}
 #titleFull{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));padding:11px 14px;background:#071e21dc;color:#fff7e7;border:1px solid #ffffff52;border-radius:7px;font:600 14px Arial,sans-serif;z-index:1}
 #titleFull[hidden]{display:none}
+#offlineButton[hidden],#offlineDialog [hidden]{display:none}
+#offlineButton{color:var(--green)}
+#offlineButton:before{content:"↓";font-size:18px}
+#offlineDialog p{font:15px/1.5 Arial,sans-serif;margin:12px 0}
+#offlineProgress{width:100%;accent-color:var(--green);margin-bottom:9px}
+#offlineInstall{background:transparent;color:var(--green);padding:12px 0;width:100%}
+@media(max-height:510px){.titleUtilities{gap:16px}.titleUtilities button{font-size:13px;gap:6px}#offlineDialog{padding:15px 22px}}

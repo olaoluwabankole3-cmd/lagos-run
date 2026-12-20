@@ -115,6 +115,7 @@ export async function loadBlenderCity({software=false,mobile=false,compactAssets
   const base=prepare(city);
   const stream=streamTiles(split?worldIndex:[],{
     software,
+    online:()=>navigator.onLine||!!document.body.dataset.offlineReady,
     async load(id,signal){
       const response=await fetch(assetURL('/models/world/'+id+'.glb'),{signal});
       if(!response.ok)throw Error('Tile HTTP '+response.status);

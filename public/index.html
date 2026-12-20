@@ -84,6 +84,14 @@
 <div id="controlList"><span><kbd>W A S D</kbd> Move</span><span><kbd>X</kbd> Walk / run</span><span><kbd>SHIFT</kbd> Sprint</span><span><kbd>Z</kbd> Crouch</span><span><kbd>L</kbd> Crawl</span><span><kbd>C</kbd> Roll</span><span><kbd>SPACE</kbd> Jump / drift</span><span><kbd>F</kbd> Enter / exit</span><span><kbd>E</kbd> Talk</span><span><kbd>Q</kbd> Fire</span><span><kbd>P</kbd> Pursuit</span><span><kbd>J</kbd> Radio</span><span><kbd>I</kbd> Phone</span><span><kbd>M</kbd> Map</span><span><kbd>V</kbd> Centre camera</span><span><kbd>R</kbd> Return to checkpoint</span><span><kbd>T</kbd> Profile &amp; clock</span><span><kbd>B</kbd> Camera</span></div>
 <p id="touchGuide"><b>Move</b> with your left thumb. Push a little to walk, farther to run and past the ring to sprint. Swipe the scene with your right thumb to look around. Double-tap to centre the camera.<br><br><b>Interact</b> using the gold buttons near people, doors and vehicles. Tap the minimap for your next destination.<br><br><b>Drive</b> by steering left or right with the stick. Hold Gas to accelerate or Brake to stop and reverse. Use the pause button for your garage, settings and checkpoint.<br><br><b>Island phone</b> opens stories, contacts and Play together. Taking an occupied vehicle starts a pursuit. During a pursuit you can surrender on the phone for a reduced fine.</p></dialog>
 
+<dialog id="offlineDialog" aria-labelledby="offlineTitle">
+  <button class="close" id="offlineClose" aria-label="Close">×</button>
+  <div class="eyebrow">Lagos Run</div><h2 id="offlineTitle">Play offline</h2>
+  <p id="offlineText" role="status">Save the single-player game on this device (about <!--offline-size-->). Use Wi-Fi and keep this page open until the download finishes.</p>
+  <progress hidden id="offlineProgress"></progress>
+  <button id="offlineAction" class="primary">Download game</button>
+  <button id="offlineInstall" hidden>Install app</button>
+</dialog>
 <dialog id="intro" aria-label="Lagos Run">
   <div class="titleScreen">
     <div class="titleLocation"><span class="flag"></span>Lagos Island, Nigeria</div>
@@ -98,6 +106,7 @@
       <p id="cityLoading" role="status">Loading Lagos Island…</p>
     </section>
     <div class="titleUtilities">
+      <button id="offlineButton" hidden>Play offline</button>
       <button id="showControls"><span aria-hidden="true" class="helpIcon">?</span>Controls</button>
       <button id="openDisplay"><i class="displayIcon" aria-hidden="true"></i>Graphics</button>
     </div>
