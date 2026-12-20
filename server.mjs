@@ -154,6 +154,8 @@ if(process.argv.includes('--static')){
   await writeFile('dist/index.html',html);
   entries.push(['/',Buffer.byteLength(html),hash(html)]);
   await writeFile('dist/offline-list.json',JSON.stringify({release,bytes:bytes+Buffer.byteLength(html),files:entries}));
+  // Standalone review clip. Keep it outside the offline game manifest.
+  await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');
   process.exit(0);

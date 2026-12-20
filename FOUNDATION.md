@@ -441,3 +441,11 @@ Tare and ten citizen meshes use per-model eye positions in pre-animation mesh co
 These are approximations. Baked shadows and texture resolution still affect the result, especially on compact assets. Recalibrate landmarks if a model is replaced or its local coordinates change.
 
 Build and serve as for 12.1. Run `SHOTS=docs/cast node tests/portraits-browser.mjs` and repeat with `MOBILE=1 SHOTS=docs/mobile`. The [day](docs/cast-day.png) and [rainy night](docs/cast-night.png) sheets use controlled lighting with the gameplay character loader. They are excluded from the game download.
+
+### Phase 12.3 — Dialogue and reactions
+
+Tare's existing Dead Air recording drives jaw opening, lip rounding, width and tooth visibility from aligned phoneme cues. The game uses the audio playback clock and carries some lip shape across short word boundaries. The [review clip](docs/tare-dialogue.mp4) uses the game rig under controlled lighting at 30 fps. The clip is separate from the offline download.
+
+Street conversations and unvoiced Dead Air exchanges estimate speech poses from subtitle spelling. Punctuation adds pauses, and questions, warnings and relationship status influence brows, cheeks, nods and mouth corners. Listeners react silently. These estimates cannot recover exact pronunciation or timing. Replace them with aligned cues when actors record those lines. Mouth interiors use surface shading and the existing mesh, so side views and exaggerated poses remain approximate.
+
+Run the 12.2 portrait checks with SPEECH=1 for open and rounded poses. Run tests/social-browser.mjs and tests/tare-dialogue-browser.mjs against a fresh Node server via LAGOS_TEST_URL, including the trailing slash. The latter checks a recorded exchange and interruption. The former checks a vendor's speech and the player's listening state.

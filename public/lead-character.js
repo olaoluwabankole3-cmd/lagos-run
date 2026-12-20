@@ -19,35 +19,12 @@ function briggsSurface(mat){
   const u=mat.userData.briggs={rig:facialRig(),tone:{value:new Color(1,1,1)},print:{value:0},blink:{value:0}};
   mat.customProgramCacheKey=()=>'briggs-atlas-2';
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{speech:u.rig.mouth,gaze:u.rig.gaze,mood:u.rig.mood,vestTone:u.tone,printVest:u.print,blinkLid:u.blink,uRain:climate.uRain,uSweat:climate.uSweat});
-    shader.vertexShader='uniform vec4 speech,mood; uniform vec2 gaze; varying vec3 bindPoint,facePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    Object.assign(shader.uniforms,{gaze:u.rig.gaze,vestTone:u.tone,printVest:u.print,blinkLid:u.blink,uRain:climate.uRain,uSweat:climate.uSweat});
+    shader.vertexShader='uniform vec2 gaze; varying vec3 bindPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       bindPoint=position*.9445+vec3(.0023,.9417,-.1175);
-      facePoint=bindPoint;
-      if(bindPoint.y>1.61&&bindPoint.z<-.067){
-        vec3 p=bindPoint;
-        float cheek=1.-smoothstep(-.123,-.067,p.z);
-        float x=abs(p.x);
-        float below=1.-smoothstep(1.69,1.709,p.y);
-        float lip=(1.-smoothstep(.021,.052,x))*(1.-smoothstep(.007,.029,abs(p.y-1.7)));
-        float corner=smoothstep(.006,.034,x)*(1.-smoothstep(.033,.061,x))*(1.-smoothstep(.008,.041,abs(p.y-1.701)));
-        float eyebrow=exp(-pow(abs(p.y-1.795)*61.,2.))*(1.-smoothstep(.048,.07,x));
-        float lid=exp(-pow(abs(p.y-1.775)*98.,2.))*smoothstep(.011,.025,x);
-        vec3 delta=vec3(0.);
-        delta.y+=.006*eyebrow*(mood.x+mood.z*sign(p.x));
-        delta.y-=.003*lid*mood.w*sign(p.y-1.774);
-        delta.y+=.009*mood.y*corner;
-        delta.x+=sign(p.x)*.004*mood.y*corner;
-        delta.y-=speech.x*(.015*below-.002*lip);
-        delta.z+=.007*speech.x*below;
-        delta.x+=p.x*lip*(.19*speech.z-.11*speech.y);
-        delta.z-=lip*speech.y*.008;
-        facePoint+=delta*cheek;
-        transformed+=delta*cheek/.9445;
-      }
-
     `);
-    shader.fragmentShader='uniform vec4 speech,mood; uniform vec2 gaze; varying vec3 bindPoint,facePoint; uniform vec3 vestTone; uniform float printVest,blinkLid,uRain,uSweat;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform vec2 gaze; varying vec3 bindPoint; uniform vec3 vestTone; uniform float printVest,blinkLid,uRain,uSweat;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 c=diffuseColor.rgb;
@@ -60,18 +37,6 @@ function briggsSurface(mat){
           dyed=mix(vec3(.012,.048,.22),vec3(.73,.82,.93),motif)*clamp(c.g*14.,.45,1.55);
         }
         diffuseColor.rgb=mix(c,dyed,cloth);
-        if(speech.x>.003&&bindPoint.z<-.115&&abs(bindPoint.y-1.70)<.035){
-          float radius=.028+.005*speech.z-.007*speech.y;
-          float x=facePoint.x/radius;
-          float mid=1.700-.0054*speech.x+.006*mood.y*x*x;
-          float y=facePoint.y-mid;
-          float halfGap=.0078*speech.x*max(0.,1.-x*x);
-          float aa=clamp(fwidth(y),.00036,.0016);
-          float inside=(1.-smoothstep(halfGap-aa,halfGap+aa,abs(y)))*smoothstep(.0,.001,halfGap);
-          float teeth=speech.w*smoothstep(halfGap-.0035,halfGap-.0017,y)*(1.-smoothstep(.7,.91,abs(x)));
-          vec3 cavity=mix(vec3(.012,.003,.003),vec3(.073,.017,.016),smoothstep(.0,.005,-y));
-          diffuseColor.rgb=mix(diffuseColor.rgb,mix(cavity,vec3(.52,.44,.34),teeth),inside);
-        }
       `).replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
         if(bindPoint.y>1.63&&bindPoint.z<-.08){
@@ -185,6 +150,87 @@ function portraitSurface(mat,index){
       outgoingLight+=portraitLight*rim*rim*(.032*roots+.017*fabric+.013*skinWeight)*vec3(.78,.86,1.);
       outgoingLight+=portraitLight*(vec3(.68,.75,.81)*glintLight+cornea*(.22*diffuseColor.rgb+vec3(.008,.005,.003)));
       #include <opaque_fragment>
+    `);
+  };
+}
+
+// Mouth centre in each mesh's unposed coordinates and local units per metre.
+// The same landmarks work on the compact versions.
+const mouths=[
+  [.004,.772,-.023,1.12],[.012,.683,-.066,1.18],[-.007,.724,-.066,1.13],
+  [.010,.742,-.038,1.1],[-.025,.778,-.002,1.09],[.006,.779,0,1.16],
+  [-.009,.720,-.073,1.12],[.009,.797,-.066,1.06],[.003,.784,-.074,1.12],
+  [.010,.770,-.088,1.18],[.001,.8045,-.027,1.06],[-.002,.403,.016,1.68],[.003,.799,-.019,1.05]
+];
+const performances=new WeakMap();
+function speechSurface(mat,id){
+  const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  mat.customProgramCacheKey=()=>key+'-speech-v1';
+  mat.onBeforeCompile=function(shader,renderer){
+    previous.call(this,shader,renderer);
+    const rig=performances.get(this);
+    Object.assign(shader.uniforms,{lipOrigin:{value:mouths[id]},articulation:rig.mouth,emotion:rig.mood});
+    const shared='uniform vec4 lipOrigin,articulation,emotion; varying vec3 lipLocal;\n';
+    shader.vertexShader=shared+shader.vertexShader.replace('#include <morphtarget_vertex>',`
+      lipLocal=(position-lipOrigin.xyz)/lipOrigin.w;
+      vec3 q=lipLocal;
+      float side=abs(q.x);
+      if(side<.086&&q.y>-.088&&q.y<.138&&q.z<.069){
+        float front=(1.-smoothstep(.017,.069,q.z))*(1.-smoothstep(.055,.086,side));
+        float line=abs(q.y);
+        float lips=(1.-smoothstep(.017,.046,side))*(1.-smoothstep(.006,.024,line));
+        float corners=smoothstep(.005,.026,side)*(1.-smoothstep(.027,.053,side))*(1.-smoothstep(.007,.032,line));
+        float jaw=(1.-smoothstep(-.022,.006,q.y))*smoothstep(-.088,-.035,q.y);
+        float cheeks=smoothstep(.017,.047,side)*(1.-smoothstep(.012,.048,abs(q.y-.032)));
+        float brow=(1.-smoothstep(.006,.022,abs(q.y-.094)))*smoothstep(.004,.021,side);
+        float lowerLid=(1.-smoothstep(.003,.014,abs(q.y-.064)))*smoothstep(.009,.024,side);
+        vec3 d=vec3(0.);
+        d.y+=.006*brow*(emotion.x+emotion.z*sign(q.x))+.003*lowerLid*emotion.w;
+        d.y+=emotion.y*(.008*corners+.0035*cheeks);
+        d.x+=sign(q.x)*.0045*emotion.y*corners;
+        d.z-=.002*cheeks*max(0.,emotion.y);
+        d.y+=articulation.x*(.0018*lips-.014*jaw);
+        d.z+=.005*jaw*articulation.x-.007*lips*articulation.y;
+        d.x+=q.x*lips*(.21*articulation.z-.13*articulation.y);
+        transformed+=d*front*lipOrigin.w;
+      }
+      #include <morphtarget_vertex>
+    `);
+    shader.fragmentShader=shared+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+      #include <normal_fragment_begin>
+      float gapMask=0.;
+      if(articulation.x>.001&&abs(lipLocal.y)<.019&&abs(lipLocal.x)<.044&&lipLocal.z<.024){
+        float radius=.023+.003*articulation.z-.005*articulation.y;
+        float x=lipLocal.x/radius;
+        float arch=max(0.,1.-x*x);
+        float cupid=.0006*exp(-37.*x*x);
+        float y=lipLocal.y+.0019*articulation.x-.001*x*x+cupid;
+        float height=.0053*articulation.x*arch;
+        float aa=max(.00058,fwidth(y)*.8);
+        ${id<11?`
+          // Pull the baked lower lip down with the jaw so a wide vowel
+          // exposes the lip edge instead of painting over it.
+          float jacobian=ax.x*ay.y-ax.y*ay.x;
+          float pull=articulation.x*arch*(1.-smoothstep(.006,.018,abs(lipLocal.y)));
+          if(abs(jacobian)>1e-12&&pull>0.&&y<0.){
+            vec2 lipUV=(ty*ax.x-tx*ay.x)/jacobian;
+            vec3 edge=textureGrad(map,vMapUv+lipUV*(.0046*pull*lipOrigin.w),tx,ty).rgb;
+            diffuseColor.rgb=mix(diffuseColor.rgb,edge,min(.85,1.6*pull));
+          }
+        `:''}
+        gapMask=(1.-smoothstep(height-aa,height+aa,abs(y)))*smoothstep(0.,aa,height);
+        float shade=1.-.65*x*x;
+        float incisor=abs(fract(lipLocal.x/.0075)-.5);
+        float teeth=articulation.w*smoothstep(height-.0039,height-.0021,y+.0006*incisor)
+          *(1.-smoothstep(.57,.93,abs(x)))*(.8+.2*smoothstep(.0,.09,.5-incisor));
+        vec3 enamel=vec3(.41,.35,.30)*shade;
+        vec3 inner=mix(vec3(.007,.0015,.002),vec3(.084,.018,.019),smoothstep(.0,.006,-y)*arch);
+        diffuseColor.rgb=mix(diffuseColor.rgb,mix(inner,enamel,teeth),gapMask);
+        metalnessFactor*=1.-gapMask;
+      }
+    `).replace('#include <lights_physical_fragment>',`
+      roughnessFactor=mix(roughnessFactor,.89,gapMask);
+      #include <lights_physical_fragment>
     `);
   };
 }
@@ -372,6 +418,10 @@ export async function loadCharacter({file,name},compactAssets=false) {
     const citizen=/^Lagos citizen (\d+)$/.exec(material.name);
     if(citizen||material.userData.briggs)portraitSurface(material,citizen?Number(citizen[1]):10);
     surfaceMotion(material);
+    if(skin||citizen||material.userData.briggs){
+      material.userData.mouthIndex=citizen?Number(citizen[1]):material.userData.briggs?10:/Tomi/i.test(material.name)?11:12;
+      speechSurface(material,material.userData.mouthIndex);
+    }
   });
   const character=animateCharacter(scene,animations,name);
   character.userData.civilian=(options)=>civilian(scene,animations,options);
@@ -458,7 +508,12 @@ function animateCharacter(scene,animations,name) {
     if(part.material?.userData.attention)attention.add(part.material.userData.attention.value);
     if(part.material?.userData.briggs){
       scene.userData.face=part.material.userData.briggs.rig;
+      scene.userData.face.briggs=true;
       lids.push(part.material.userData.briggs.blink);
+    }
+    if(part.material?.userData.mouthIndex!=null){
+      scene.userData.face??=facialRig();
+      performances.set(part.material,scene.userData.face);
     }
     const grip=part.morphTargetDictionary?.RelaxedHands;
     if(grip!=null) hands.push({part,grip});
@@ -472,6 +527,7 @@ function animateCharacter(scene,animations,name) {
   const chestBase=new Quaternion();
   const headBase=new Quaternion();
   const isCivilian=name==='Civilian';
+  if(scene.userData.face)scene.userData.face.background=isCivilian;
   let glanceYaw=0;
   const phaseOffset=isCivilian?(scene.userData.cadence??0):0;
   let hasOffset=false;
@@ -567,12 +623,14 @@ function animateCharacter(scene,animations,name) {
     lean=MathUtils.damp(lean,grounded?MathUtils.clamp(-accelerating*.005,-.115,.095):0,10,dt);
     anticipation=MathUtils.damp(anticipation,name==='Walk'||name==='Pivot'?-turn*.24:0,8,dt);
     breath=MathUtils.damp(breath,name==='Idle'||name==='Crouch'?1:0,6,dt);
+    const face=scene.userData.face;
+    const engaged=face?.track||face?.listening;
     const clock=_time+phaseOffset;
     const glance=clock%5.9;
     if(isCivilian){
       // Let the eyes lead each small head turn. Return control to action clips.
       const target=glance>2.39&&glance<3.15?.105:glance>5.29?-.087:0;
-      glanceYaw=MathUtils.damp(glanceYaw,name==='Idle'?target:0,6,dt);
+      glanceYaw=MathUtils.damp(glanceYaw,name==='Idle'&&!engaged?target:0,6,dt);
     }
     if(chest&&head&&grounded) {
       // Restore the original pose on the next tick even when a track is constant.
@@ -586,7 +644,8 @@ function animateCharacter(scene,animations,name) {
       chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+breath*.014*Math.sin(clock*1.61)));
       head.quaternion.multiply(offset.setFromAxisAngle(forward,-bank*.38));
       head.quaternion.multiply(offset.setFromAxisAngle(across,breath*.021*Math.cos(clock*1.25)));
-      const lineTime=scene.userData.face?.track?.time;
+      if(face?.nod)head.quaternion.multiply(offset.setFromAxisAngle(across,face.nod));
+      const lineTime=face?.track?.sample?null:face?.track?.time;
       if(lineTime!=null){
         const beat=(at,width)=>Math.exp(-(((lineTime-at)/width)**2));
         head.quaternion.multiply(offset.setFromAxisAngle(across,.045*beat(.84,.25)-.054*beat(2.9,.33)+.074*beat(6.07,.23)));
@@ -595,16 +654,17 @@ function animateCharacter(scene,animations,name) {
     }
     const cycle=(clock+1.2+.29*Math.sin(_time*.48)+.17*Math.sin(_time*1.16))%4.17;
     const blink=1-MathUtils.smoothstep(Math.abs(cycle-.12),.012,.104);
+    const lidPose=face?.update(dt,speed,turn,blink)??blink;
     if(attention.size){
       const aim=glance<2.3?.0003:glance<3.15?-.003:glance<5.2?.0006:.0027;
       for(const eyes of attention){
-        eyes[0]=MathUtils.damp(eyes[0],aim+turn*.001,26,dt);
-        eyes[1]=MathUtils.damp(eyes[1],glance>5.2?-.0013:0,22,dt);
-        eyes[2]=blink;
+        eyes[0]=MathUtils.damp(eyes[0],engaged?0:aim+turn*.001,26,dt);
+        eyes[1]=MathUtils.damp(eyes[1],!engaged&&glance>5.2?-.0013:0,22,dt);
+        eyes[2]=lidPose;
       }
     }
-    for(const lid of lids)lid.value=scene.userData.face.update(dt,speed,turn,blink);
-    for(const {part,index} of eyelids) part.morphTargetInfluences[index]=blink;
+    for(const lid of lids)lid.value=lidPose;
+    for(const {part,index} of eyelids) part.morphTargetInfluences[index]=lidPose;
     for(const {part,grip} of hands){
       const relaxed=part.material.userData.briggs&&(name==='Ride'||scene.userData.canRide(name))?.66:name==='Sprint'?.8:name==='Run'?.64:grounded?.88+.065*Math.sin(_time*3.3):0;
       const value=part.morphTargetInfluences[grip];
@@ -646,7 +706,7 @@ function civilian(template,animations,{index=0,young=false,clerk=false}={}) {
       if(variants.has(mat)) return variants.get(mat);
       const newMaterial=mat.clone();
       newMaterial.onBeforeCompile=mat.onBeforeCompile;
-      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);}
+      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);speechSurface(newMaterial,10);}
       newMaterial.customProgramCacheKey=mat.customProgramCacheKey;
       const tint=/shirt|cotton/i.test(mat.name)?shirt:
         /trouser|cargo|stitch/i.test(mat.name)?trousers:

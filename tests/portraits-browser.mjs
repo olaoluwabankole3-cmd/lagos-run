@@ -51,13 +51,17 @@ await page.evaluate(async mobile=>{
      if(!closed||!b[0]||a.some((v,j)=>v!==initial[j]))throw Error(id+' blink or gaze failed');
    }
  }
- window.draw=(night=false)=>{
-  document.querySelector('#label').textContent='CAST   /   12.2   /   '+(mobile?'MOBILE':'DESKTOP')+'   /   '+(night?'RAIN':'DAY');
+ window.draw=(night=false,speaking=false)=>{
+  document.querySelector('#label').textContent=(speaking?'VOICE   /   12.3   /   ':'CAST   /   12.2   /   ')+(mobile?'MOBILE':'DESKTOP')+'   /   '+(night?'RAIN':'DAY');
   r.setScissorTest(true);
   sun.intensity=night?.22:3.4;hemi.intensity=night?.66:1.6;
   characterClimate(1,0,1,night?.6:0,night?.06:.34);
   for(const [i,actor] of actors.entries()){
-    s.add(actor);actor.userData.animate(1,0,.016);
+    const face=actor.userData.face;
+    if(!face)throw Error('Missing facial rig '+i);
+    if(speaking)face.track={time:night?.2:2.9};
+    s.add(actor);actor.userData.animate(1,0,speaking?.1:.016);
+    if(speaking&&!(face.mouth.value[night?1:0]>.7))throw Error('Missing speech pose '+i);
     const head=actor.getObjectByName('head').getWorldPosition(new T.Vector3());
     head.y+=i===4?.024:.063;
     cam.position.set(head.x+(night?.43:0),head.y,head.z-1.2);cam.lookAt(head);
@@ -69,7 +73,7 @@ await page.evaluate(async mobile=>{
  };
 },!!process.env.MOBILE);
 for(const night of [false,true]){
- const mem=await page.evaluate(n=>window.draw(n),night);
+ const mem=await page.evaluate(([n,v])=>window.draw(n,v),[night,!!process.env.SPEECH]);
  assert.ok(mem.geometries>=13);
  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+(night?'-night':'-day')+'.png'});
 }

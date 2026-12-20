@@ -20,10 +20,12 @@ try{
    talk();
    return life.cash;
  };
+ window.talking=()=>Boolean(talkingTo?.avatar.userData.face?.mouth.value[0]>.05&&avatar.userData.face?.listening);
  window.wallet=()=>life.cash;
  `}));
- await page.goto('http://localhost:3000/');await startGame(page);
+ await page.goto(process.env.LAGOS_TEST_URL??'http://localhost:3000/');await startGame(page);
  await page.evaluate(()=>window.visit(530));
+ await page.waitForFunction(()=>window.talking());
  const status=()=>page.locator('#standing').textContent();
  if(phone){
    const box=await page.locator('#speech').evaluate(el=>[el.clientWidth,el.scrollWidth,el.clientHeight,el.scrollHeight]);

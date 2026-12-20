@@ -1,3 +1,4 @@
+import {exchange} from '/face.mjs';
 import {progress,controllerLink} from '/recovery.mjs';
 import {createMonitor,deviceTest} from './monitor.mjs';
 import {hallZ,hallName,ticketCode,nextService,arrival,turnaround} from './terminal.mjs';
@@ -3491,7 +3492,22 @@ const monitor=createMonitor(renderer,()=>({
   npcs:activeNPCs(),
   cars:traffic.filter(a=>a.car.visible&&!a.stationary).length
 }));
+let conversation=null;
+const subtitle=get('dialogue');
+function updateConversation(dt){
+  const actor=speech.hidden?null:talkingTo?.avatar;
+  if(conversation&&(!actor||actor!==conversation.actor||conversation.line!==subtitle.textContent||conversation.listener!==avatar)){
+    conversation.motion.stop();
+    conversation=null;
+  }
+  if(actor&&!conversation){
+    const line=subtitle.textContent;
+    conversation={actor,line,listener:avatar,motion:exchange(actor,avatar,line,talkingTo.bond?.status)};
+  }
+  conversation?.motion.tick(dt);
+}
 function simulation(dt,poseDT=dt) {
+  updateConversation(dt);
   const remote=performance.now()-lastPhone<380?phone:blank;
   const held=(a,b)=>Number(heldKey(a)||heldKey(b));
   const hand=Math.max(Number(heldKey('Space')),remote.hand);

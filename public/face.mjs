@@ -21,48 +21,144 @@ function shape(sound){
 const keys=sounds.filter(([,s])=>!'ˈˌʲː'.includes(s)).map(([t,s],i,list)=>{
   // Centre each target inside its sound, slightly ahead of the audible peak.
   const next=list[i+1]?.[0]??7.123;
+  // Carry part of the previous shape through short word boundaries.
+  // Silence before a bilabial must still allow a full seal.
+  if(s===' '&&next-t<.16&&!['b','m','p'].includes(list[i+1]?.[1])){
+    const before=shape(list[i-1][1]),after=shape(list[i+1][1]);
+    return [t+(next-t)*.42,before.map((v,j)=>(v*.55+after[j]*.45)*(j===0?.54:.72))];
+  }
   return [t+Math.min(.064,(next-t)*.5),shape(s)];
 });
 export function mouthAt(t,out){
-  let k=0;
-  while(k+1<keys.length&&keys[k+1][0]<=t+.035)k++;
-  const [start,a]=keys[k], [end,b]=keys[k+1]??[9,rest];
-  const f=smooth(.5+(t+.035-(start+end)*.5)/Math.min(.11,end-start));
+  sampleKeys(keys,t+.035,out);
+}
+// Subtitle-only performances use a compact pronunciation approximation. Keep
+// recorded dialogue on its own audio clock, including when playback stalls.
+const phones={sh:'s',ch:'s',th:'ð',ph:'f',ng:'ŋ',oo:'u',ou:'aʊ',ow:'aʊ',ee:'i',
+  ea:'i',ay:'e',ai:'e',oa:'ɔ',oi:'ɔɪ',oy:'ɔɪ',qu:'kw',ck:'k',er:'əɹ',
+  a:'æ',e:'ɛ',i:'ɪ',o:'ɒ',u:'ʊ',r:'ɹ',y:'j',c:'k',g:'k',z:'s',x:'ks',d:'d',h:'ə'};
+const common={the:'ðə',you:'ju',your:'jɔɹ',to:'tu',i:'aɪ',a:'ə',my:'maɪ',of:'əv',
+  are:'aɹ',have:'hæv',one:'wən',we:'wi',me:'mi',do:'du',who:'hu',they:'ðe',is:'ɪs',
+  now:'naʊ',know:'nɔ',come:'kəm',for:'fɔɹ',lagos:'lekɒs',time:'taɪm',no:'nɔ'};
+function pronunciation(word){
+  if(Object.hasOwn(common,word))return common[word];
+  let result='';
+  for(let i=0;i<word.length;i++){
+    const pair=phones[word.slice(i,i+2)];
+    if(i+1<word.length&&pair){result+=pair;i++;continue}
+    const c=word[i];
+    if((c==='e'&&i===word.length-1&&word.length>3)||c===word[i-1])continue;
+    result+=phones[c]??c;
+  }
+  return result;
+}
+export function subtitleTrack(text,tone=''){
+  const words=text.toLowerCase().normalize('NFD').replace(/\p{M}|['’]/gu,'')
+    .replace(/₦\s*(\d+)/g,'$1 naira').replace(/\d/g,n=>'zero one two three four five six seven eight nine'.split(' ')[n])
+    .match(/[a-z]+|[,;:.!?…]/g)??[];
+  const poses=[[0,rest]],beats=[];
+  let t=.095;
+  for(const word of words){
+    if(!/[a-z]/.test(word)){
+      poses.push([t+.045,rest]);t+=/[,;:]/.test(word)?.17:.32;
+      poses.push([t,rest]);continue;
+    }
+    let stressed=false;
+    for(const sound of pronunciation(word)){
+      const vowel='aæeɛiɪɒɔuʊə'.includes(sound);
+      const duration=vowel?(stressed?.094:.125):'bmp'.includes(sound)?.088:.063;
+      if(vowel&&!stressed){beats.push(t+.055);stressed=true}
+      const pose=shape(sound);
+      poses.push([t+duration*.38,pose]);
+      if('bmp'.includes(sound))poses.push([t+duration*.82,rest]);
+      t+=duration;
+    }
+    t+=.037;
+  }
+  poses.push([t+.04,rest]);
+  const wary=tone==='Wary'||/crash|wrong|watch|stop|space|running|worry|careful/i.test(text);
+  const warm=!wary&&(tone==='Trusted'||/thank|welcome|good|great|happy|friend|!|here you go/i.test(text));
+  return {time:0,duration:t+.25,wary,warm,question:text.includes('?'),beats,
+    sample(time,out){sampleKeys(poses,time+.024,out)}};
+}
+function sampleKeys(list,time,out){
+  let lo=0,hi=list.length-1;
+  while(hi-lo>1){
+    const mid=(lo+hi)>>1;
+    if(list[mid][0]<=time)lo=mid;else hi=mid;
+  }
+  const [start,a]=list[lo],[end,b]=list[hi];
+  const f=smooth(.5+(time-(start+end)*.5)/Math.min(.125,end-start));
   for(let j=0;j<4;j++)out[j]=a[j]+(b[j]-a[j])*f;
+}
+export function exchange(actor,listener,text,tone=''){
+  const face=actor?.userData.face,other=listener?.userData.face;
+  const track=subtitleTrack(text,tone);
+  if(face)face.track=track;
+  if(other)other.listening=track;
+  return {track,tick(dt){
+    track.time+=dt;
+    if(track.time>=track.duration)this.stop();
+  },stop(){
+    if(face?.track===track){face.track=null;face.mouth.value.fill(0)}
+    if(other?.listening===track)other.listening=null;
+  }};
 }
 export function performance(actor){
   const face=actor.userData.face;
   if(!face)return null;
   const audio=new Audio('/tare-race.mp3');
   let silent=false,elapsed=0,stopped=false;
-  const clear=()=>{face.track=null;face.mouth.value.fill(0)};
+  const track={get time(){return silent?elapsed:audio.currentTime}};
+  const clear=()=>{if(face.track===track){face.track=null;face.mouth.value.fill(0)}};
   const stop=()=>{stopped=true;audio.pause();clear()};
   const fallback=()=>{if(!stopped)silent=true};
   audio.onerror=fallback;
   audio.onended=stop;
   audio.play().catch(fallback);
-  face.track={get time(){return silent?elapsed:audio.currentTime}};
+  face.track=track;
   return {stop,audio,get silent(){return silent},get done(){return stopped},
     tick(dt){if(silent&&!stopped&&(elapsed+=dt)>7.13)stop()}};
 }
 export function facialRig(){
   const mouth={value:new Float32Array(4)},mood={value:new Float32Array(4)},gaze={value:new Float32Array(2)};
-  let clock=0;
-  return {mouth,mood,gaze,expression:'Natural',track:null,
+  let clock=0,settling=0;
+  return {mouth,mood,gaze,nod:0,expression:'Natural',track:null,
     update(dt,speed,turn,blink){
       clock+=dt;
-      const t=this.track?.time;
+      if(this.track||this.listening)settling=.85;
+      else if(this.background&&settling<=0)return blink;
+      else settling-=dt;
+      const line=this.track?.sample?this.track:null;
+      const listening=!this.track&&this.listening;
+      const t=line?null:this.track?.time;
+      if(line)line.sample(line.time,mouth.value);
       if(t!=null)mouthAt(t,mouth.value);
       const focus=this.expression==='Focus'||speed>3;
       const happy=this.expression==='Smile',doubt=this.expression==='Doubt';
       const beat=(at,d)=>Math.exp(-(((t-at)/d)**2));
-      const brow=t!=null?.73*beat(.83,.24)+.94*beat(2.9,.33)-.78*beat(5.96,.46):doubt?.86:focus?-.68:happy?.48:.09*Math.sin(clock*1.55);
-      const smile=t!=null?.29*beat(6.55,.35)-.22:doubt?-.29:happy?1:focus?-.25:0;
-      const asym=doubt?1:t!=null?.76*beat(3.72,.94):.06;
-      const squint=happy?.4:focus?.45:t!=null?.51*beat(5.96,.61):0;
+      let brow=t!=null?.73*beat(.83,.24)+.94*beat(2.9,.33)-.78*beat(5.96,.46):doubt?.86:focus?-.68:happy?.48:.09*Math.sin(clock*1.55);
+      let smile=t!=null?.29*beat(6.55,.35)-.22:doubt?-.29:happy?1:focus?-.25:0;
+      let asym=doubt?1:t!=null?.76*beat(3.72,.94):.06;
+      let squint=happy?.4:focus?.45:t!=null?.51*beat(5.96,.61):0;
+      let nod=0;
+      if(line||listening){
+        const cue=line||listening,at=cue.time;
+        const pulse=(center,width)=>Math.exp(-(((at-center)/width)**2));
+        const question=cue.question?pulse(cue.duration-.47,.34):0;
+        let accent=0;
+        for(let i=0;i<cue.beats.length;i+=3)accent+=pulse(cue.beats[i],.155);
+        brow=(cue.wary?-.55:cue.warm?.18:.04)+.35*accent+.58*question;
+        smile=cue.wary?-.42:cue.warm?.68:.06;
+        asym=.35*question+.16*accent;
+        squint=cue.wary?.37:cue.warm?.24:.04;
+        nod=.034*accent-.041*question;
+        if(listening){brow*=.61;smile*=.54;nod=.061*pulse(.76,.18)-.024*pulse(1.04,.19)}
+      }
+      this.nod+=(nod-this.nod)*(1-Math.exp(-dt*13));
       const f=1-Math.exp(-dt*10),m=mood.value;
       for(const [i,target] of [brow,smile,asym,squint].entries())m[i]+=(target-m[i])*f;
-      const phase=clock%6.3,look=t!=null?(.25-.53*beat(2.48,.26)):phase<1.8?.02:phase<2.38?-.59:phase<4.6?.12:phase<5.3?.66:.04;
+      const phase=clock%6.3,look=(line||listening) ? .08*Math.sin(clock*4):t!=null?(.25-.53*beat(2.48,.26)):phase<1.8?.02:phase<2.38?-.59:phase<4.6?.12:phase<5.3?.66:.04;
       const g=gaze.value,rate=1-Math.exp(-dt*33);
       g[0]+=(Math.max(-1,Math.min(1,look+turn*.62))*.0042-g[0])*rate;
       g[1]+=((t!=null?-.0016*beat(2.51,.3):phase>4.6&&phase<5.3?-.0015:0)-g[1])*rate;

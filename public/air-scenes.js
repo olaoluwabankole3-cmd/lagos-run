@@ -1,4 +1,4 @@
-import {performance as playLine,raceLine} from '/face.mjs';
+import {performance as playLine,raceLine,exchange} from '/face.mjs';
 import {reachFor} from '/lead-character.js';
 import {Vector3} from '/three.module.js';
 import {cameraClearance} from '/foundation.mjs';
@@ -19,6 +19,7 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
   function clear(){
     if(shot){
       shot.voice?.stop();
+      shot.motion?.stop();
       player.rotation.y=shot.yaw;
       shot.actor.rotation.y=shot.turn;
       shot=null;
@@ -44,10 +45,9 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     if(!shot||!dialog.open)return;
     const {actor,reverse}=shot;
     shot.time+=dt;
-    if(shot.voice){
-      shot.voice.tick(dt);
-      shot.speaker.userData.animate(shot.time,0,dt,'Idle');
-    }
+    shot.voice?.tick(dt);
+    shot.motion?.tick(dt);
+    shot.speaker?.userData.animate(shot.time,0,dt,'Idle');
     const t=1-Math.exp(-shot.time*.7);
     const p=player.position,q=actor.position;
     const angle=Math.atan2(q.x-p.x,q.z-p.z);
@@ -81,8 +81,9 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     dialog.classList.add('inScene');
     const actor=quay.contacts[id].avatar;
     const speaker=player.children.find(o=>o.visible&&o.userData.face);
-    const voice=reverse&&speaker&&line===raceLine?playLine(speaker):null;
-    shot={speaker,voice,actor,head:actor.getObjectByName('head'),turn:actor.rotation.y,yaw:player.rotation.y,time:0,reverse};
+    const voice=reverse&&speaker?.userData.face?.briggs&&line===raceLine?playLine(speaker):null;
+    const motion=voice?exchange(null,actor,line,'Wary'):exchange(reverse?speaker:actor,reverse?actor:speaker,line);
+    shot={speaker,voice,motion,actor,head:actor.getObjectByName('head'),turn:actor.rotation.y,yaw:player.rotation.y,time:0,reverse};
   }
   function commit(key,id,option){
     if(id!=='phone'&&nearby()?.id!==id){close();return;}
