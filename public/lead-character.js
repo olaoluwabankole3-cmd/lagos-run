@@ -60,25 +60,6 @@ function briggsSurface(mat){
           dyed=mix(vec3(.012,.048,.22),vec3(.73,.82,.93),motif)*clamp(c.g*14.,.45,1.55);
         }
         diffuseColor.rgb=mix(c,dyed,cloth);
-        // Convert the small eye displacement from head space into the local UV basis.
-        vec2 dx=dFdx(bindPoint.xy),dy=dFdy(bindPoint.xy);
-        vec2 tx=dFdx(vMapUv),ty=dFdy(vMapUv);
-        float det=dx.x*dy.y-dx.y*dy.x;
-        if(bindPoint.y>1.745&&bindPoint.y<1.799&&bindPoint.z<-.092){
-          vec2 eye=vec2(bindPoint.x-sign(bindPoint.x)*.036,bindPoint.y-1.774);
-          vec2 unit=eye/vec2(.020,.0068);
-          float mask=1.-smoothstep(.64,1.17,length(unit));
-          if(abs(det)>1e-12&&mask>0.){
-            vec2 offset=(tx*(dy.y*gaze.x-dy.x*gaze.y)+ty*(dx.x*gaze.y-dx.y*gaze.x))/det;
-            vec3 shifted=textureGrad(map,vMapUv-offset,tx,ty).rgb;
-            diffuseColor.rgb=mix(diffuseColor.rgb,shifted,mask);
-          }
-          float sparkle=1.-smoothstep(.00034,.00135,length(eye-gaze-vec2(.002,.0016)));
-          diffuseColor.rgb+=sparkle*mask*vec3(.46,.51,.54);
-          float crease=smoothstep(.06,.4,abs(unit.y+.46-.22*unit.x*unit.x));
-          float lid=mask*(1.-smoothstep(-.14,.14,1.08-2.48*blinkLid-unit.y))*smoothstep(0.,.19,blinkLid);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.145,.059,.032)*(.23+.77*crease),lid);
-        }
         if(speech.x>.003&&bindPoint.z<-.115&&abs(bindPoint.y-1.70)<.035){
           float radius=.028+.005*speech.z-.007*speech.y;
           float x=facePoint.x/radius;
@@ -100,6 +81,111 @@ function briggsSurface(mat){
         roughnessFactor=mix(roughnessFactor,.34,moisture*.72);
         diffuseColor.rgb*=1.-moisture*(.08+.17*cloth);
       `);
+  };
+}
+
+// Eye centres in normalized mesh coordinates (before skinning). The compact
+// meshes share these coordinates. Never paint over glasses, hats or head wraps.
+const landmarks=[
+  [.041,.852,-.040,.851,.002], [.047,.764,-.031,.763,-.055],
+  [.026,.792,-.047,.792,-.064], [.054,.816,-.023,.816,-.012],
+  [.014,.857,-.063,.857,.006], [.047,.853,-.025,.853,.022],
+  [.033,.785,-.043,.790,-.064], [.060,.872,-.021,.873,-.046],
+  [.045,.852,-.029,.851,-.069], [.054,.844,-.019,.844,-.070],
+  [.039,.878,-.044,.881,-.007]
+];
+function portraitSurface(mat,index){
+  const lead=index===10;
+  const [lx,ly,rx,ry,depth]=landmarks[index];
+  const previous=mat.onBeforeCompile;
+  if(!lead)mat.userData.attention={value:[0,0,0]};
+  mat.customProgramCacheKey=()=>lead?'briggs-portrait-v1':'street-portrait-v1';
+  mat.onBeforeCompile=function(shader,renderer){
+    previous.call(this,shader,renderer);
+    Object.assign(shader.uniforms,{
+      eyePair:{value:[lx,ly,rx,ry]},eyeDepth:{value:depth},portraitLight:climate.uSkyFill,
+      portraitRain:climate.uRain,attention:this.userData.attention??{value:[0,0,0]}
+    });
+    shader.vertexShader='varying vec3 atlasPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      atlasPoint=position;
+    `);
+    shader.fragmentShader='varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform float eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
+    .replace('#include <metalnessmap_fragment>',`
+      #include <metalnessmap_fragment>
+      vec3 base=diffuseColor.rgb;
+      vec3 local=atlasPoint-vec3((eyePair.xy+eyePair.zw)*.5,eyeDepth);
+      float face=(1.-smoothstep(.080,.112,abs(local.x)))*(1.-smoothstep(.03,.084,local.z))
+        *(1.-smoothstep(.092,.137,abs(local.y+.025)));
+      float warmth=(base.r-base.b)/max(.012,base.r);
+      float skinMask=smoothstep(.14,.48,warmth)*smoothstep(.009,.06,base.r);
+      float skinWeight=skinMask*max(face,.67*(1.-smoothstep(.05,.11,local.y))*smoothstep(.24,.32,abs(atlasPoint.x)));
+      float roots=smoothstep(.035,.10,local.y)*(1.-smoothstep(.012,.08,base.r));
+      float fabric=1.-smoothstep(-.24,-.145,local.y);
+      float nearDetail=1.-smoothstep(2.8,7.,vViewPosition.z);
+      float wetFace=portraitRain;
+      ${lead?'wetFace=max(wetFace,uSweat*.63);fabric=cloth;':''}
+      vec2 ax=dFdx(atlasPoint.xy),ay=dFdy(atlasPoint.xy);
+      vec2 tx=dFdx(vMapUv),ty=dFdy(vMapUv);
+      float pixel=max(length(ax),length(ay));
+      vec2 micro=vec2(0.);
+      float cornea=0.,glintLight=0.;
+      if(nearDetail>0.){
+        float resolved=nearDetail*(1.-smoothstep(.001,.0038,pixel));
+        // Recover local contrast from the existing atlas mip chain. Bound
+        // the correction at UV seams and fade it before minification.
+        if(face>.01&&resolved>0.){
+          vec3 soft=textureLod(map,vMapUv,1.25).rgb;
+          vec3 contrast=clamp((base-soft)/max(base+soft,vec3(.035)),vec3(-.32),vec3(.32));
+          diffuseColor.rgb*=1.+contrast*face*resolved*.53;
+        }
+        vec3 grain=fract(floor(atlasPoint*690.)*vec3(.1031,.103,.0973));
+        grain+=dot(grain,grain.yzx+33.33);
+        micro=(fract((grain.xy+grain.zz)*grain.yx)-.5)*resolved;
+        float weave=sin(atlasPoint.y*850.)*sin((atlasPoint.x+atlasPoint.z)*683.);
+        diffuseColor.rgb*=1.+.065*micro.x*skinWeight+.056*weave*fabric*resolved+.18*micro.y*roots;
+        if(face>.45&&abs(local.y)<.022){
+          vec2 eye=atlasPoint.xy-(local.x>0.?eyePair.xy:eyePair.zw);
+          vec2 unit=eye/vec2(.021,.008);
+          float inside=1.-smoothstep(.68,1.19,length(unit));
+          float determinantXY=ax.x*ay.y-ax.y*ay.x;
+          vec2 look=${lead?'gaze':'attention.xy'};
+          float blink=${lead?'blinkLid':'attention.z'};
+          if(abs(determinantXY)>1e-12&&inside>0.){
+            mat2 uvBasis=mat2(tx*ay.y-ty*ax.y,ty*ax.x-tx*ay.x)/determinantXY;
+            vec2 shift=uvBasis*look;
+            vec3 iris=textureGrad(map,vMapUv-shift,tx,ty).rgb;
+            float lid=inside*smoothstep(.02,.16,blink)*smoothstep(1.-2.32*blink,1.26-2.32*blink,unit.y);
+            vec3 upper=textureGrad(map,vMapUv+uvBasis*vec2(0.,.012-eye.y*.73),tx,ty).rgb;
+            float fold=1.-smoothstep(.03,.28,abs(unit.y+.36-.25*unit.x*unit.x));
+            diffuseColor.rgb=mix(diffuseColor.rgb,iris,inside*nearDetail);
+            diffuseColor.rgb=mix(diffuseColor.rgb,upper*(1.-.70*fold),lid*nearDetail);
+            cornea=inside*(1.-blink)*nearDetail;
+            float distanceToLight=length(eye-look-vec2(.002,.0018));
+            glintLight=cornea*(1.-smoothstep(.00035,.00165,distanceToLight))*resolved;
+          }
+        }
+      }
+      metalnessFactor*=1.-max(face,skinWeight);
+      roughnessFactor=mix(roughnessFactor,.55-.19*wetFace+.10*micro.x,skinWeight);
+      roughnessFactor=mix(roughnessFactor,.68-.24*portraitRain,roots);
+      roughnessFactor=mix(roughnessFactor,.87-.21*portraitRain,fabric*(1.-skinWeight));
+      roughnessFactor=mix(roughnessFactor,.26,cornea);
+      ${lead?'':'diffuseColor.rgb*=1.-portraitRain*(.08+.18*fabric);'}
+    `).replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      normal=normalize(normal+vec3(micro,0.)*(.065*skinWeight+.105*roots));
+    `).replace('#include <opaque_fragment>',`
+      vec3 viewRay=normalize(vViewPosition);
+      float rim=1.-clamp(dot(viewRay,normal),0.,1.);
+      float skyWrap=clamp(.54+.46*normal.y,0.,1.);
+      vec3 bounce=vec3(.20,.23,.29)*skyWrap+vec3(.18,.095,.065);
+      outgoingLight+=portraitLight*diffuseColor.rgb*bounce*(.68*skinWeight+.25*face+.34*fabric)*(1.-.35*smoothstep(.16,.55,base.r));
+      outgoingLight+=skinWeight*rim*rim*vec3(.52,.18,.085)*(reflectedLight.indirectDiffuse+.35*reflectedLight.directDiffuse);
+      outgoingLight+=portraitLight*rim*rim*(.032*roots+.017*fabric+.013*skinWeight)*vec3(.78,.86,1.);
+      outgoingLight+=portraitLight*(vec3(.68,.75,.81)*glintLight+cornea*(.22*diffuseColor.rgb+vec3(.008,.005,.003)));
+      #include <opaque_fragment>
+    `);
   };
 }
 
@@ -226,7 +312,7 @@ export async function loadCharacter({file,name},compactAssets=false) {
           float fill=max(0.,(dot(normal,fillDir)+.36)/1.36);
           float sheen=pow(max(0.,dot(normal,normalize(fillDir+V))),26.);
           outgoingLight+=uSkyFill*(diffuseColor.rgb*(vec3(.19,.24,.33)*sky+vec3(.47,.43,.40)*fill)
-              +vec3(.85,.92,1.)*(.027+.021*wet)*sheen*sky);
+              +vec3(.85,.92,1.)*(.019+.017*wet)*sheen*sky);
           outgoingLight+=uSkyFill*vec3(.038,.046,.059)*sky*edge*edge;
           vec3 wrap=reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*.36;
           outgoingLight+=wrap*vec3(.68,.24,.12)*edge*edge;
@@ -249,16 +335,19 @@ export async function loadCharacter({file,name},compactAssets=false) {
       material.normalScale?.setScalar(.36);
     }
     if(/anatomical brown eyes|^Eyes /i.test(material.name)) {
-      material.customProgramCacheKey=()=>'cornea-v2';
+      material.customProgramCacheKey=()=>'cornea-v3';
       material.roughness=.24;
       material.onBeforeCompile=shader=>{
         shader.uniforms.uSkyFill=climate.uSkyFill;
         shader.fragmentShader='uniform float uSkyFill;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-          vec3 glint=reflect(-normalize(vViewPosition),normal);
+          vec3 eyeView=normalize(vViewPosition);
+          vec3 glint=reflect(-eyeView,normal);
+          float curvature=clamp(dot(eyeView,normal),0.,1.);
+          outgoingLight*=.7+.3*smoothstep(.12,.9,curvature);
           float pin=pow(max(0.,dot(glint,normalize(vec3(-.57,.33,.82)))),112.);
           float windowLight=pow(max(0.,dot(glint,normalize(vec3(.35,.42,.88)))),23.);
-          outgoingLight+=uSkyFill*(vec3(1.,.95,.88)*pin*1.5+vec3(.115,.15,.21)*windowLight+
-            diffuseColor.rgb*.28);
+          outgoingLight+=uSkyFill*(vec3(1.,.95,.88)*pin*1.12+vec3(.115,.15,.21)*windowLight+
+            diffuseColor.rgb*.21);
           #include <opaque_fragment>
         `);
       };
@@ -280,6 +369,8 @@ export async function loadCharacter({file,name},compactAssets=false) {
       };
     }
     if(material.name==='Tare Briggs · Tripo')briggsSurface(material);
+    const citizen=/^Lagos citizen (\d+)$/.exec(material.name);
+    if(citizen||material.userData.briggs)portraitSurface(material,citizen?Number(citizen[1]):10);
     surfaceMotion(material);
   });
   const character=animateCharacter(scene,animations,name);
@@ -361,9 +452,10 @@ function animateCharacter(scene,animations,name) {
   }
   const chest=scene.getObjectByName('spine01');
   const head=scene.getObjectByName('head');
-  const eyelids=[],hands=[],lids=[];
+  const eyelids=[],hands=[],lids=[],attention=new Set();
   const legs=name==='Civilian'?[]:['L','R'].map(side=>supportLeg(scene,side));
   scene.traverse(part=>{
+    if(part.material?.userData.attention)attention.add(part.material.userData.attention.value);
     if(part.material?.userData.briggs){
       scene.userData.face=part.material.userData.briggs.rig;
       lids.push(part.material.userData.briggs.blink);
@@ -379,6 +471,9 @@ function animateCharacter(scene,animations,name) {
   const offset=new Quaternion();
   const chestBase=new Quaternion();
   const headBase=new Quaternion();
+  const isCivilian=name==='Civilian';
+  let glanceYaw=0;
+  const phaseOffset=isCivilian?(scene.userData.cadence??0):0;
   let hasOffset=false;
   let bank=0, lean=0, breath=0, previousSpeed=0;
   let current='Idle',blendDuration=.18,anticipation=0;
@@ -472,18 +567,25 @@ function animateCharacter(scene,animations,name) {
     lean=MathUtils.damp(lean,grounded?MathUtils.clamp(-accelerating*.005,-.115,.095):0,10,dt);
     anticipation=MathUtils.damp(anticipation,name==='Walk'||name==='Pivot'?-turn*.24:0,8,dt);
     breath=MathUtils.damp(breath,name==='Idle'||name==='Crouch'?1:0,6,dt);
+    const clock=_time+phaseOffset;
+    const glance=clock%5.9;
+    if(isCivilian){
+      // Let the eyes lead each small head turn. Return control to action clips.
+      const target=glance>2.39&&glance<3.15?.105:glance>5.29?-.087:0;
+      glanceYaw=MathUtils.damp(glanceYaw,name==='Idle'?target:0,6,dt);
+    }
     if(chest&&head&&grounded) {
       // Restore the original pose on the next tick even when a track is constant.
       chestBase.copy(chest.quaternion);
       headBase.copy(head.quaternion);
       hasOffset=true;
       const load=movingBrace?Math.sin(Math.PI*phase)**2*(requested==='Land'?.155:.085):0;
-      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+breath*.026*Math.sin(_time*2.44)));
+      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+breath*.026*Math.sin(clock*2.44)));
       chest.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.39));
-      head.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.61));
-      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+breath*.014*Math.sin(_time*1.61)));
+      head.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.61+glanceYaw));
+      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+breath*.014*Math.sin(clock*1.61)));
       head.quaternion.multiply(offset.setFromAxisAngle(forward,-bank*.38));
-      head.quaternion.multiply(offset.setFromAxisAngle(across,breath*.021*Math.cos(_time*1.25)));
+      head.quaternion.multiply(offset.setFromAxisAngle(across,breath*.021*Math.cos(clock*1.25)));
       const lineTime=scene.userData.face?.track?.time;
       if(lineTime!=null){
         const beat=(at,width)=>Math.exp(-(((lineTime-at)/width)**2));
@@ -491,8 +593,16 @@ function animateCharacter(scene,animations,name) {
         head.quaternion.multiply(offset.setFromAxisAngle(forward,-.056*beat(3.7,.86)));
       }
     }
-    const cycle=(_time+1.2+.29*Math.sin(_time*.48)+.17*Math.sin(_time*1.16))%4.17;
+    const cycle=(clock+1.2+.29*Math.sin(_time*.48)+.17*Math.sin(_time*1.16))%4.17;
     const blink=1-MathUtils.smoothstep(Math.abs(cycle-.12),.012,.104);
+    if(attention.size){
+      const aim=glance<2.3?.0003:glance<3.15?-.003:glance<5.2?.0006:.0027;
+      for(const eyes of attention){
+        eyes[0]=MathUtils.damp(eyes[0],aim+turn*.001,26,dt);
+        eyes[1]=MathUtils.damp(eyes[1],glance>5.2?-.0013:0,22,dt);
+        eyes[2]=blink;
+      }
+    }
     for(const lid of lids)lid.value=scene.userData.face.update(dt,speed,turn,blink);
     for(const {part,index} of eyelids) part.morphTargetInfluences[index]=blink;
     for(const {part,grip} of hands){
@@ -536,7 +646,7 @@ function civilian(template,animations,{index=0,young=false,clerk=false}={}) {
       if(variants.has(mat)) return variants.get(mat);
       const newMaterial=mat.clone();
       newMaterial.onBeforeCompile=mat.onBeforeCompile;
-      if(mat.userData.briggs)briggsSurface(newMaterial);
+      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);}
       newMaterial.customProgramCacheKey=mat.customProgramCacheKey;
       const tint=/shirt|cotton/i.test(mat.name)?shirt:
         /trouser|cargo|stitch/i.test(mat.name)?trousers:
@@ -553,6 +663,7 @@ function civilian(template,animations,{index=0,young=false,clerk=false}={}) {
     });
     node.material=Array.isArray(node.material)?result:result[0];
   });
+  person.userData.cadence=(index*2.39)%7.3;
   animateCharacter(person,animations,'Civilian');
   const shape=young
     ?[1.105+(index%2)*.024,1.09,1.065]

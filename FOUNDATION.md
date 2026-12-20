@@ -433,3 +433,11 @@ The daylight rig varies direct sun, skylight, ground bounce, fog colour, exposur
 With shadow maps disabled, contact planes project soft vehicle and pedestrian shapes along the ground opposite the sun. These are approximations on horizontal ground. They do not follow every limb or cast onto walls. Nearby street pedestrians share a batch of up to 48 projections. With full shadow maps, the directional extension is disabled so only contact darkening remains beneath the model.
 
 Run `npm run build:static`, serve dist on localhost port 3033 and run `node tests/lighting-browser.mjs`. The test drives the lighting rig through morning, noon, afternoon, heavy rain, twilight and night, and switches between Automatic, Performance and High Detail. SHOTS can point to an existing directory for frame captures.
+
+### Phase 12.2 — Character close-ups
+
+Tare and ten citizen meshes use per-model eye positions in pre-animation mesh coordinates. The portrait shader uses the texture already on each mesh for gaze and lid motion, with separate responses to light and rain for exposed skin, hair and clothing. Fine detail fades between 2.8 and 7 metres of view depth. Tomi and Resident retain their separate eye materials and eyelid morphs. Civilian copies share geometry and textures but have individual blink, breathing and idle glance timing.
+
+These are approximations. Baked shadows and texture resolution still affect the result, especially on compact assets. Recalibrate landmarks if a model is replaced or its local coordinates change.
+
+Build and serve as for 12.1. Run `SHOTS=docs/cast node tests/portraits-browser.mjs` and repeat with `MOBILE=1 SHOTS=docs/mobile`. The [day](docs/cast-day.png) and [rainy night](docs/cast-night.png) sheets use controlled lighting with the gameplay character loader. They are excluded from the game download.
