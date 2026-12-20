@@ -21,8 +21,21 @@ async function respond(event){
   const navigation=request.mode==='navigate';
   const name=await (current??=active().catch(()=>null));
   if(!name)return fetch(request);
-  const cache=await caches.open(name);
+  // Keep a running page on its original release until the next navigation.
+  const release=releases.get(event.clientId);
+  const pinned=release&&'lagos-run-'+release;
+  const usePinned=!navigation&&pinned&&pinned!==name&&await caches.has(pinned)&&
+    await caches.match('/__verified',{cacheName:pinned});
+  const cache=await caches.open(usePinned?pinned:name);
   const path=url.pathname==='/index.html'?'/':url.pathname;
+  const verified=await cache.match('/__verified');
+  if(navigation&&verified){
+    const page=await cache.match('/');
+    if(page){
+      if(event.resultingClientId)releases.set(event.resultingClientId,name.slice(10));
+      return page;
+    }
+  }
   if(navigation){
     try{
       const response=await fetch(request,{signal:AbortSignal.timeout(5000)});
@@ -34,9 +47,17 @@ async function respond(event){
     }catch{}
     if(event.resultingClientId)releases.set(event.resultingClientId,name.slice(10));
   }
-  const release=releases.get(event.clientId);
   const local=()=>cache.match(path,{ignoreVary:true});
-  if(!navigation&&(!release||name!=='lagos-run-'+release)){
+  if(!navigation&&!usePinned&&((!release&&!verified)||(release&&name!==pinned))){
+    // During migration, content-versioned URLs can still use the old pack.
+    const version=url.searchParams.get('v');
+    if(version&&/^[a-f0-9]{24}$/.test(version)){
+      const hit=await local();
+      if(hit){
+        const hash=await crypto.subtle.digest('SHA-256',await hit.clone().arrayBuffer());
+        if(Array.from(new Uint8Array(hash,0,12),b=>b.toString(16).padStart(2,'0')).join('')===version)return hit;
+      }
+    }
     try{return await fetch(request);}catch{}
   }
   const hit=await local();
