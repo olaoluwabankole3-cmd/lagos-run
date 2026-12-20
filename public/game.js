@@ -26,7 +26,7 @@ import {bindStick,mobileScale,graphicsProfile} from '/touch.mjs';
 import {assetURL,buildingRuns,actorIndices,actorDetail,tileHarbour} from '/render-budget.js';
 import {streetLens,createPortraitLens} from '/portrait.js';
 import * as T from '/three.module.js';
-import {curbsideCars,makeCar,makeContactShadow} from '/city.js';
+import {curbsideCars,makeCar,makeContactShadow,crowdShade} from '/city.js';
 import {loadBlenderCity} from '/blender-city.js';
 import {characterClimate,loadCharacter,boardingSpot,riderPose,releaseRider,reachFor} from '/lead-character.js';
 import {loadFleet,fleetReady,configureFleet,vehicleDetail,restoreVehicles} from '/fleet.js';
@@ -272,6 +272,7 @@ const office=dispatchPapers&&officeLayout?createMarinaOffice(officeLayout,bridge
 joinBridgeDeck(scene,bridgeDeckHeight,blenderCity?.bridgeMaterial);
 const updatePalms=blenderCity&&dressWaterfront(scene,office,spawn,gapAt,registerPlanter);
 const illuminateShops=blenderCity&&broadShops(scene,spawn);
+if(illuminateShops)lighting.addShopLights(spawn);
 const updateBirds=lagoonBirds(scene);
 const forecourt=blenderCity&&fillingStation(scene,spawn,registerPumpIsland);
 const works=blenderCity&&motorWorks(scene,spawn,registerPumpIsland,(cast[6]??resident??tomi)?.userData.civilian?.({index:61})??makePerson({}));
@@ -410,6 +411,7 @@ if(office) {
   scene.add(officeLamp);
 }
 scene.add(footShadow);
+const shadePedestrians=crowdShade(scene);
 
 let carIndex=0;
 let travel='car';
@@ -4653,6 +4655,7 @@ function runFrame(time) {
   quay.cull(compact?frustum:null);
   link.update(player.position,compact,linkStage>0,worldTime,save.minute,compact?frustum:null,v,far);
   works?.update(player.position,worldTime,paused?0:dt);
+  shadePedestrians(crowd,player.position,compact);
   illuminateShops?.(player.position);
   updateBirds(worldTime,photoMode?0:dt,player.position,v.length());
   const enhanced=fullEffects();

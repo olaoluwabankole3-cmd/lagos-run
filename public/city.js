@@ -36,6 +36,40 @@ const plateTexture=canvasTexture(196,64,ctx=>{
   ctx.font='800 32px sans-serif';ctx.fillStyle='#18231d';ctx.textAlign='center';ctx.fillText('EKO 416 LS',98,48,181);
 });
 const shadowPlane = new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+// Stretch the existing contact quad in world-space sunlight. Work in the
+// object's local width/length units so turning a vehicle never turns the sun.
+function groundProjection(program){
+  program.uniforms.groundSun=coast.groundSun;
+  const vary='varying vec2 contactPos, tip; varying float vehicle;\n';
+  program.vertexShader=vary+'uniform vec3 groundSun;\n'+program.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    mat4 basis=modelMatrix;
+    #ifdef USE_INSTANCING
+      basis=modelMatrix*instanceMatrix;
+    #endif
+    vec2 right=basis[0].xz, axle=basis[2].xz;
+    vehicle=step(2.1,length(right));
+    tip=vec2(dot(right,groundSun.xy)/max(.01,dot(right,right)),
+             dot(axle,groundSun.xy)/max(.01,dot(axle,axle)));
+    tip*=mix(1.62,1.18,vehicle)*smoothstep(.01,.18,groundSun.z);
+    transformed.xz+=.5*tip+position.xz*abs(tip);
+    // Lift above the quantized road surface (typically 4–5 cm above the physics deck).
+    transformed.y+=.044/max(.1,length(basis[1].xyz));
+    contactPos=transformed.xz;
+  `);
+  program.fragmentShader=vary+'uniform vec3 groundSun;\n'+program.fragmentShader.replace('#include <map_fragment>',`
+    vec4 baseShade=texture2D(map,contactPos+.5);
+    float t=clamp(dot(contactPos,tip)/max(.001,dot(tip,tip)),0.,1.);
+    float person=length(contactPos-tip*t)-mix(.10,.16,smoothstep(.3,.74,t));
+    vec2 body=abs(contactPos-tip*.57)-vec2(.23,.302)-abs(tip)*.20;
+    float car=length(max(body,vec2(0.)))+min(max(body.x,body.y),0.);
+    float dist=mix(person,car,vehicle);
+    float penumbra=mix(.064,.032,vehicle)*(1.+t);
+    float shade=(1.-smoothstep(-penumbra,penumbra,dist))*groundSun.z;
+    diffuseColor.rgb=vec3(.005,.010,.018);
+    diffuseColor.a*=max(baseShade.a,shade*mix(.73,.47,vehicle));
+  `);
+}
 export function makeContactShadow(width,length,opacity=1) {
   const material=opacity===1?carShadow:carShadow.clone();
   material.opacity=opacity;
@@ -43,6 +77,31 @@ export function makeContactShadow(width,length,opacity=1) {
   mesh.scale.set(width,1,length);
   mesh.userData.isContactShadow=true;
   return mesh;
+}
+// One draw for nearby street pedestrians, independent of their model detail.
+export function crowdShade(scene){
+  const stamp=makeContactShadow(1,1,.63);
+  const batch=new T.InstancedMesh(stamp.geometry,stamp.material,48);
+  batch.name='Street pedestrian shadows';
+  batch.frustumCulled=false;batch.count=0;
+  batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(batch);
+  const pose=new T.Matrix4();
+  return (people,focus,compact)=>{
+    let count=0;
+    const limit=compact?24:46;
+    for(const person of people){
+      const a=person.avatar;
+      if(!a.visible||a.parent!==scene||person.riding||person.reacting||
+         a.position.distanceToSquared(focus)>limit*limit)continue;
+      const size=person.young?.78:1;
+      pose.makeScale(size,1,1.12*size).setPosition(a.position.x,a.position.y+.042,a.position.z);
+      batch.setMatrixAt(count++,pose);
+      if(count===batch.instanceMatrix.count)break;
+    }
+    batch.visible=count>0;batch.count=count;
+    if(count)batch.instanceMatrix.needsUpdate=true;
+  };
 }
 function component(group, material, x,y,z,w,h,d, geometry = box) {
   const mesh = new T.Mesh(geometry,material);

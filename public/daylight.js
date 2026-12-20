@@ -6,6 +6,7 @@ export const coast={
   frontColors:{value:Array.from({length:4},()=>new T.Color(0))},
   carPoint:{value:new T.Vector4(0,-100,0,0)},carTint:{value:new T.Color(0)},
   reflectionSky:{value:null},
+  groundSun:{value:new T.Vector3()},
   sunBearing:{value:new T.Vector3()},sunlight:{value:1},cloudCover:{value:0},amber:{value:0},
 };
 const bridgeLength=Math.hypot(32,52);
@@ -22,17 +23,21 @@ const anchorPoints=[
 
 export function createDaylight(scene, renderer, sun, hemi, software) {
   const daylightColor=new T.Color(0xffeddb);
-  const duskColor=new T.Color(0xffab63);
+  const duskColor=new T.Color(0xffb369);
+  const diffuseSky=new T.Color(0xc4dafe);
+  const stormSky=new T.Color(0xbdccdc);
+  const pavement=new T.Color(0x887869);
+  const eveningBounce=new T.Color(0xc88256);
   const moonGlow=new T.Color(0x6285b8);
   const nightFog=new T.Color(0x18263b);
-  const dayFog=new T.Color(0x9faeb6);
-  const duskFog=new T.Color(0xb58978);
+  const dayFog=new T.Color(0xb1c2cb);
+  const duskFog=new T.Color(0xe7ac86);
   const rainFog=new T.Color(0x667c8a);
   const sunDirection=coast.sunBearing.value;
   const illumination=new T.Vector3();
   const sx=new T.Vector3(),sy=new T.Vector3();
   const uniforms={
-    showerField:{value:new T.Vector4()},panorama:{value:null},hasSky:{value:0},day:{value:1},dusk:{value:0},rain:{value:0},sunDirection:{value:sunDirection},
+    horizon:{value:scene.fog.color},showerField:{value:new T.Vector4()},panorama:{value:null},hasSky:{value:0},day:{value:1},dusk:{value:0},rain:{value:0},sunDirection:{value:sunDirection},
   };
   const domeMaterial=new T.ShaderMaterial({
     uniforms, side:T.BackSide, depthWrite:false, fog:false,
@@ -45,7 +50,7 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
     fragmentShader:`
       uniform sampler2D panorama;
       uniform float hasSky, day, dusk, rain;
-      uniform vec3 sunDirection;
+      uniform vec3 sunDirection,horizon;
       uniform vec4 showerField;
       varying vec3 direction;
       float random(vec2 v) { return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5453); }
@@ -55,6 +60,8 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         vec2 uv=vec2(atan(ray.z,ray.x)*.15915494+.5,asin(clamp(ray.y,-1.,1.))*.31830989+.5);
         vec3 hazy=mix(vec3(.66,.72,.74),vec3(.17,.38,.64),sqrt(above));
         vec3 clouds=hasSky>.5 ? texture2D(panorama,uv+vec2(.033,0.)).rgb*.72 : hazy;
+        // Preserve cloud contrast even in the bright band above the sea.
+        clouds=mix(clouds,clouds*vec3(.70,.87,1.08),smoothstep(.04,.55,above)*.86);
         vec3 night=mix(vec3(.034,.059,.091),vec3(.005,.013,.037),sqrt(above));
         vec2 cells=uv*vec2(760.,460.);
         float star=step(.996,random(floor(cells)))*(1.-smoothstep(.05,.33,length(fract(cells)-.5)));
@@ -72,10 +79,17 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
           storm*=.58+.34*variation;
         }
         vec3 color=mix(night,mix(clouds,storm,cover),day);
-        float sunDot=max(0.,dot(ray,sunDirection));
+        float sunDot=clamp(dot(ray,sunDirection),0.,1.);
+        // Dust and water vapour scatter low sunlight towards the viewer.
+        float air=exp(-above*7.);
+        float scatter=day*(1.-cover*.88);
+        vec3 lowSun=mix(vec3(1.,.88,.69),vec3(1.,.46,.16),dusk);
+        color*=mix(vec3(1.),vec3(1.22,.74,.49),dusk*air*.9);
+        color+=lowSun*scatter*(.12+.62*dusk)*bloom*(.5+air);
+        color=mix(color,horizon,.84*exp(-above*25.));
         float solar=smoothstep(.99988,.99997,sunDot)+.085*pow(sunDot,860.);
         color+=vec3(10.,6.5,3.8)*solar*day*(1.-rain);
-        color=mix(color,vec3(1.24,.461,.145),dusk*(.44+.31*bloom)*exp(-2.*above));
+        color+=lowSun*dusk*(.12+.25*bloom)*exp(-3.*above);
         color+=vec3(1.,.58,.23)*(disk*1.45+bloom*.21)*(1.-rain*.94)*smoothstep(-.13,.04,sunDirection.y);
         // Several layers of distant headlands and towers across the channel.
         if(ray.y<.095){
@@ -118,6 +132,12 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
   const forward=new T.Vector3();
 
   return {
+    addShopLights(origin){
+      for(const [along,across] of [[4,3.4],[10,-16],[25,4],[25,-17]]){
+        const p=broadPoint(origin,along,across,3.2);
+        ranks.push({x:p.x,z:p.z,height:p.y,range:0});
+      }
+    },
     connectFixtures(root) {
       root?.traverse(object=>{
         if(!object.isMesh) return;
@@ -145,7 +165,7 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
       uniforms.day.value=day;
       coast.sunlight.value=day;
       coast.cloudCover.value=rain;
-      const warmth=Math.max(period.warmth,day*(1-T.MathUtils.smoothstep(period.position[1],.15,.71))*.87);
+      const warmth=Math.max(period.warmth,day*(1-T.MathUtils.smoothstep(period.position[1],.15,.71))*.73);
       uniforms.dusk.value=coast.amber.value=warmth*(1-rain*.78);
       uniforms.rain.value=rain;
       dome.position.copy(camera.position);
@@ -164,34 +184,45 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         sun.target.position.addScaledVector(axis,Math.round(offset/texel)*texel-offset);
       }
       sun.position.copy(sun.target.position).addScaledVector(illumination,86);
-      sun.color.copy(period.direct>0?daylightColor:moonGlow).lerp(duskColor,warmth*.81*day);
-      sun.intensity=.20+3.16*period.direct*(1-.74*rain);
-      hemi.intensity=.48+1.38*day*(1-.22*rain);
-      hemi.color.set(0xcfe5ff).lerp(daylightColor,.43*day);
-      hemi.groundColor.set(0x806b60).lerp(duskColor,warmth*.56);
-      sun.shadow.radius=2.1;
-      scene.environmentIntensity=.055+.28*day*(1-.21*rain);
-      renderer.toneMappingExposure=.90+.13*day;
-      scene.fog.color.copy(nightFog).lerp(dayFog,day).lerp(duskFog,warmth*.58).lerp(rainFog,rain*(.27+day*.32));
+      const amber=uniforms.dusk.value;
+      const beam=period.direct*(1-rain*.91);
+      // Use the same direction and direct-light visibility for low-cost
+      // ground projections and the real shadow camera.
+      const reach=1/Math.max(.36,sunDirection.y);
+      coast.groundSun.value.set(-sunDirection.x*reach,-sunDirection.z*reach,
+        renderer.shadowMap.enabled?0:beam);
+      sun.color.copy(moonGlow).lerp(daylightColor,period.direct).lerp(duskColor,amber*day).lerp(stormSky,rain*.58);
+      sun.intensity=.18+3.65*beam*(1-.17*amber);
+      hemi.intensity=.66+day*(.99+.35*rain+.09*amber);
+      hemi.color.copy(diffuseSky).lerp(stormSky,rain).lerp(moonGlow,.36*night);
+      hemi.groundColor.copy(pavement).lerp(eveningBounce,amber*.64).lerp(moonGlow,.48*night);
+      sun.shadow.radius=1.35+amber*1.15+rain*1.6;
+      sun.shadow.intensity=.58+.39*beam;
+      scene.environmentIntensity=.045+.30*day*(1-.29*rain);
+      renderer.toneMappingExposure=.94+.10*day+.05*amber;
+      scene.fog.color.copy(nightFog).lerp(dayFog,day).lerp(duskFog,amber*.81).lerp(rainFog,rain*(.29+day*.47));
       if(Math.hypot(player.x-lightX,player.z-lightZ)>5) {
         lightX=player.x;lightZ=player.z;
         for(const spot of ranks) spot.range=(spot.x-lightX)**2+(spot.z-lightZ)**2;
         ranks.sort((a,b)=>a.range-b.range);
         lights.forEach((light,i)=>light.position.set(ranks[i].x,ranks[i].height-.09,ranks[i].z));
       }
-      for(const lens of lenses) lens.emissiveIntensity=night*1.35;
+      // Switch fixtures on during civil twilight, before direct light disappears.
+      const lamps=Math.max(night,1-T.MathUtils.smoothstep(period.position[1],.015,.22),rain*.42);
+      for(const lens of lenses) lens.emissiveIntensity=lamps*1.35;
       for(const light of lights) {
-        light.visible=night>.06;
-        light.intensity=19*night;
+        const proximity=1-T.MathUtils.smoothstep(light.position.distanceToSquared(player),14*14,25*25);
+        light.visible=lamps>.02&&proximity>0;
+        light.intensity=22*lamps*proximity;
       }
-      headlight.visible=vehicle&&(night>.07||rain>.44);
+      headlight.visible=vehicle&&(lamps>.04||rain>.44);
       if(headlight.visible) {
         forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
         headlight.position.copy(player).addScaledVector(forward,1.7);
         headlight.position.y+=.87;
         headlight.target.position.copy(player).addScaledVector(forward,16);
         headlight.target.position.y+=.15;
-        headlight.intensity=90*Math.max(night,rain*.63);
+        headlight.intensity=90*Math.max(lamps,rain*.63);
       }
       return day;
     },

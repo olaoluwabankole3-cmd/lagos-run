@@ -425,3 +425,11 @@ Enter gameplay and open Graphics from the pause menu or World clock (T). Choose 
 Game ready time runs from navigation start to the enabled Start button. The report includes presentation intervals, frames longer than 50 ms, the 95th percentile frame time, and per-minute snapshots of the render buffer, rendering tier, renderer counters, district and travel mode. Heap readings are browser estimates of JavaScript memory and may be unavailable. Counters are snapshots, not measured GPU time. A change between first and last minute can reflect scene complexity as well as device load. It cannot diagnose overheating. The recommendation favors Performance below 27 average FPS, above 55 ms p95 or below 25 FPS in the last interval. Otherwise a decline of at least 20 percent suggests Automatic. The player can apply a different suggested preset in Graphics. Automatic continues to adapt during play.
 
 Run node tests/device-browser.mjs for a real-time quick check in Chromium. EXTENDED=1 injects synthetic frame intervals through the same sampler to exercise the ten-minute report, download and preset button. DESKTOP=1 uses desktop controls. For a physical device run, compare the same route and settings and share the JSON together with the device model and browser.
+
+### Phase 12.1 — Sun, shadow and coastal atmosphere
+
+The daylight rig varies direct sun, skylight, ground bounce, fog colour, exposure and shadow softness with time and rain. The sky blends into the same horizon colour as the scene. Shop lighting shares the existing pool of local lights, with a twilight transition for lamps and headlights.
+
+With shadow maps disabled, contact planes project soft vehicle and pedestrian shapes along the ground opposite the sun. These are approximations on horizontal ground. They do not follow every limb or cast onto walls. Nearby street pedestrians share a batch of up to 48 projections. With full shadow maps, the directional extension is disabled so only contact darkening remains beneath the model.
+
+Run `npm run build:static`, serve dist on localhost port 3033 and run `node tests/lighting-browser.mjs`. The test drives the lighting rig through morning, noon, afternoon, heavy rain, twilight and night, and switches between Automatic, Performance and High Detail. SHOTS can point to an existing directory for frame captures.
