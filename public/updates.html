@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After the rain · Lagos Run</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#fbf8e9;--lime:#c1fa67;--soft:#bdcbc4;--line:#32433e}
+body{margin:0;background:#0d1716;color:var(--paper);font-family:Arial,sans-serif}
+main{width:min(1100px,92%);margin:0 auto 80px}
+header,.heading,figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:24px 0;border-bottom:1px solid var(--line)}
+strong{font-size:19px;letter-spacing:-.05em;font-weight:950}
+strong:before{content:'';display:inline-block;vertical-align:middle;width:26px;height:16px;margin-right:12px;background:linear-gradient(90deg,#038656 33%,#fff 33%,#fff 66%,#038656 66%)}
+a{background:var(--lime);text-decoration:none;color:#132514;padding:13px 21px;border-radius:6px;font-weight:800;font-size:14px}
+a:hover{background:var(--paper)}
+.heading{margin:32px 0 20px;align-items:end}
+h1{font-size:clamp(36px,6vw,76px);letter-spacing:-.07em;line-height:1;margin:8px 0 0}
+small,.stamp{font:700 11px/1.4 Arial;letter-spacing:.14em;text-transform:uppercase;color:var(--lime)}
+.stamp{color:var(--soft);margin-bottom:6px}
+figure{margin:0}
+#comparison{position:relative;isolation:isolate;aspect-ratio:1100/652;overflow:hidden;border-radius:8px;--cut:35%}
+img{width:100%;position:absolute;inset:0}
+#before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+i{position:absolute;top:0;bottom:0;left:var(--cut);width:2px;background:white;box-shadow:0 0 7px #0007}
+i:after{content:'‹  ›';position:absolute;left:1px;top:50%;transform:translate(-50%,-50%);color:#132514;background:var(--lime);border-radius:50%;font:900 24px/42px Arial;text-align:center;width:42px}
+input{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize}
+#comparison:focus-within{outline:2px solid var(--lime);outline-offset:4px}
+figcaption{margin:12px 0 34px;color:var(--soft);font-size:13px}
+figcaption b{color:var(--paper)}
+section{display:grid;grid-template-columns:1fr 2.3fr;border-top:1px solid var(--line);padding:24px 0;gap:18px}
+h2{font-size:22px;letter-spacing:-.04em;margin:0}
+p{margin:0 0 12px;font-size:16px;line-height:1.6;color:var(--soft)}
+b{color:var(--paper)}
+kbd{font:700 13px monospace;color:var(--paper);border:1px solid #75807b;padding:2px 6px;border-radius:3px;white-space:nowrap}
+@media(max-width:650px){header{padding:14px 0}.heading{display:block;margin:22px 0 12px}.stamp{margin-top:12px}section{display:block}h2{margin-bottom:10px}p{font-size:15px}a{padding:11px 14px}figcaption{font-size:11px}i:after{width:32px;line-height:32px}}
+</style>
+<main>
+<header><strong>LAGOS RUN</strong><a href="/?start=afterrain">Play this build</a></header>
+<div class="heading"><div><small>Lagos Island &nbsp; / &nbsp; Graphics & gameplay</small><h1>After the rain</h1></div><div class="stamp">Broad Street &nbsp; · &nbsp; 17:43</div></div>
+<figure>
+<div id="comparison">
+<img src="/updates/current.jpg" alt="Broad Street after the update, with illuminated shops, a filling station and reflections on the road">
+<img id="before" src="/updates/before.jpg" alt="The same view in the earlier build">
+<i aria-hidden="true"></i><input type="range" value="35" aria-label="Percentage of previous build shown" oninput="this.parentElement.style.setProperty('--cut',this.value+'%')">
+</div>
+<figcaption><b>Before</b><span>Drag to compare two in-game captures</span><b>After</b></figcaption>
+</figure>
+<section><h2>The first drive</h2><div>
+<p>Choose <b>After the rain</b>. Press <kbd>F</kbd> to get out. When the door closes, press <kbd>E</kbd> to speak to Bisi. Choose <kbd>1</kbd> to drive her to the textile shop or <kbd>2</kbd> to take the parcel alone. The express clock starts immediately.</p>
+<p>Press <kbd>F</kbd> to get back in. Follow the yellow dot and stop inside the ring. A clean ride with Bisi earns ₦450 on your first trip. The express job pays less if you’re late. <kbd>R</kbd> resets the trip.</p></div></section>
+<section><h2>Explore Lagos Island</h2><div>
+<p><kbd>G</kbd> opens the garage. Tune your car after earning Bisi’s trust, or register a street saloon or danfo in the extra bay. At Lagoon Energy, stop beside a pump and press <kbd>E</kbd> to fill up for ₦25.</p>
+<p><kbd>T</kbd> opens the clock. Try <b>Local showers</b>, then check <kbd>M</kbd> to see where it’s raining. Expand your driver profile to change your outfit, rest or switch leads while on foot in free roam. Press <kbd>J</kbd> to cycle music.</p></div></section>
+<section><h2>What to look for</h2><div>
+<p><b>Light and reflections.</b> Watch the road below the signs and behind the car. A second camera captures the street in puddles, and the renderer uses earlier frames to steady thin edges. The browser approximates reflected light. It doesn’t run hardware ray tracing.</p>
+<p><b>Movement.</b> Both doors open for a passenger trip. Steering and braking change how the riders lean. Rain changes road grip and surface sheen. Near the marina, look for terns reacting to passing boats and compare sheltered water with open stretches.</p>
+<p><b>Performance.</b> Automatic mode adjusts internal resolution. If movement feels slow, choose Graphics and select Performance. This reduces shadows and reflection detail.</p></div></section>
+</main></html>

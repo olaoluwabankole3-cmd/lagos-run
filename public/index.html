@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lagos Run</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><link rel="preload" as="image" href="/lagos-sunset.webp"><link rel="preload" as="font" href="/anton.ttf" type="font/ttf" crossorigin><script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="application/json" id="assetURLs">{}</script>
+<link rel="modulepreload" href="/three.core.js">
+<link rel="modulepreload" href="/three.module.js">
+<link rel="modulepreload" href="/game.js">
+<link rel="preload" as="fetch" crossorigin href="/lagos-map.json">
+</head>
+<body class="game">
+<main id="stage" aria-label="Lagos Run game"></main>
+<header class="brand"><span class="flag" aria-hidden="true"></span><div><strong>LAGOS RUN</strong><small id="districtName">LAGOS ISLAND, NIGERIA</small></div></header>
+<div class="gameActions"><button id="islandButton" title="Island phone (I)" aria-label="Island phone"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4M9 5h6"/></svg></button><button id="photoButton" aria-label="Photo mode" title="Photo mode (B)"><i aria-hidden="true"></i></button><button id="clockButton" aria-label="World clock" title="World clock (T)">16:20</button><button id="garageButton">Garage <kbd>G</kbd></button><button class="pair" id="pair">Pair phone <span id="connection"></span></button>
+<button id="touchPause" aria-label="Pause game"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg></button></div>
+<section class="objective" aria-live="polite"><div id="dispatchNotice" hidden></div><small id="phase">GETAWAY</small><strong id="objective">Lose the patrol</strong><div class="track"><div id="progress"></div></div><span id="detail">Break away and keep your distance</span><span id="airSupport" hidden>Police helicopter overhead</span></section>
+<div class="guide"><button id="mapButton" type="button" aria-label="Open Lagos Island map"><canvas id="map" width="174" height="174" aria-label="Live minimap"></canvas></button><small><i></i> YOU <i></i> PATROL <i></i> DESTINATION</small></div>
+<div class="ride"><small hidden id="energy"></small><small id="condition" hidden></small><small id="roadWeather" hidden></small><span id="actionHint"></span><strong id="rideMode"></strong><div class="speed"><strong id="speed">000</strong><small id="speedUnit">KM/H</small></div></div>
+<div id="photoTools" hidden>
+  <button id="openAlbum" aria-label="Postcard album">Album</button>
+  <button id="portraitView">Portrait</button><button id="cycleView">Orbit</button>
+  <button id="savePhoto">Save photo</button><button id="endPhoto">Exit</button>
+</div>
+<div id="photoNotice" role="status" hidden></div>
+<dialog id="islandPhone" aria-labelledby="islandTitle">
+  <div class="islandBar"><button id="islandBack" aria-label="Island phone home">‹</button><span id="islandTime"></span><span id="islandBalance"></span><button id="islandClose" aria-label="Close phone">×</button></div>
+  <h2 id="islandTitle"></h2><p id="islandCopy"></p>
+  <p id="islandFeedback" role="status"></p><div id="islandContent"></div>
+</dialog>
+<dialog id="album" aria-labelledby="albumTitle">
+  <button class="close" id="closeAlbum" aria-label="Close album">×</button>
+  <div class="eyebrow">PHOTO ASSIGNMENT</div>
+  <h2 id="albumTitle">Postcards from Lagos</h2>
+  <p id="assignment"></p>
+  <div id="postcards"></div>
+</dialog>
+<div id="streetCall" hidden><b></b><span></span></div>
+<section id="speech" hidden aria-live="polite"><strong id="speaker"></strong><span id="standing" hidden></span><p id="dialogue"></p><button id="waterSale" class="primary" hidden>1 · Buy cold water · ₦10</button><div id="chatChoices" hidden><button id="checkIn"></button><button id="askAround">3 · Ask about the street</button></div><div id="offer" hidden><button id="withBisi">1 · Ride together · ₦350</button><button id="express">2 · Express · ₦550</button></div><small>E · Close</small></section>
+<section id="flightPanel" hidden aria-label="Flight controls">
+  <div class="flightOptions">
+    <button id="flyAssist" data-fly="KeyE">Assist on</button>
+    <button id="flyRetry" hidden data-fly="KeyT">Retry</button>
+    <button data-fly="KeyR" id="flyReturn">Terminal</button>
+  </div>
+  <div class="gauges"><span id="bearing">↑</span><span>ALT<b id="altitude"></b></span><span>V/S<b id="vertical"></b></span><span>SPD<b id="airspeed"></b></span></div>
+  <div class="flightLeft"><button data-hold data-fly="KeyA">Left</button><button data-hold data-fly="KeyD">Right</button></div>
+  <div class="flightRight"><button data-hold data-fly="KeyS" id="flyBrake">Brake</button><button data-hold data-fly="KeyW" id="flyPower">Power</button><button data-hold data-fly="ShiftLeft">Down</button><button data-hold data-fly="Space">Climb</button></div>
+  <div class="flightKeys">W / S &nbsp; Speed &nbsp; · &nbsp; A / D &nbsp; Turn &nbsp; · &nbsp; Space / Shift &nbsp; Climb / descend &nbsp; · &nbsp; E &nbsp; Assist &nbsp; · &nbsp; R &nbsp; Terminal</div>
+</section>
+<div id="cityTouch" class="cityTouch" aria-label="Touch controls">
+  <div id="moveStick" role="group" aria-label="Movement joystick">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M7 54l-4-4 4-4M93 54l4-4-4-4"/><path class="vertical" d="M46 7l4-4 4 4M46 93l4 4 4-4"/></svg><i></i>
+    <span id="stickLabel">Move</span>
+  </div>
+  <div id="touchFootActions" hidden>
+    <button id="touchLow" type="button">Crouch</button>
+    <button id="touchCrawl" type="button">Crawl</button>
+    <button id="touchRoll" data-key="KeyC" type="button">Roll</button>
+  </div>
+  <button id="touchJump" data-key="Space" type="button">Jump</button>
+  <button id="touchBack" data-key="KeyS" type="button" hidden>Brake</button>
+  <button id="touchGas" data-key="KeyW" type="button" hidden>Gas</button>
+  <div class="nearControls">
+    <button id="touchTalk" type="button" hidden>Talk</button>
+    <button id="touchUse" type="button" hidden>Enter</button>
+  </div>
+</div>
+<dialog id="touchMenu" aria-labelledby="pauseTitle">
+  <button class="close" id="closePause" aria-label="Resume game">×</button>
+  <div class="eyebrow">LAGOS RUN</div>
+  <h2 id="pauseTitle">Paused</h2>
+  <div class="pauseGrid">
+    <button data-open="mapButton">City map</button><button data-open="garageButton">Garage</button>
+    <button data-open="clockButton">Profile &amp; clock</button><button data-open="photoButton">Camera</button>
+    <button id="touchCenter">Centre view</button><button id="touchRadio">Radio</button>
+    <button data-open="showControls">Controls</button><button data-open="openDisplay">Graphics</button>
+    <button id="touchFull" hidden>Full screen</button><button data-open="pair">Pair phone</button>
+    <button id="touchRetry">Return to checkpoint</button>
+  </div>
+</dialog>
+<div id="guideKey" hidden><b></b><span></span></div>
+<div id="waypoint" hidden aria-hidden="true"></div>
+<dialog id="controls" aria-labelledby="controlsTitle"><button class="close" id="closeControls" aria-label="Close controls">×</button>
+<div class="eyebrow">LAGOS RUN</div><h2 id="controlsTitle">How to play</h2>
+<p>Follow the gold marker. Talk to people for work, earn money and explore the island. Your map shows your current job and places you can travel to.</p>
+<div id="controlList"><span><kbd>W A S D</kbd> Move</span><span><kbd>X</kbd> Walk / run</span><span><kbd>SHIFT</kbd> Sprint</span><span><kbd>Z</kbd> Crouch</span><span><kbd>L</kbd> Crawl</span><span><kbd>C</kbd> Roll</span><span><kbd>SPACE</kbd> Jump / drift</span><span><kbd>F</kbd> Enter / exit</span><span><kbd>E</kbd> Talk</span><span><kbd>Q</kbd> Fire</span><span><kbd>P</kbd> Pursuit</span><span><kbd>J</kbd> Radio</span><span><kbd>I</kbd> Phone</span><span><kbd>M</kbd> Map</span><span><kbd>V</kbd> Centre camera</span><span><kbd>R</kbd> Return to checkpoint</span><span><kbd>T</kbd> Profile &amp; clock</span><span><kbd>B</kbd> Camera</span></div>
+<p id="touchGuide"><b>Move</b> with your left thumb. Push a little to walk, farther to run and past the ring to sprint. Swipe the scene with your right thumb to look around. Double-tap to centre the camera.<br><br><b>Interact</b> using the gold buttons near people, doors and vehicles. Tap the minimap for your next destination.<br><br><b>Drive</b> by steering left or right with the stick. Hold Gas to accelerate or Brake to stop and reverse. Use the pause button for your garage, settings and checkpoint.<br><br><b>Island phone</b> opens stories, contacts and Play together. Taking an occupied vehicle starts a pursuit. During a pursuit you can surrender on the phone for a reduced fine.</p></dialog>
+
+<dialog id="intro" aria-label="Lagos Run">
+  <div class="titleScreen">
+    <div class="titleLocation"><span class="flag"></span>Lagos Island, Nigeria</div>
+    <section class="titleMenu">
+      <h1 tabindex="-1" autofocus>Lagos <span>Run</span></h1>
+      <form id="welcome" autocomplete="off">
+        <label for="playerName">Your name</label>
+        <input id="playerName" name="player" required maxlength="24" placeholder="Enter your name" autocapitalize="words" spellcheck="false" enterkeyhint="go" dir="auto">
+        <button id="start" disabled>Start game</button>
+      </form>
+      <p id="cityLoading" role="status">Loading Lagos Island…</p>
+    </section>
+    <div class="titleUtilities">
+      <button id="showControls"><span aria-hidden="true" class="helpIcon">?</span>Controls</button>
+      <button id="openDisplay"><i class="displayIcon" aria-hidden="true"></i>Graphics</button>
+    </div>
+  </div>
+</dialog>
+<script>document.getElementById('intro').showModal();</script>
+<aside id="perfPanel" hidden aria-label="Live performance">
+  <header><b id="perfRate">—</b><span>CPU · ms / frame</span></header>
+  <canvas id="perfPlot" width="360" height="48" aria-label="Frame times with a 33 ms reference line"></canvas>
+  <div id="perfReadout">Collecting frames…</div>
+</aside>
+<div id="deviceStatus" hidden></div>
+<div id="sessionStatus" role="status" hidden></div>
+<dialog id="recovery" aria-labelledby="recoveryTitle">
+<div class="eyebrow">LAGOS RUN</div>
+<h2 id="recoveryTitle"></h2><p id="recoveryDetail"></p>
+<button type="button" id="recoverReload">Reload game</button>
+</dialog>
+<dialog id="display" aria-labelledby="displayTitle">
+  <button class="close" id="closeDisplay" aria-label="Close graphics settings">×</button>
+  <div class="eyebrow">Lagos Run</div><h2 id="displayTitle">Graphics</h2>
+  <div id="deviceProfile"></div>
+  <label for="graphicsQuality">Rendering quality</label>
+  <select id="graphicsQuality"><option value="auto">Automatic</option><option value="low">Performance</option><option value="high">High detail</option></select>
+  <small id="assetHint" hidden>Reload after applying to change texture resolution.</small>
+  <label for="exposure">Brightness</label><input id="exposure" type="range" min="0.7" max="1.45" step="0.05" value="1">
+  <label><input type="checkbox" id="speedLens" checked> Widen view when sprinting or driving fast</label>
+  <label><input type="checkbox" id="perfToggle"> Live performance monitor (F3)</label>
+  <div id="perfTools"><button id="perfClear">Reset sample</button><button id="perfSave" disabled>Export JSON</button></div>
+  <button class="primary" id="saveDisplay">Apply settings</button>
+  <section id="deviceTools">
+    <strong>Device test</strong>
+    <p id="deviceHelp">Play normally for 30 seconds. Menus pause the timer. Results stay on this device.</p>
+    <button id="deviceLong" hidden>Start 10-minute test</button>
+    <button id="deviceStart" hidden>Apply &amp; test for 30 seconds</button>
+    <p id="deviceResult" hidden></p>
+    <button id="deviceApply" hidden></button>
+    <button id="deviceShare" hidden>Share report</button>
+    <button id="deviceSave" hidden>Download last test</button>
+  </section>
+</dialog>
+<dialog id="pairing"><button class="close" id="closePair" aria-label="Close pairing">×</button><div class="eyebrow">LAGOS RUN</div><h2>Phone controller</h2><p>Scan this code with your phone and hold it sideways. Sign in on your phone with the same account.</p><img id="qr" alt="QR code for the controller" width="176" height="176"><a id="controllerLink" target="_blank" rel="noopener">Open controller</a><p id="pairStatus" role="status">Waiting for controller</p></dialog>
+<dialog id="clockDialog" aria-labelledby="clockTitle">
+<button class="close" id="closeClock" aria-label="Close world clock">×</button>
+<div class="eyebrow">LAGOS ISLAND</div>
+<h2 id="clockTitle">World clock</h2><p id="profilePlayer"></p>
+<dl class="sessionReadout"><div><dt>Local time</dt><dd id="clockReadout">16:20</dd></div><div><dt>Wallet</dt><dd id="walletReadout">₦0</dd></div></dl>
+<details id="profile"><summary id="profileName">Driver profile</summary>
+<p id="stats"></p><div class="swatches" aria-label="Clothing">
+<button data-outfit="0">Original</button><button data-outfit="1">Ochre</button><button data-outfit="2">Jade</button><button data-outfit="3">Indigo</button><button data-outfit="4" hidden>Adire</button></div>
+<button class="flat" id="swapLead">Switch driver</button><button class="flat" id="rest">Sleep 8 hours</button></details>
+<fieldset class="weatherControl">
+<legend>Weather</legend>
+<p id="weatherReadout">Dry</p>
+<div><button type="button" data-weather="dry" aria-pressed="true">Dry weather</button><button type="button" data-weather="rain" aria-pressed="false">Rain</button><button type="button" data-weather="showers" aria-pressed="false">Local showers</button></div>
+</fieldset>
+<button class="flat" id="worldDisplay">Graphics settings</button><button class="primary" id="waitWorld">Wait 6 hours</button>
+<p id="saveReadout" role="status"></p>
+</dialog>
+<dialog id="streetMap"><button class="close" id="closeMap" aria-label="Close map">×</button><div class="eyebrow">LAGOS ISLAND</div><h2 id="storyTitle">Your journey</h2>
+<div id="storyNote"></div><button id="storyGo"></button><div id="explored"></div><canvas id="overview" width="900" height="790" aria-label="Map of Broad Street, Balogun Street and Old Marina Street"></canvas><div class="eyebrow transit">FAST TRAVEL</div><div class="places"><button id="visitBroad">Broad Street</button><button id="visitLink">Lekki–Ikoyi Bridge</button><button id="visitIkoyi">Ikoyi Marina</button><button id="visitVI">Victoria Island</button><button id="visitMainland">Mainland</button><button id="visitIkeja">Ikeja Airport</button><button id="visitFlight">Flight desk</button><button id="visitMotor">Motor row</button><button id="visitMarina">Old Marina</button><button id="visitQuay">Ferry stop</button><button id="visitHarbour" hidden>Harbour Lookout</button><button id="visitMotorbike" hidden>Motorbike parking</button></div><p><i></i> Your location <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p></dialog>
+<dialog id="garage"><button class="close" id="closeGarage" aria-label="Close garage">×</button><div class="eyebrow">LAGOS RUN</div><h2>Garage</h2>
+<div id="service">
+<strong id="account"></strong><p id="serviceInfo"></p>
+<div id="workshop"><button id="fill"></button><button id="topup" hidden>Quarter tank · ₦7</button><button id="repair">Repair · ₦75</button><button id="tune"></button><button id="station"></button></div>
+<p id="motorNote"></p><div id="paintBay" hidden></div><small id="workshopHint"></small>
+<div id="slot"><span id="slotInfo"></span><button id="registerCar" hidden>Register · ₦200</button><button id="sellCar" hidden>Sell · ₦140</button></div></div>
+<div class="cars"><button data-car="3"><strong>Range Rover Sport</strong><small>241 KM/H · 0–60 MPH IN 5.4 S</small></button><button data-car="4"><strong>Mercedes-AMG G 63</strong><small>220 KM/H · 0–60 MPH IN 4.5 S</small></button><button data-car="5"><strong>Toyota Camry LE</strong><small>217 KM/H · 0–60 MPH IN 7.6 S</small></button><button data-car="6"><strong>Lagos Danfo</strong><small>126 KM/H · 0–60 MPH IN 16.7 S</small></button><button data-car="0"><strong>Toyota GR Supra 3.0 AT</strong><small>249 KM/H · 0–60 MPH IN 3.9 S</small></button><button data-car="1"><strong>Ford Mustang GTD</strong><small>325 KM/H · 0–60 MPH IN 2.8 S</small></button><button hidden data-car="2" id="registeredCar"></button></div></dialog>
+<a class="map-credit"  href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+
+<script type="module" src="/boot.js"></script></body></html>

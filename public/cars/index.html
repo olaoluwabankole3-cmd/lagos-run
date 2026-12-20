@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Lagos Run · Vehicle studio</title>
+<style>
+*{box-sizing:border-box}body{background:#101715;color:#f4f4eb;font:16px/1.45 system-ui;margin:0}main{width:min(92%,950px);margin:28px auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #3c4944;padding-bottom:18px;text-transform:uppercase;letter-spacing:2px;font-size:12px}strong{font-size:20px;font-weight:950;letter-spacing:-1px}strong:before{content:"";display:inline-block;width:28px;height:17px;background:linear-gradient(90deg,#008456 33%,white 33% 67%,#008456 67%);margin-right:10px}
+h1{font-size:clamp(35px,5vw,54px);letter-spacing:-.05em;margin:20px 0 6px}p{color:#beccc6;margin:6px 0 18px}h2{font-size:20px;letter-spacing:-.02em}a{color:#bdf77d;text-decoration:none;font-weight:650}section{background:#1b2824;padding:clamp(14px,3vw,28px);border-radius:14px;margin:22px 0}input{max-width:100%;margin:8px 0}button,input::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:6px;padding:12px 16px;background:#bdf77d;color:#152218;cursor:pointer}input::file-selector-button{background:#3d524a;color:white;margin-right:12px}button:disabled{opacity:.5}progress{width:100%;accent-color:#bdf77d}#received,#queue{overflow-wrap:anywhere;color:#d3e2da;font-size:14px;line-height:1.8}#message{color:#bdf77d;margin:10px 0}article{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}img{width:100%;border-radius:8px;display:block;margin-bottom:8px}article a{font-size:14px}small{color:#b4c0b9}@media(max-width:660px){article{grid-template-columns:repeat(2,1fr)}header{font-size:10px}.row button{width:100%}}
+</style>
+<main><header><strong>Lagos Run</strong><a href="/fleet">View five recovered vehicles ↗</a></header>
+<h1>Toyota GR Supra <span>3.0 AT</span></h1>
+<style>
+h1 span{color:#a2b5ad;font-weight:400}#stage{width:100%;height:clamp(245px,46vw,455px);display:block;border-radius:14px;touch-action:none;cursor:grab;background:#abb4bb}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 25px}nav button{padding:9px 13px;background:#2a3a35;color:white;font-size:14px}nav button[aria-pressed=true]{background:#bdf77d;color:#122117}nav a{margin:auto 0 auto auto}#ref{display:flex;align-items:center;gap:18px}#ref img{width:28%;margin:0}
+</style>
+<p>Drag to orbit the in-game model.</p>
+<canvas id="stage" aria-label="Interactive 3D Supra"></canvas>
+<nav><button id="front">Front</button><button id="rear">Rear</button><button id="doors" aria-pressed="false">Doors</button><button id="brakes" aria-pressed="false">Brakes</button><a href="/">Play Lagos Run ↗</a></nav>
+<div id="ref"><img src="/cars/supra.png" alt="Red coupe reference"><div><h2>Tripo reference</h2><p>Generate one textured car and export it as a GLB. Uploads go to the vehicle inbox for review before integration.</p><a download="Supra.png" href="/cars/supra.png">Download PNG ↓</a></div></div>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module">
+import * as T from '/three.module.js';
+import {makeCar} from '/city.js';
+import {coast} from '/daylight.js';
+import {HDRLoader} from '/HDRLoader.js';
+const el=id=>document.getElementById(id),canvas=el('stage'),scene=new T.Scene(),camera=new T.PerspectiveCamera(28,2,.05,80);
+const renderer=new T.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.toneMapping=T.ACESFilmicToneMapping;
+scene.background=new T.Color(0xc7cfd2);scene.fog=new T.Fog(0xc7cfd2,8,21);
+const car=makeCar(0xc81823,'supra'),key=new T.DirectionalLight(0xfff4e3,2.25);
+key.position.set(-4,7,-3);scene.add(car,key,new T.HemisphereLight(0xf5fbff,0x948d86,1.32));
+const floor=new T.Mesh(new T.PlaneGeometry(100,100),new T.MeshStandardMaterial({color:0x929b9e}));
+floor.rotation.x=-Math.PI/2;scene.add(floor);
+let angle=.83,pitch=.19,open=0,stop=0,door=0,drag=null,frame;
+function draw(){
+ frame=null;
+ const r=Math.max(7.35,11.4/camera.aspect);
+ camera.position.set(-r*Math.sin(angle)*Math.cos(pitch),.65+r*Math.sin(pitch),-r*Math.cos(angle)*Math.cos(pitch));
+ camera.lookAt(0,.65,0);
+ door+=Math.sign(open-door)*Math.min(.055,Math.abs(open-door));
+ for(const s of [-1,1])car.userData.door(s,door);
+ car.userData.driveArt(0,0,0,stop);renderer.render(scene,camera);
+ if(door!==open)invalidate();
+}
+function invalidate(){frame??=requestAnimationFrame(draw)}
+new ResizeObserver(()=>{
+ const w=canvas.clientWidth,h=canvas.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();invalidate()
+}).observe(canvas);
+new HDRLoader().load('/lagos-sky.hdr',t=>{t.mapping=T.EquirectangularReflectionMapping;coast.reflectionSky.value=t;scene.environment=t;scene.environmentIntensity=.76;invalidate()});
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e};
+canvas.onlostpointercapture=()=>drag=null;
+canvas.onpointermove=e=>{if(drag){angle+=(e.clientX-drag.clientX)*.012;pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.clientY)*.008,.035,1.42);drag=e;invalidate()}};
+el('front').onclick=()=>{angle=.83;pitch=.19;invalidate()};
+el('rear').onclick=()=>{angle=2.36;pitch=.16;invalidate()};
+el('doors').onclick=e=>{open=1-open;e.currentTarget.setAttribute('aria-pressed',!!open);invalidate()};
+el('brakes').onclick=e=>{stop=1-stop;e.currentTarget.setAttribute('aria-pressed',!!stop);if(stop)el('rear').click();invalidate()};
+</script>
+<section><div class="row"><input id="pick" type="file" multiple accept=".glb" aria-label="Vehicle GLBs"><button id="send" disabled>Upload models</button></div>
+<small>Up to 1 GiB per file. Keep this page open during transfer.</small>
+<div id="queue"></div><div id="message" role="status"></div><h2>Received models</h2><div id="received">Checking inbox…</div></section>
+</main>
+<script>
+const el=id=>document.getElementById(id),pick=el('pick'),send=el('send'),queue=el('queue'),message=el('message'),received=el('received');
+const mb=n=>(n/1048576).toFixed(1)+' MiB';
+async function refresh(){
+ const list=await (await fetch('/cars/list')).json();received.textContent=list.length?'':'No files received yet.';
+ for(const item of list){const row=document.createElement('div');row.textContent='✓ '+item.name+' · '+mb(item.size);received.append(row)}
+}
+refresh().catch(()=>received.textContent='Refresh to check the inbox.');
+let jobs=[];
+pick.onchange=()=>{
+ queue.replaceChildren();message.textContent='';
+ jobs=Array.from(pick.files,file=>{
+ const label=document.createElement('div'),bar=document.createElement('progress');bar.max=file.size;bar.value=0;label.textContent=file.name+' · '+mb(file.size);queue.append(label,bar);return {file,label,bar};
+ });send.disabled=!jobs.length;send.textContent='Upload models';
+};
+send.onclick=async()=>{
+ send.disabled=pick.disabled=true;message.textContent='Uploading…';
+ for(const job of jobs.filter(j=>!j.done)){
+ const {file,label,bar}=job;
+ try{
+ if(file.size<20||file.size>1073741824)throw Error('Check the file size.');
+ const id=crypto.randomUUID().replaceAll('-','');bar.value=0;
+ for(let offset=0;offset<file.size;){
+ const blob=file.slice(offset,offset+1048576);
+ const params=new URLSearchParams({id,offset,size:file.size,name:file.name});
+ const r=await fetch('/cars/upload?'+params,{method:'POST',headers:{'X-NPC':'UPLOAD_TOKEN'},body:blob});
+ const result=await r.text();if(!r.ok||!['Continue','Received','Already received'].includes(result))throw Error(r.status===400||r.status===409||r.status===403?result:'Interrupted. Please retry.');
+ offset+=blob.size;bar.value=offset;label.textContent=file.name+' · '+(result==='Continue'?Math.floor(offset/file.size*100)+'%':result);
+ }
+ job.done=true;
+ }catch(e){label.textContent=file.name+' · '+e.message}
+ }
+ const failed=jobs.some(j=>!j.done);pick.disabled=false;send.disabled=!failed;send.textContent=failed?'Retry failed files':'Uploaded';
+ message.textContent=failed?'Some files need attention.':'Transfer complete. Return to chat and say “uploaded”.';
+ await refresh().catch(()=>message.textContent='Refresh to verify the received files.');
+};
+</script></html>

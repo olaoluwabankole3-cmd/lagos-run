@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagos Run · Character study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101413;color:#f6f3ea;font:16px system-ui,sans-serif}main{max-width:1660px;margin:auto;padding:3vw}
+header,nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #38413f;padding-bottom:18px}
+b{font-weight:950;letter-spacing:-.04em;font-size:22px}b:before{content:"";display:inline-block;background:linear-gradient(90deg,#008256 33%,white 33% 67%,#008256 67%);width:27px;height:17px;margin-right:10px}
+a{color:#bcf875;text-decoration:none;font-weight:700}h1{font-size:clamp(27px,4vw,60px);letter-spacing:-.05em;margin:28px 0 18px}
+button{font:inherit;font-weight:600;color:inherit;background:#202825;border:0;border-radius:5px;padding:10px 18px;cursor:pointer}button[aria-pressed=true]{background:#c0fa72;color:#121914}
+section{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:24px 0 16px}figure{margin:0;position:relative}figcaption{position:absolute;top:9px;left:9px;background:#111b18dd;padding:6px 10px;font-weight:700;font-size:12px;letter-spacing:.1em}img{width:100%;display:block}p{color:#bac6bf;margin:0;line-height:1.5}
+@media(max-width:850px){section{grid-template-columns:1fr}button{font-size:14px;padding:9px 12px}}
+</style>
+<main><header><b>LAGOS RUN</b><a href="/">Play Lagos Run ↗</a></header>
+<h1>Character & lighting study</h1>
+<nav aria-label="Shot"></nav>
+<section><figure><img alt="Previous lighting"><figcaption>BEFORE</figcaption></figure><figure><img alt="Updated lighting"><figcaption>AFTER</figcaption></figure></section>
+<p aria-live="polite"></p></main>
+<script>
+const shots=[
+ ['tare','Tare','Daylight close-up · Skin highlights, reflected light in the eyes and the texture of the cotton vest.'],
+ ['tomi','Tomi','Daylight close-up · Brow shape, trimmed stubble and the light on his cheeks.'],
+ ['market','Àjàlá Quay','Gameplay · Worn paving, contact shadows and shade along the shopfronts.'],
+ ['fola','Fola','Mobile dialogue · Low graphics setting. The camera moves in during the conversation.']
+];
+for(const [id,name,caption] of shots){
+ const button=document.createElement('button');button.textContent=name;
+ button.onclick=()=>{
+   for(const el of document.querySelectorAll('button'))el.setAttribute('aria-pressed',String(button===el));
+   document.querySelectorAll('img').forEach((el,i)=>{el.src='/visuals/'+id+(i?'-after':'-before')+'.jpg';el.alt=name+(i?' after':' before')});
+   document.querySelector('p').textContent=caption;
+ };
+ document.querySelector('nav').append(button);
+}
+document.querySelector('button').click();
+</script></html>

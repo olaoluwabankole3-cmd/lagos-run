@@ -1,0 +1,91 @@
+import {startGame,seedJourney} from './tests/welcome.mjs';
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+try {
+  const context = await browser.newContext({viewport:{width:960,height:640}});
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror',e=>errors.push(e.message));
+  await seedJourney(page);
+  await page.goto('http://localhost:3000/');
+  await page.getByRole('button',{name:'Start game'}).waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#start').disabled && document.querySelector('#cityLoading').hidden);
+  await page.waitForFunction(()=>performance.getEntriesByName(location.origin+'/lagos-sky.hdr').some(entry=>entry.encodedBodySize>1000000));
+  const mapCheck=await page.evaluate(async()=>{
+    const {roads,blocked,spawn,pathBetween,nearestNode,safeHouse}=await import('/streets.js');
+    const route=pathBetween(nearestNode(spawn.x,spawn.z),nearestNode(safeHouse.x,safeHouse.z));
+    return {roads:roads.length,route:route.length,blocked:blocked(spawn.x,spawn.z),safeHouseBlocked:blocked(safeHouse.x,safeHouse.z),patrolBlocked:blocked(spawn.patrolX,spawn.patrolZ)};
+  });
+  if(mapCheck.roads<300 || mapCheck.route<5 || mapCheck.blocked || mapCheck.safeHouseBlocked || mapCheck.patrolBlocked) throw new Error('Map validation failed '+JSON.stringify(mapCheck));
+  await page.screenshot({path:'/workspace/work/lagos-menu.png'});
+  await startGame(page);
+  await page.keyboard.press('m');
+  await page.locator('#streetMap[open]').waitFor();
+  await page.screenshot({path:'/workspace/work/lagos-overview.png'});
+  await page.getByRole('button',{name:'Close map'}).click();
+  await page.locator('#streetMap').waitFor({state:'hidden'});
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Number(document.querySelector('#speed').textContent)>=18,{},{timeout:16000});
+  await page.keyboard.up('w');
+  const keyboardSpeed=Number(await page.locator('#speed').textContent());
+  if(keyboardSpeed<10) throw new Error('Keyboard acceleration failed: '+keyboardSpeed);
+  await page.screenshot({path:'/workspace/work/lagos-driving.png'});
+  await page.keyboard.press('r');
+  await page.getByRole('button',{name:'Pair phone'}).click();
+  const link=page.locator('#controllerLink');
+  await page.waitForFunction(()=>document.querySelector('#controllerLink').hasAttribute('href'));
+  const url=await link.getAttribute('href');
+  if(!await page.locator('#qr').evaluate(async img=>{await img.decode();return img.naturalWidth>0;})) throw new Error('QR failed');
+  const phoneContext=await browser.newContext({viewport:{width:740,height:375},hasTouch:true,isMobile:true,deviceScaleFactor:1});
+  const phone=await phoneContext.newPage();
+  phone.on('pageerror',e=>errors.push(e.message));
+  await phone.goto(url);
+  await phone.getByText('Connected',{exact:true}).waitFor();
+  await page.locator('#connection.connected').waitFor();
+  const pedal=await phone.getByRole('button',{name:'GAS'}).boundingBox();
+  const touch = await phoneContext.newCDPSession(phone);
+  const gas = {x:Math.round(pedal.x+pedal.width/2),y:Math.round(pedal.y+pedal.height/2),id:1};
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[gas]});
+  await page.waitForFunction(()=>Number(document.querySelector('#speed').textContent)>=29,{},{timeout:20000});
+  const phoneSpeed=Number(await page.locator('#speed').textContent());
+  const steer = await phone.locator('#steering').boundingBox();
+  const finger = {x:Math.round(steer.x+steer.width/2),y:Math.round(steer.y+steer.height/2),id:2};
+  const mapHeading = canvas=>{
+    const {data}=canvas.getContext('2d').getImageData(82,82,11,11);
+    return data.reduce((mask,value,i)=>{
+      if (i%4===0 && value===193 && data[i+1]===250 && data[i+2]===103) mask.push(i);
+      return mask;
+    },[]).join(',');
+  };
+  const before = await page.locator('#map').evaluate(mapHeading);
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[gas,finger]});
+  await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[gas,{...finger,x:finger.x+55}]});
+  await phone.waitForFunction(()=>document.querySelector('#wheel').style.transform.includes('85'),{},{timeout:6000});
+  let after = before;
+  for(let remaining=20;remaining>0 && after===before;remaining--) {
+    await phone.waitForTimeout(350);
+    after=await page.locator('#map').evaluate(mapHeading);
+  }
+  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  if(!before || !after || after===before) throw new Error('Touch steering did not change the car heading');
+  await phone.screenshot({path:'/workspace/work/lagos-controller.png'});
+  await phone.close();
+  await page.waitForFunction(()=>!document.querySelector('#connection').classList.contains('connected'));
+  await page.bringToFront();
+  await page.keyboard.press('r');
+  await page.keyboard.press('p');
+  await page.getByText('The patrol caught you',{exact:true}).waitFor({timeout:25000});
+  await page.keyboard.press('r');
+  await page.getByText('Meet Bisi',{exact:true}).waitFor({timeout:10000});
+  if(errors.length) throw new Error(errors.join(', '));
+  const fallback = await context.newPage();
+  await fallback.route('**/models/lagos-island.glb', request=>request.abort());
+  await fallback.goto('http://localhost:3000/');
+  await fallback.getByText('Some city details are unavailable.', {exact:false}).waitFor();
+  await startGame(fallback);
+  await fallback.getByText('Meet Bisi',{exact:true}).waitFor();
+  await fallback.close();
+  console.log({mapCheck,overview:true,keyboardSpeed,phoneSpeed,touchSteering:true,qr:true,disconnect:true,captureAndReset:true, assetFallback:true});
+} finally {
+  await browser.close();
+}

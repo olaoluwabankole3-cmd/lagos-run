@@ -1,0 +1,694 @@
+import {facialRig} from '/face.mjs';
+import { AnimationMixer, LoopOnce, Color, MathUtils, Quaternion, Vector3 } from '/three.module.js';
+import { GLTFLoader } from '/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '/meshopt_decoder.module.js';
+import { clone } from '/utils/SkeletonUtils.js';
+import {gaitSpeed,groundMotion} from '/locomotion.mjs';
+
+const climate={uSkyFill:{value:1},uGameTime:{value:0},uFabric:{value:0},uSweat:{value:0},uRain:{value:0}};
+export function characterClimate(time,speed,energy,rain,ambient=.3){
+  climate.uSkyFill.value=MathUtils.clamp(ambient*3,.1,1);
+  climate.uGameTime.value=time;
+  climate.uFabric.value=Math.min(1,speed*.14);
+  climate.uSweat.value=1-energy;
+  climate.uRain.value=rain;
+}
+// The uploaded model uses one atlas. Mask the knit in rest space so that
+// wardrobe dyes never tint the skin, trousers or boots.
+function briggsSurface(mat){
+  const u=mat.userData.briggs={rig:facialRig(),tone:{value:new Color(1,1,1)},print:{value:0},blink:{value:0}};
+  mat.customProgramCacheKey=()=>'briggs-atlas-2';
+  mat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{speech:u.rig.mouth,gaze:u.rig.gaze,mood:u.rig.mood,vestTone:u.tone,printVest:u.print,blinkLid:u.blink,uRain:climate.uRain,uSweat:climate.uSweat});
+    shader.vertexShader='uniform vec4 speech,mood; uniform vec2 gaze; varying vec3 bindPoint,facePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      bindPoint=position*.9445+vec3(.0023,.9417,-.1175);
+      facePoint=bindPoint;
+      if(bindPoint.y>1.61&&bindPoint.z<-.067){
+        vec3 p=bindPoint;
+        float cheek=1.-smoothstep(-.123,-.067,p.z);
+        float x=abs(p.x);
+        float below=1.-smoothstep(1.69,1.709,p.y);
+        float lip=(1.-smoothstep(.021,.052,x))*(1.-smoothstep(.007,.029,abs(p.y-1.7)));
+        float corner=smoothstep(.006,.034,x)*(1.-smoothstep(.033,.061,x))*(1.-smoothstep(.008,.041,abs(p.y-1.701)));
+        float eyebrow=exp(-pow(abs(p.y-1.795)*61.,2.))*(1.-smoothstep(.048,.07,x));
+        float lid=exp(-pow(abs(p.y-1.775)*98.,2.))*smoothstep(.011,.025,x);
+        vec3 delta=vec3(0.);
+        delta.y+=.006*eyebrow*(mood.x+mood.z*sign(p.x));
+        delta.y-=.003*lid*mood.w*sign(p.y-1.774);
+        delta.y+=.009*mood.y*corner;
+        delta.x+=sign(p.x)*.004*mood.y*corner;
+        delta.y-=speech.x*(.015*below-.002*lip);
+        delta.z+=.007*speech.x*below;
+        delta.x+=p.x*lip*(.19*speech.z-.11*speech.y);
+        delta.z-=lip*speech.y*.008;
+        facePoint+=delta*cheek;
+        transformed+=delta*cheek/.9445;
+      }
+
+    `);
+    shader.fragmentShader='uniform vec4 speech,mood; uniform vec2 gaze; varying vec3 bindPoint,facePoint; uniform vec3 vestTone; uniform float printVest,blinkLid,uRain,uSweat;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec3 c=diffuseColor.rgb;
+        float cloth=smoothstep(1.079,1.11,bindPoint.y)*(1.-smoothstep(1.61,1.64,bindPoint.y))
+          *(1.-smoothstep(.188,.21,abs(bindPoint.x)))*(1.-smoothstep(.058,.19,(c.r-c.b)/max(.02,c.r)));
+        vec3 dyed=c*vestTone;
+        if(printVest>.5){
+          vec2 cell=abs(fract(bindPoint.xy*10.)-.5);
+          float motif=1.-smoothstep(.028,.062,abs(cell.x+cell.y-.34));
+          dyed=mix(vec3(.012,.048,.22),vec3(.73,.82,.93),motif)*clamp(c.g*14.,.45,1.55);
+        }
+        diffuseColor.rgb=mix(c,dyed,cloth);
+        // Convert the small eye displacement from head space into the local UV basis.
+        vec2 dx=dFdx(bindPoint.xy),dy=dFdy(bindPoint.xy);
+        vec2 tx=dFdx(vMapUv),ty=dFdy(vMapUv);
+        float det=dx.x*dy.y-dx.y*dy.x;
+        if(bindPoint.y>1.745&&bindPoint.y<1.799&&bindPoint.z<-.092){
+          vec2 eye=vec2(bindPoint.x-sign(bindPoint.x)*.036,bindPoint.y-1.774);
+          vec2 unit=eye/vec2(.020,.0068);
+          float mask=1.-smoothstep(.64,1.17,length(unit));
+          if(abs(det)>1e-12&&mask>0.){
+            vec2 offset=(tx*(dy.y*gaze.x-dy.x*gaze.y)+ty*(dx.x*gaze.y-dx.y*gaze.x))/det;
+            vec3 shifted=textureGrad(map,vMapUv-offset,tx,ty).rgb;
+            diffuseColor.rgb=mix(diffuseColor.rgb,shifted,mask);
+          }
+          float sparkle=1.-smoothstep(.00034,.00135,length(eye-gaze-vec2(.002,.0016)));
+          diffuseColor.rgb+=sparkle*mask*vec3(.46,.51,.54);
+          float crease=smoothstep(.06,.4,abs(unit.y+.46-.22*unit.x*unit.x));
+          float lid=mask*(1.-smoothstep(-.14,.14,1.08-2.48*blinkLid-unit.y))*smoothstep(0.,.19,blinkLid);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.145,.059,.032)*(.23+.77*crease),lid);
+        }
+        if(speech.x>.003&&bindPoint.z<-.115&&abs(bindPoint.y-1.70)<.035){
+          float radius=.028+.005*speech.z-.007*speech.y;
+          float x=facePoint.x/radius;
+          float mid=1.700-.0054*speech.x+.006*mood.y*x*x;
+          float y=facePoint.y-mid;
+          float halfGap=.0078*speech.x*max(0.,1.-x*x);
+          float aa=clamp(fwidth(y),.00036,.0016);
+          float inside=(1.-smoothstep(halfGap-aa,halfGap+aa,abs(y)))*smoothstep(.0,.001,halfGap);
+          float teeth=speech.w*smoothstep(halfGap-.0035,halfGap-.0017,y)*(1.-smoothstep(.7,.91,abs(x)));
+          vec3 cavity=mix(vec3(.012,.003,.003),vec3(.073,.017,.016),smoothstep(.0,.005,-y));
+          diffuseColor.rgb=mix(diffuseColor.rgb,mix(cavity,vec3(.52,.44,.34),teeth),inside);
+        }
+      `).replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        if(bindPoint.y>1.63&&bindPoint.z<-.08){
+          roughnessFactor=max(.51,roughnessFactor);
+        }
+        float moisture=max(uRain,uSweat*(1.-cloth)*.65);
+        roughnessFactor=mix(roughnessFactor,.34,moisture*.72);
+        diffuseColor.rgb*=1.-moisture*(.08+.17*cloth);
+      `);
+  };
+}
+
+function surfaceMotion(mat){
+  const cloth=/shirt|cotton|trouser|cargo/i.test(mat.name);
+  const curls=/coiled crop|cropped curls/i.test(mat.name);
+  const skin=/pigment|skin/i.test(mat.name);
+  if(!cloth&&!curls&&!skin)return;
+  const compile=mat.onBeforeCompile,category=skin?'skin':cloth?'cloth':'crop';
+  const tomi=/Tomi · skin/.test(mat.name);
+  mat.customProgramCacheKey=()=>category+'-weather-v3'+(tomi?'-tomi':'');
+  mat.onBeforeCompile=function(shader,renderer){
+    compile.call(this,shader,renderer);
+    Object.assign(shader.uniforms,climate);
+    // Civilian material copies respond to rain and the breeze independently
+    // of the running speed and energy of the player.
+    if(this!==mat){
+      shader.uniforms.uSweat={value:0};
+      shader.uniforms.uFabric={value:.14};
+    }
+    shader.uniforms.uAdire=this.userData.quayPrint??={value:0};
+    const common='uniform float uSkyFill,uAdire,uRain,uGameTime,uFabric,uSweat; varying vec3 bodyUV;\n';
+    shader.vertexShader=common+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      bodyUV=position;
+      ${skin?'':`
+        float phase=dot(position,vec3(5.1,8.1,2.4));
+        float air=sin(phase+uGameTime*3.6)+.48*sin(phase*1.7-uGameTime*5.8);
+        float fold=sin(phase*2.+uGameTime*10.5)*uFabric;
+        float offset=(.22*air+fold)*(1.-uRain*.6);
+        transformed+=normal*offset*${cloth?'.0052':'.012'};
+      `}
+    `);
+    shader.fragmentShader=common+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      vec3 cells=floor(bodyUV*134.);
+      float breakup=fract(sin(dot(cells,vec3(17.21,53.3,9.7)))*8391.);
+      float wet=max(uRain,uSweat*.84);
+      ${skin?`
+        ${tomi?`
+        // Rest coordinates for the quantized Tomi skin mesh, in metres.
+        vec3 bind=bodyUV*.5959+vec3(0.,1.41035,-.1765);
+        float bx=(abs(bind.x)-.031)/.023;
+        float by=bind.y-1.744+.005*bx*bx+.001*bx;
+        float brow=1.-smoothstep(.002,.0055,abs(by)+.002*abs(bx));
+        brow*=(1.-smoothstep(.72,1.05,abs(bx)))*(1.-smoothstep(-.138,-.122,bind.z));
+        diffuseColor.rgb*=1.-brow*(.81+.14*breakup);
+        roughnessFactor+=.25*brow;
+        `:''}
+        float film=wet*(.76+.24*breakup);
+        roughnessFactor=mix(clamp(roughnessFactor,.41,.69),.29,film);
+        diffuseColor.rgb*=1.-.105*film;
+      `:cloth?`
+        if(uAdire>.5){
+          vec2 tile=abs(fract(vec2(bodyUV.x+bodyUV.z*.46,bodyUV.y)*10.)-.5);
+          float diamond=abs(tile.x+tile.y-.34);
+          float dye=1.-smoothstep(.027,.06,diamond);
+          dye=max(dye,1.-smoothstep(.055,.086,length(tile)));
+          diffuseColor.rgb=mix(vec3(.012,.048,.22),vec3(.73,.82,.93),dye)*(.94+.06*sin(bodyUV.y*440.));
+        }
+        float fibre=sin(bodyUV.y*625.)*sin(bodyUV.x*487.);
+        diffuseColor.rgb*=(1.-uRain*.29)*(1.+fibre*.036*(1.-smoothstep(.001,.005,length(fwidth(bodyUV)))));
+        roughnessFactor*=1.-.19*uRain;
+      `:`
+        roughnessFactor=clamp(roughnessFactor-.19*breakup-.23*uRain,.28,1.);
+      `}
+    `);
+    if(cloth)shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float nap=1.-abs(dot(normal,normalize(vViewPosition)));
+      outgoingLight+=uSkyFill*(.52+.43*normal.y)*(
+        vec3(.006,.008,.011)+vec3(.058,.064,.075)*nap*nap+
+        diffuseColor.rgb*vec3(.21,.25,.32))*(1.-.56*uRain);
+      #include <opaque_fragment>
+    `);
+    if(skin&&mat.map)shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      vec2 grain=fract((pore.xy+pore.zz)*pore.yx)-.5;
+      normal=normalize(normal+vec3(grain,0.)*detail*.098);
+    `);
+  };
+}
+const poses=['Takeoff','Leap','GoProne','Prone','Crawl','Idle','Sneak','Crouch','Pivot','Walk','Run','Sprint','Jump','Land','Roll','Ride'];
+const singleActions=new Set(['Takeoff','Leap','GoProne','Jump','Land','Roll']);
+
+export async function loadCharacter({file,name},compactAssets=false) {
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const variant=compactAssets&&/^\/models\/(tare|resident)\.glb$/.test(file);
+  const {scene,animations}=await (variant?loader.loadAsync(file.replace('/models/','/models/performance/mobile-'))
+    .catch(()=>loader.loadAsync(file)):loader.loadAsync(file));
+  const prepared=new Set();
+  scene.traverse(object=>{
+    if(!object.isMesh) return;
+    const material=object.material;
+    if(prepared.has(material))return;
+    prepared.add(material);
+    if(material.map) material.map.anisotropy=8;
+    if(/pigment|skin/i.test(material.name)) {
+      material.roughness=material.roughnessMap?.81:.56;
+      material.specularIntensity=.63;
+      material.color.setRGB(1.16,1.16,1.17);
+      if(material.map) material.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec2 skinUV=vMapUv*2780.;
+          float detail=1.-smoothstep(.6,2.6,length(fwidth(skinUV)));
+          vec3 pore=fract(floor(skinUV).xyx*vec3(.1031,.103,.0973));
+          pore+=dot(pore,pore.yzx+33.33);
+          diffuseColor.rgb*=1.+detail*.105*(fract((pore.x+pore.y)*pore.z)-.5);
+        `);
+      };
+    }
+    const skin=/pigment|skin/i.test(material.name);
+    if(skin||/hair|beard|goatee|coil|curl|stubble|scalp/i.test(material.name)){
+      const original=material.onBeforeCompile;
+      material.customProgramCacheKey=()=>skin?'warm-skin-v1':'hair-rim-v1';
+      material.onBeforeCompile=shader=>{
+        original.call(material,shader);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',(skin? `
+          vec3 V=normalize(vViewPosition);
+          float edge=1.-clamp(dot(normal,V),0.,1.);
+          // Broad sky bounce and a smaller reflection from the bright horizon.
+          float sky=clamp(.52+.47*normal.y+.14*normal.x,0.,1.);
+          vec3 fillDir=normalize(vec3(.64,.58,.62));
+          float fill=max(0.,(dot(normal,fillDir)+.36)/1.36);
+          float sheen=pow(max(0.,dot(normal,normalize(fillDir+V))),26.);
+          outgoingLight+=uSkyFill*(diffuseColor.rgb*(vec3(.19,.24,.33)*sky+vec3(.47,.43,.40)*fill)
+              +vec3(.85,.92,1.)*(.027+.021*wet)*sheen*sky);
+          outgoingLight+=uSkyFill*vec3(.038,.046,.059)*sky*edge*edge;
+          vec3 wrap=reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*.36;
+          outgoingLight+=wrap*vec3(.68,.24,.12)*edge*edge;
+        `:`
+          vec3 eyeDir=normalize(vViewPosition);
+          float grazing=pow(1.-abs(dot(normal,eyeDir)),2.6);
+          float fibre=pow(max(0.,1.-abs(dot(reflect(-eyeDir,normal),vec3(0.,1.,0.)))),4.);
+          outgoingLight+=(reflectedLight.indirectSpecular+.22*reflectedLight.directDiffuse)*
+              (.24+fibre)*grazing*vec3(1.31,1.05,.89);
+        `)+'#include <opaque_fragment>');
+      };
+    }
+    if(/ribbed cotton/i.test(material.name)) {
+      material.color.setScalar(1.12);
+      material.sheen=.08;
+      material.sheenColor?.setRGB(.21,.22,.21);
+      material.metalness=0;
+      material.emissive.setScalar(0);
+      material.roughness=.91;
+      material.normalScale?.setScalar(.36);
+    }
+    if(/anatomical brown eyes|^Eyes /i.test(material.name)) {
+      material.customProgramCacheKey=()=>'cornea-v2';
+      material.roughness=.24;
+      material.onBeforeCompile=shader=>{
+        shader.uniforms.uSkyFill=climate.uSkyFill;
+        shader.fragmentShader='uniform float uSkyFill;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec3 glint=reflect(-normalize(vViewPosition),normal);
+          float pin=pow(max(0.,dot(glint,normalize(vec3(-.57,.33,.82)))),112.);
+          float windowLight=pow(max(0.,dot(glint,normalize(vec3(.35,.42,.88)))),23.);
+          outgoingLight+=uSkyFill*(vec3(1.,.95,.88)*pin*1.5+vec3(.115,.15,.21)*windowLight+
+            diffuseColor.rgb*.28);
+          #include <opaque_fragment>
+        `);
+      };
+      if(material.map)material.color.setRGB(.92,.90,.89);
+    }
+    if(/close-trimmed facial hair/.test(material.name)){
+      const previous=material.onBeforeCompile;
+      material.customProgramCacheKey=()=>'trim-tomi-v1';
+      material.onBeforeCompile=shader=>{
+        previous(shader);
+        shader.vertexShader='varying vec3 trimPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          trimPos=position*.0766+vec3(0.,1.6875,-.11625);
+        `);
+        shader.fragmentShader='varying vec3 trimPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          if(trimPos.y>1.675&&trimPos.y<1.73&&abs(trimPos.x)<.036)discard;
+        `);
+      };
+    }
+    if(material.name==='Tare Briggs · Tripo')briggsSurface(material);
+    surfaceMotion(material);
+  });
+  const character=animateCharacter(scene,animations,name);
+  character.userData.civilian=(options)=>civilian(scene,animations,options);
+  return character;
+}
+
+// Correct the inside and outside steps independently on bends. Rotation of the
+// player group would otherwise sweep the support boot sideways across the road.
+function supportLeg(scene,side){
+  const thigh=scene.getObjectByName('upperleg01'+side);
+  const shin=scene.getObjectByName('lowerleg01'+side);
+  const foot=scene.getObjectByName('foot'+side);
+  const origin=new Vector3(),knee=new Vector3(),ankle=new Vector3(),anchor=new Vector3();
+  const forward=new Vector3(),pole=new Vector3(),from=new Vector3(),to=new Vector3();
+  const flat=new Quaternion(),orientation=new Quaternion(),basis=new Quaternion(),rotation=new Quaternion();
+  let locked=false;
+  function point(bone,base,end,goal) {
+    bone.parent.getWorldQuaternion(basis).invert();
+    from.subVectors(end,base).applyQuaternion(basis).normalize();
+    to.subVectors(goal,base).applyQuaternion(basis).normalize();
+    bone.quaternion.premultiply(rotation.setFromUnitVectors(from,to));
+  }
+  return (phase,amount,settleLift)=>{
+    if(!settleLift&&(!amount||phase<.078||phase>.497)) {
+      locked=false;
+      return;
+    }
+    foot.getWorldPosition(ankle);
+    foot.getWorldQuaternion(orientation);
+    if(!locked||settleLift){
+      anchor.copy(ankle);
+      flat.copy(orientation);
+      locked=!settleLift;
+    }
+    const weight=amount*MathUtils.smoothstep(phase,.078,.131)*(1-MathUtils.smoothstep(phase,.348,.497));
+    forward.subVectors(anchor,ankle);
+    forward.y=0;
+    forward.clampLength(0,.127).multiplyScalar(weight).add(ankle);
+    forward.y+=settleLift;
+    thigh.getWorldPosition(origin);
+    shin.getWorldPosition(knee);
+    const a=knee.distanceTo(origin),b=ankle.distanceTo(knee);
+    const reach=forward.sub(origin);
+    const d=MathUtils.clamp(reach.length(),Math.abs(a-b)+.002,a+b-.002);
+    reach.normalize();
+    const projection=(a*a-b*b+d*d)/(2*d);
+    pole.subVectors(knee,origin);
+    pole.addScaledVector(reach,-pole.dot(reach)).normalize();
+    pole.multiplyScalar(Math.sqrt(Math.max(0,a*a-projection*projection)))
+      .addScaledVector(reach,projection).add(origin);
+    point(thigh,origin,knee,pole);
+    forward.multiplyScalar(d).add(origin);
+    shin.getWorldPosition(knee);
+    foot.getWorldPosition(ankle);
+    point(shin,knee,ankle,forward);
+    shin.getWorldQuaternion(basis).invert();
+    foot.quaternion.copy(basis).multiply(orientation.slerp(flat,weight));
+  };
+}
+
+function animateCharacter(scene,animations,name) {
+  const mixer=new AnimationMixer(scene);
+  const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  if(!poses.every(pose=>actions.has(pose))) throw new Error(name+' animation bundle is incomplete.');
+
+  scene.name=name;
+  scene.traverse(object=>{
+    if(object.isSkinnedMesh) {
+      object.frustumCulled=false;
+      object.castShadow=true;
+      object.receiveShadow=true;
+    }
+  });
+  for(const name of singleActions) {
+    const action=actions.get(name);
+    action.setLoop(LoopOnce,1);
+    action.clampWhenFinished=true;
+  }
+  const chest=scene.getObjectByName('spine01');
+  const head=scene.getObjectByName('head');
+  const eyelids=[],hands=[],lids=[];
+  const legs=name==='Civilian'?[]:['L','R'].map(side=>supportLeg(scene,side));
+  scene.traverse(part=>{
+    if(part.material?.userData.briggs){
+      scene.userData.face=part.material.userData.briggs.rig;
+      lids.push(part.material.userData.briggs.blink);
+    }
+    const grip=part.morphTargetDictionary?.RelaxedHands;
+    if(grip!=null) hands.push({part,grip});
+    const index=part.morphTargetDictionary?.Blink;
+    if(index!=null) eyelids.push({part,index});
+  });
+  const forward=new Vector3(0,0,1);
+  const across=new Vector3(1,0,0);
+  const vertical=new Vector3(0,1,0);
+  const offset=new Quaternion();
+  const chestBase=new Quaternion();
+  const headBase=new Quaternion();
+  let hasOffset=false;
+  let bank=0, lean=0, breath=0, previousSpeed=0;
+  let current='Idle',blendDuration=.18,anticipation=0;
+  let leadFoot=0,finishingFoot=-1;
+  let group=[actions.get(current)];
+  let previous=new Map();
+  let elapsed=1;
+  const running=new Set(group);
+  group[0].play();
+  scene.userData.canRide=clip=>[clip,clip+' Left',clip+' Right'].every(name=>actions.has(name));
+  mixer.update(0);
+  scene.userData.animate=(_time,speed,dt=0,requested,steering=0,snap=false,phase)=>{
+    // A moving takeoff finishes the current stride. On touchdown, plant
+    // the leading foot and compress the torso while the legs keep running.
+    const movingBrace=!snap&&(requested==='Takeoff'||requested==='Land')&&speed>2.3;
+    const name=movingBrace?groundMotion(speed):requested||groundMotion(Math.abs(speed));
+    if(current!==name||snap) {
+      const incoming=actions.get(name);
+      const gaitPhase=!snap&&gaitSpeed[current]&&gaitSpeed[name]?group[0].time/group[0].getClip().duration:null;
+      previous=new Map(Array.from(running,action=>[action,action.getEffectiveWeight()]));
+      group=(scene.userData.canRide(name)?[name,name+' Left',name+' Right']:[name]).map(key=>actions.get(key));
+      for(const action of group) {
+        if(!running.has(action)||singleActions.has(name)||snap) action.reset().setEffectiveWeight(0).play();
+        running.add(action);
+      }
+      if(gaitPhase!=null) incoming.time=gaitPhase*incoming.getClip().duration;
+      else if(!snap&&name==='Walk'&&(current==='Idle'||current==='Pivot')) {
+        // Begin on the passing pose instead of jumping to a full-length stride.
+        incoming.time=(leadFoot+(speed<0?.275:.218))*incoming.getClip().duration;
+        leadFoot=.5-leadFoot;
+      }
+      finishingFoot=-1;
+      if(!snap&&current==='Walk'&&name==='Idle') {
+        // Set the free foot down last, even if the player released W mid-step.
+        const lastPhase=scene.userData.stride;
+        finishingFoot=lastPhase<.5?1:0;
+      }
+      blendDuration=movingBrace?.065:
+        name==='Leap'?.125:
+        name==='Takeoff'?.045:
+        name==='GoProne'||current==='GoProne'?.105:
+        singleActions.has(name)?.075:
+        name==='Crouch'||current==='Crouch'?.23:
+        name==='Sneak'||current==='Sneak'?.21:
+        current==='Land'?.125:
+        current==='Walk'&&name==='Idle'?.29:
+        name==='Walk'&&current==='Idle'?.245:.18;
+      elapsed=snap?1:0;
+      current=name;
+    }
+    elapsed+=dt;
+    const mix=MathUtils.smoothstep(elapsed,0,blendDuration);
+    const turn=Math.min(1,Math.max(-1,steering));
+    const targets=group.length===3?[1-Math.abs(turn),Math.max(0,-turn),Math.max(0,turn)]:[1];
+    const pace=name==='Pivot'?Math.sign(steering)||1:gaitSpeed[name]?Math.sign(speed)*Math.min(1.35,Math.abs(speed)/gaitSpeed[name]):1;
+    for(const action of running) {
+      const index=group.indexOf(action);
+      if(index<0&&mix===1) {
+        action.stop();
+        running.delete(action);
+      } else {
+        const target=index<0?0:targets[index];
+        action.setEffectiveWeight((previous.get(action)||0)*(1-mix)+target*mix);
+        if(index>=0) {
+          if(phase!=null&&singleActions.has(name)) {
+            action.time=Math.min(1,Math.max(0,phase))*action.getClip().duration;
+            action.setEffectiveTimeScale(0);
+          } else action.setEffectiveTimeScale(pace);
+        }
+      }
+    }
+    if(hasOffset) {
+      chest.quaternion.copy(chestBase);
+      head.quaternion.copy(headBase);
+      hasOffset=false;
+    }
+    mixer.update(dt);
+    const stride=gaitSpeed[name]?group[0].time/group[0].getClip().duration:null;
+    for(let i=0;i<legs.length;i++){
+      const lift=finishingFoot===i&&mix<1?.047*Math.sin(Math.PI*mix):0;
+      // Only lock the planted portion. The heel lifts much earlier at a sprint.
+      const p=((stride??0)+.5*i)%1;
+      const contact=name==='Run'?.246:name==='Sprint'?.176:name==='Sneak'?.526:0;
+      const support=contact ? .078+(p-.025)*.419/(contact-.025) : p;
+      legs[i](support,(contact||name==='Walk')&&!snap?mix:0,lift);
+    }
+    const grounded=name==='Idle'||name==='Crouch'||name==='Pivot'||(name!=='Crawl'&&Boolean(gaitSpeed[name]));
+    const accelerating=dt>0?(speed-previousSpeed)/dt:0;
+    previousSpeed=speed;
+    bank=MathUtils.damp(bank,grounded?-turn*Math.min(1,Math.abs(speed)/4)*.21:0,12,dt);
+    lean=MathUtils.damp(lean,grounded?MathUtils.clamp(-accelerating*.005,-.115,.095):0,10,dt);
+    anticipation=MathUtils.damp(anticipation,name==='Walk'||name==='Pivot'?-turn*.24:0,8,dt);
+    breath=MathUtils.damp(breath,name==='Idle'||name==='Crouch'?1:0,6,dt);
+    if(chest&&head&&grounded) {
+      // Restore the original pose on the next tick even when a track is constant.
+      chestBase.copy(chest.quaternion);
+      headBase.copy(head.quaternion);
+      hasOffset=true;
+      const load=movingBrace?Math.sin(Math.PI*phase)**2*(requested==='Land'?.155:.085):0;
+      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+breath*.026*Math.sin(_time*2.44)));
+      chest.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.39));
+      head.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.61));
+      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+breath*.014*Math.sin(_time*1.61)));
+      head.quaternion.multiply(offset.setFromAxisAngle(forward,-bank*.38));
+      head.quaternion.multiply(offset.setFromAxisAngle(across,breath*.021*Math.cos(_time*1.25)));
+      const lineTime=scene.userData.face?.track?.time;
+      if(lineTime!=null){
+        const beat=(at,width)=>Math.exp(-(((lineTime-at)/width)**2));
+        head.quaternion.multiply(offset.setFromAxisAngle(across,.045*beat(.84,.25)-.054*beat(2.9,.33)+.074*beat(6.07,.23)));
+        head.quaternion.multiply(offset.setFromAxisAngle(forward,-.056*beat(3.7,.86)));
+      }
+    }
+    const cycle=(_time+1.2+.29*Math.sin(_time*.48)+.17*Math.sin(_time*1.16))%4.17;
+    const blink=1-MathUtils.smoothstep(Math.abs(cycle-.12),.012,.104);
+    for(const lid of lids)lid.value=scene.userData.face.update(dt,speed,turn,blink);
+    for(const {part,index} of eyelids) part.morphTargetInfluences[index]=blink;
+    for(const {part,grip} of hands){
+      const relaxed=part.material.userData.briggs&&(name==='Ride'||scene.userData.canRide(name))?.66:name==='Sprint'?.8:name==='Run'?.64:grounded?.88+.065*Math.sin(_time*3.3):0;
+      const value=part.morphTargetInfluences[grip];
+      part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
+    }
+    scene.userData.motion=movingBrace?requested:current;
+    scene.userData.stride=stride;
+  };
+  return scene;
+}
+
+const wardrobe=[
+  [0xd4a142,0x718b70],[0x79a39c,0x383d50],[0xbd7563,0x626d65],
+  [0xb3a4bf,0x616e7c],[0xe1cda6,0x576463],[0x9daab3,0x685b52],
+];
+const complexion=[0xe3bb9d,0x98a7a4,0xcab798,0xb19c90,0xead9b9,0x9f8675];
+function civilian(template,animations,{index=0,young=false,clerk=false}={}) {
+  const person=clone(template);
+  const model=/^Citizen (\d+)$/.exec(template.name);
+  // The template's functions close over its mixer. Each civilian gets a
+  // private mixer and skeleton while keeping the same GPU geometry and maps.
+  person.userData=model?{citizen:Number(model[1])}:{};
+  const [shirt,trousers]=wardrobe[index%wardrobe.length];
+  const variants=new Map();
+  let head=null;
+  person.traverse(node=>{
+    if(node.isBone&&node.name.toLowerCase()==='head') head=node;
+    if(!node.isMesh) return;
+    const materials=Array.isArray(node.material)?node.material:[node.material];
+    if(materials.every(mat=>/woven gold/i.test(mat.name))) {
+      node.visible=false;
+      return;
+    }
+    if((young||clerk)&&materials.every(mat=>/facial hair|goatee|salt in beard/i.test(mat.name))) {
+      node.visible=false;
+      return;
+    }
+    const result=materials.map(mat=>{
+      if(variants.has(mat)) return variants.get(mat);
+      const newMaterial=mat.clone();
+      newMaterial.onBeforeCompile=mat.onBeforeCompile;
+      if(mat.userData.briggs)briggsSurface(newMaterial);
+      newMaterial.customProgramCacheKey=mat.customProgramCacheKey;
+      const tint=/shirt|cotton/i.test(mat.name)?shirt:
+        /trouser|cargo|stitch/i.test(mat.name)?trousers:
+        /skin|pigment/i.test(mat.name)?complexion[index%complexion.length]:null;
+      if(tint) {
+        const skin=/skin|pigment/i.test(mat.name);
+        newMaterial.color.lerp(new Color(tint),skin?.24:.93);
+        if(!skin) newMaterial.color.multiplyScalar(/shirt|cotton/i.test(mat.name)?1.36:1.12);
+        newMaterial.roughness=Math.max(.68,newMaterial.roughness??.8);
+      }
+      if((young||clerk)&&/facial hair|goatee|salt in beard/i.test(mat.name)) newMaterial.visible=false;
+      variants.set(mat,newMaterial);
+      return newMaterial;
+    });
+    node.material=Array.isArray(node.material)?result:result[0];
+  });
+  animateCharacter(person,animations,'Civilian');
+  const shape=young
+    ?[1.105+(index%2)*.024,1.09,1.065]
+    :[.955+(index%4)*.032,.99+(index%3)*.028,.968+(index%5)*.019];
+  const update=person.userData.animate;
+  person.userData.react=update;
+  person.userData.animate=(time,speed,dt)=>{
+    update(time,speed,dt,speed>2?'Run':undefined);
+    if(!model)head?.scale.set(...shape);
+  };
+  person.userData.animate(index*.23,0,0);
+  const size=young ? .70+(index%3)*.037 : .925+(index%6)*.025;
+  if(model)person.scale.setScalar([.956,.90,.912,.96,.98,.911,.895,.97,.938,.89][person.userData.citizen]);
+  else person.scale.set(size*(index%3===1?.94:1),size,size);
+  return person;
+}
+
+// All contact points are in vehicle space. Retain the actual lead mesh,
+// materials, attachments and scale. Only the skeleton receives a new pose.
+const riderCache=new WeakMap();
+const vec=(...v)=>new Vector3(...v);
+const smooth=(t,a,b)=>MathUtils.smoothstep(t,a,b);
+const mix=MathUtils.lerp;
+function riderRig(actor){
+  if(riderCache.has(actor))return riderCache.get(actor);
+  const bones={},rest=[];
+  actor.traverse(b=>{if(b.isBone)bones[b.name]=b;});
+  if(!bones.root)return null;
+  (actor.userData.react??actor.userData.animate)(0,0,0,'Ride',0,true);
+  for(const b of Object.values(bones))rest.push([b,b.quaternion.clone(),b.position.clone()]);
+  const rig={bones,restore(){for(const [b,q,p] of rest){b.quaternion.copy(q);b.position.copy(p);}}};
+  riderCache.set(actor,rig);
+  return rig;
+}
+export function releaseRider(actor){
+  riderCache.get(actor)?.restore();
+  actor.position.set(0,0,0);actor.rotation.set(0,0,0);
+  (actor.userData.react??actor.userData.animate)(0,0,0,'Idle',0,true);
+}
+function alignBone(bone,from,to){
+  const q=bone.parent.getWorldQuaternion(new Quaternion());
+  const delta=new Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
+  bone.quaternion.premultiply(q.clone().invert().multiply(delta).multiply(q));
+  bone.updateWorldMatrix(false,true);
+}
+// Two bone IK with a separate bend plane for each elbow and knee.
+function reachLimb(upper,lower,end,target,pole,weight=1){
+  const a=upper.getWorldPosition(vec()),b=lower.getWorldPosition(vec()),c=end.getWorldPosition(vec());
+  const first=b.distanceTo(a),second=c.distanceTo(b),orientation=end.getWorldQuaternion(new Quaternion());
+  const axis=c.clone().lerp(target,weight).sub(a);
+  const d=MathUtils.clamp(axis.length(),Math.abs(first-second)+.001,first+second-.0001);
+  axis.normalize();
+  const along=(first*first-second*second+d*d)/(2*d);
+  const bend=pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+  const joint=axis.clone().multiplyScalar(along).addScaledVector(bend,Math.sqrt(Math.max(0,first*first-along*along)));
+  alignBone(upper,b.sub(a),joint.clone());
+  alignBone(lower,end.getWorldPosition(vec()).sub(lower.getWorldPosition(vec())),axis.multiplyScalar(d).sub(joint));
+  end.quaternion.copy(lower.getWorldQuaternion(new Quaternion()).invert().multiply(orientation));
+}
+export function boardingSpot(style,side){
+  if(style==='bicycle'||style==='motorbike')return vec(side*.86,0,.23);
+  if(style==='jetski'||style==='boat')return vec(side*(style==='boat'?.81:.48),.35,.6);
+  return vec(side*1.61,0,style==='bus'?-1.36:.42);
+}
+export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=false,inertia=0){
+  const frame=actor.parent,rig=riderRig(actor);
+  if(!frame||!rig)return;
+  rig.restore();
+  const {bones}=rig;
+  const cycle=style==='bicycle',motor=style==='motorbike',jet=style==='jetski',boat=style==='boat',bus=style==='bus';
+  const saddle=cycle||motor||jet,car=!saddle&&!boat;
+  const seat=model.userData.seat,lagoon=model.userData.fleet==='boat';
+  const z=seat?seat.z:bus?-1.55:style==='gtd'?.19:.16;
+  const target=cycle?vec(0,1.028,.22):motor?vec(0,.96,.245):jet?vec(0,.76,.23):boat?(lagoon?vec(.51,.705,.656):vec(.29,.68,.33)):seat?vec(-seat.x,seat.hip,z):
+    vec(style==='gtd'?-.44:-.403,bus?.982:style==='supra'?.405:style==='gtd'?.574:.589,z);
+  const lift=style==='supra'&&frame!==model?model.position.y:0;
+  target.y+=lift;
+  if(passenger)target.x=Math.abs(target.x);
+  const stand=boardingSpot(style,side);
+  const u=smooth(t,.04,.92),sit=smooth(t,.12,.79);
+  const arc=Math.sin(Math.PI*u);
+  const hip=stand.clone().add(vec(0,.967,0)).lerp(target,u);
+  hip.y=mix(stand.y+.968,target.y,sit)+(saddle?.104:car?-.062:0)*arc;
+  hip.z+=arc*(saddle?.1:.13);
+  const lean=cycle?-.47:motor?-.59:jet?-.38:boat?-.19:.06;
+  actor.rotation.set(lean*u-arc*(car?.54:.39),side*(car?1.37*(1-smooth(t,0,.58)):.27*arc),-side*arc*(saddle?.28:.14),'YXZ');
+  actor.position.set(0,0,0);
+  frame.updateWorldMatrix(true,false);
+  actor.updateMatrixWorld(true);
+  const mid=bones.upperleg01L.getWorldPosition(vec()).lerp(bones.upperleg01R.getWorldPosition(vec()),.5);
+  actor.position.copy(hip).sub(frame.worldToLocal(mid));
+  const sway=(passenger?1.34:1)*u;
+  bones.spine03?.rotateX(inertia*.16*sway);
+  bones.spine03?.rotateZ(steer*.055*sway);
+  bones.neck01.rotateX(-actor.rotation.x*.62+inertia*.11*sway);
+  bones.neck01.rotateY(-steer*.21*u);
+
+  actor.updateMatrixWorld(true);
+  const world=p=>p.applyMatrix4(frame.matrixWorld);
+  const direction=p=>p.transformDirection(frame.matrixWorld);
+  for(const sign of [-1,1]){
+    const suffix=sign<0?'L':'R',outside=sign===side;
+    let foot=cycle?model.userData.pedal(sign)?.add(vec(0,.078,.094))??vec(sign*.16,.46,.12):
+      motor?vec(sign*.253,.477,.117):jet?vec(sign*.31,.385,-.12):
+      boat?vec(target.x+sign*.18,.38,lagoon?.066:-.22):vec(target.x+sign*.15,seat?seat.foot:bus?.634:style==='supra'?.255+lift:.395,z-.665);
+    const step=outside?smooth(t,.51,.94):smooth(t,.03,.68);
+    const swing=Math.sin(step*Math.PI);
+    const ankle=stand.clone().add(vec(sign*.118,.091,-.02)).lerp(foot,step);
+    ankle.y+=swing*(saddle&&!outside?.79:bus?.22:.161);
+    ankle.z+=swing*(saddle&&!outside?.56:-.1);
+    if(saddle&&!outside)ankle.x-=side*.235*swing;
+    const knee=vec(sign*(saddle?.8:.23),.26,-1);
+    if(saddle&&!outside)knee.x-=side*1.34*swing;
+    reachLimb(bones['upperleg01'+suffix],bones['lowerleg01'+suffix],bones['foot'+suffix],world(ankle),direction(knee));
+    const bar=cycle?.29:motor?.345:jet?.30:boat?.185:.159;
+    const wheel=car||boat;
+    const hand=vec(target.x+sign*bar,
+      (cycle?1.19:motor?1.13:jet?.92:boat?(lagoon?1.013:.90):seat?seat.bar:bus?1.29:style==='supra'?.825+lift:.956)+(wheel?steer*sign*bar*.44:0),
+      (cycle?-.30:motor?-.42:jet?-.24:boat?(lagoon?.176:-.07):z-.425)+(wheel?0:sign*steer*.067));
+    if(passenger)hand.set(target.x+sign*.142,target.y+.14,target.z-.284);
+    const wrist=bones['wrist'+suffix];
+    const rest=stand.clone().add(vec(sign*.244,.92,-.07));
+    if(car&&outside){
+      const pivot=model.userData.doorPivot(side);
+      const grip=(seat?vec(side*seat.handle[0],seat.handle[1],seat.handle[2]):vec(side*.022,style==='supra'?.763:.855,bus?.98:style==='supra'?1.34:1.08)).applyAxisAngle(vec(0,1,0),side*door*1.13).add(pivot.position);
+      grip.multiply(model.scale);grip.y+=lift;
+      rest.lerp(grip,.98);
+    }
+    const reach=car&&outside?smooth(t,.5,1):smooth(t,0,.56);
+    rest.lerp(hand,reach);
+    reachLimb(bones['upperarm01'+suffix],bones['lowerarm01'+suffix],wrist,world(rest),direction(vec(sign*.71,-1,.44)));
+  }
+  actor.userData.motion='Ride';
+}
+export function reachFor(actor,sign,worldPoint,amount){
+  if(amount<=0)return;
+  const suffix=sign<0?'L':'R',end=actor.getObjectByName('wrist'+suffix);
+  if(end)reachLimb(actor.getObjectByName('upperarm01'+suffix),actor.getObjectByName('lowerarm01'+suffix),end,worldPoint,vec(0,-1,0),amount);
+}

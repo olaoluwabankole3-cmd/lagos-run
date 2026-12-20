@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#182823">
+<title>Harbour Drop · Lagos Run</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/harbour/style.css">
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage" aria-label="Lagos Island BMX course"></div>
+<div class="vignette" aria-hidden="true"></div>
+<header class="bar">
+  <a href="/" class="brand" aria-label="Return to Lagos Run"><span class="flag" aria-hidden="true"></span><span>LAGOS RUN<small>Lagos Island, Nigeria</small></span></a>
+  <div class="actions"><button id="sound" type="button" aria-pressed="false" hidden>Sound on</button><button id="restart" type="button" aria-label="Restart ride" title="Restart (R)" hidden>↻ <span>Restart</span></button></div>
+</header>
+<main id="overlay" class="overlay">
+  <section class="panel" aria-labelledby="title">
+    <p class="kicker" id="location">Lagos Island · Waterfront</p>
+    <h1 id="title">Harbour<br>Drop</h1>
+    <p id="description">Ride down a 30-metre waterfront ramp, clear the gap, and take it all the way to the street.</p>
+    <button id="start" class="primary" type="button" disabled>Loading course</button>
+    <a id="return" class="return" href="/">Back to the city</a>
+  </section>
+</main>
+<section id="hud" class="hud" aria-label="Ride information" hidden>
+  <div class="objective"><small>HARBOUR DROP</small><div id="goal">Build speed for the gap</div><div class="track"><i id="progress"></i><span></span></div><div class="stats"><span id="distance"></span><span id="clock"></span></div></div>
+  <div class="speed"><strong id="speed">00</strong><span>KM/H</span></div>
+  <a class="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+  <p class="keys"><kbd>W</kbd> Pedal <kbd>S</kbd> Brake <kbd>A</kbd><kbd>D</kbd> Steer <kbd>Space</kbd> Hop</p>
+</section>
+<div id="touch" class="touch" aria-label="Touch controls" hidden>
+  <div><button type="button" data-control="left" aria-label="Steer left">←</button><button type="button" data-control="right" aria-label="Steer right">→</button></div>
+  <div><button type="button" data-control="hop">Hop</button><button type="button" data-control="brake">Brake</button><button class="pedal" type="button" data-control="throttle">Pedal</button></div>
+</div>
+<div id="status" class="sr" aria-live="polite"></div>
+<script type="module" src="/harbour/game.js"></script>
+</body>
+</html>

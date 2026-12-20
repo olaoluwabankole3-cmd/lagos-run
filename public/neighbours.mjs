@@ -1,0 +1,276 @@
+// All clocks except the opening hours use simulation seconds, so pausing freezes memories.
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const lunchStart=person=>700+Math.floor(person.phase*29)%95;
+const heading=(from,to)=>Math.atan2(from.x-to.x,from.z-to.z);
+const turn=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+export const working=minute=>minute>=360&&minute<1200;
+export function vehicleRisk(p,vehicles){
+  let first=1.26,escape;
+  for(const car of vehicles){
+    if(Math.abs(p.y-car.y)>1.35||Math.abs(car.speed)<.65)continue;
+    const dx=p.x-car.x,dz=p.z-car.z;
+    const across=dx*car.c-dz*car.s;
+    if(Math.abs(across)>car.w+.55)continue;
+    const along=-(dx*car.s+dz*car.c)*Math.sign(car.speed);
+    if(along<0)continue;
+    const eta=Math.max(0,along-car.l)/Math.abs(car.speed);
+    if(eta>=first)continue;
+    const side=across<0?-1:1;
+    first=eta;
+    escape={yaw:Math.atan2(-side*car.c,side*car.s),eta,source:car};
+  }
+  return escape;
+}
+export function witness(crowd,point,time,kind,byPlayer=false){
+  const radius=kind==='crash'?18:kind==='takeover'?13:23;
+  for(const person of crowd){
+    if(person.riding||person.reacting)continue;
+    const p=person.avatar.position,d=distance(p,point);
+    if(d>radius||Math.abs(p.y-(point.y??0))>2.2)continue;
+    const mind=person.mind;
+    if(!mind)continue;
+    const panic=d<radius*.63||kind==='alarm'||person.young;
+    if(mind.incident?.until>time&&mind.incident.panic&&!panic)continue;
+    mind.incident={x:point.x,z:point.z,kind,panic,until:time+(panic?2.3:1.6)+person.phase%1};
+    mind.think=0;
+    if(byPlayer){
+      mind.waryUntil=time+32;
+      person.bond?.remember(kind);
+    }
+  }
+}
+// Pick local destinations connected to the starting point by a clear walking lane.
+export function giveRoutine(person,blocked){
+  const {x,z,yaw,phase}=person,home={x,z};
+  const paths=[];
+  for(let i=0;i<12;i++){
+    const angle=yaw+Math.floor(i/2)*.52+(i%2?Math.PI:0);
+    let last;
+    const range=person.young?4:person.role==='conductor'?4:7+phase%5;
+    for(let d=.4;d<=range;d+=.4){
+      const a=x-Math.sin(angle)*d,b=z-Math.cos(angle)*d;
+      if(blocked(a,b,.38))break;
+      last={x:a,z:b,d};
+    }
+    if(last?.d>=1.6)paths.push(last);
+  }
+  paths.sort((a,b)=>b.d-a.d);
+  const first=paths[0]??home;
+  const second=paths.find(q=>distance(first,q)>first.d*1.3)??paths[1]??home;
+  person.route=[home,first,home,second];
+  person.initialYaw=yaw;
+  resetMind(person);
+}
+export function resetMind(person){
+  person.yaw=person.initialYaw??person.yaw;
+  person.mind={activity:'idle',stop:0,think:0,speed:0,yaw:person.yaw,rest:0,waryUntil:0,evade:0,visits:0};
+}
+export function onDuty(person,minute){
+  return working(minute)&&!person.stall?.broken&&person.atStop!==false;
+}
+function decide(person,cars,player,time,minute,talking){
+  const m=person.mind,p=person.avatar.position;
+  function act(activity,yaw,speed){m.activity=activity;m.yaw=yaw;m.target=speed}
+  const risk=vehicleRisk(p,cars);
+  if(risk){
+    m.evade=time+.48;m.escape=risk.yaw;
+    if(risk.source.player&&risk.eta<.76)m.waryUntil=time+16;
+  }
+  if(m.evade>time)return act('dodge',m.escape,3.35);
+  if(m.reporting>time&&m.incident){
+    return act('reporting',heading(p,m.incident),0);
+  }
+  const e=m.incident;
+  if(e?.until>time){
+    if(e.panic&&distance(p,e)<10)return act('flee',heading(e,p),3.05);
+    return act('watch',heading(p,e),0);
+  }
+  if(!talking&&person.waiting&&distance(p,person.route[0])>.45)
+    return act('returning',heading(p,person.route[0]),1.25);
+  if(talking||person.waiting)return act(talking?'chat':'waiting',heading(p,player),0);
+  const home=person.route[0],active=onDuty(person,minute);
+  const worker=['vendor','conductor'].includes(person.role);
+  const night=minute>=1260||minute<330;
+  const shift=!active?'closed':minute<600?'morning':minute<900?'lunch':'afternoon';
+  if(m.shift!==shift){m.shift=shift;m.stop=person.role==='customer'?0:minute<600?1:minute<900?3:1;m.rest=0}
+  // Pause to acknowledge a friend once per approach, only when free.
+  const range=distance(p,player);
+  if(range>8)m.recognised=false;
+  if(!worker&&!night&&!person.young&&person.role==='resident'){
+    if(person.bond?.status==='Trusted'&&range<4&&!m.recognised){
+      m.recognised=true;m.helloUntil=time+2.6;
+    }
+    if(m.helloUntil>time&&range<5&&person.bond?.status==='Trusted')return act('recognising',heading(p,player),0);
+    if(person.bond?.status==='Wary'&&range<1.75&&distance(p,home)<10)return act('avoiding',heading(player,p),1.3);
+  }
+  // Residents take staggered breaks at one of their two walkable destinations.
+  // Hazard avoidance, conversation and recognition above interrupt the break.
+  if(person.role==='resident'&&!person.young){
+    const start=lunchStart(person);
+    if(minute>=start&&minute<start+35){
+      const spot=person.route[Math.floor(person.phase*10)%2?1:3];
+      if(distance(p,spot)>.4)return act('on break',heading(p,spot),person.speed);
+      return act('lunch',range<3?heading(p,player):person.initialYaw,0);
+    }
+  }
+  let goal=person.route[m.stop];
+  if(person.role==='customer'&&active)goal=m.stop===0?person.counter:home;
+  else if(worker)goal=active?home:person.route[3];
+  else if(night)goal=home;
+
+  if(distance(p,goal)<.37){
+    if(worker){
+      if(!active)return act('off duty',person.initialYaw,0);
+      if(person.buyer?.mind.activity==='shopping'&&distance(p,person.buyer.avatar.position)<2)
+        return act('selling',heading(p,person.buyer.avatar.position),0);
+      const near=distance(p,player)<4;
+      return act(person.role==='vendor'?'selling':'calling',near?heading(p,player):person.initialYaw+.42*Math.sin(time*.86),0)
+    }
+    if(night)return act('resting',person.initialYaw,0);
+    if(!m.rest)m.rest=time+(m.stop===0?5:1.4)+person.phase%2+(shift==='lunch'?3:0);
+    if(time<m.rest){
+      const shopping=person.role==='customer'&&m.stop===0&&active;
+      return act(shopping?'shopping':'waiting',shopping?heading(p,person.vendor.avatar.position):distance(p,player)<3?heading(p,player):m.yaw,0)
+    }
+    m.stop=(m.stop+1)%(person.role==='customer'?2:4);m.rest=0;
+    return act('waiting',m.yaw,0)
+  }
+  const speed=person.speed*(shift==='morning'?1.22:shift==='lunch'?.85:1);
+  act(worker||night?'returning':person.role==='hawker'&&active?'hawking':'walking',heading(p,goal),speed)
+}
+export function walkNeighbour(person,crowd,cars,player,time,dt,minute,talking,blocked,ground){
+  const m=person.mind,p=person.avatar.position;
+  if(time>=m.think){
+    decide(person,cars,player,time,minute,talking);
+    m.think=time+.11+(person.phase%1)*.05;
+  }
+  const urgent=m.activity==='dodge'||m.activity==='flee';
+  const delta=turn(person.yaw,m.yaw),maxTurn=dt*(urgent?16:5.8);
+  person.yaw+=Math.max(-maxTurn,Math.min(maxTurn,delta));
+  person.avatar.rotation.y=person.yaw;
+  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target:0;
+  m.speed+=(target-m.speed)*(1-Math.exp(-dt*(urgent?18:9)));
+  if(m.speed<.05)return 0;
+  const step=m.speed*dt;
+  const start=urgent?m.yaw:person.yaw;
+  for(const offset of [0,.65,-.65,1.32,-1.32]){
+    const yaw=start+offset,x=p.x-Math.sin(yaw)*step,z=p.z-Math.cos(yaw)*step;
+    if(blocked(x,z,.34))continue;
+    const overlap=crowd.some(other=>{
+      if(other===person||other.riding)return false;
+      const q=other.avatar.position;
+      return Math.abs(q.y-p.y)<1.35&&(q.x-x)**2+(q.z-z)**2<.69**2&&
+        (q.x-x)**2+(q.z-z)**2<=(q.x-p.x)**2+(q.z-p.z)**2;
+    });
+    if(overlap)continue;
+    p.set(x,ground(x,z),z);m.stuck=0;
+    if(offset)person.yaw+=offset*dt*3;
+    return m.speed
+  }
+  m.stuck=(m.stuck??0)+dt;
+  if(m.stuck>.8){m.stuck=0;m.stop=(m.stop+1)%(person.role==='customer'?2:4);m.rest=0;m.think=0}
+  return 0
+}
+export function greeting(person,time,minute,name){
+  const m=person.mind;
+  if(!m)return person.line;
+  if(m.waryUntil>time)return 'Abeg, take it easy. You nearly gave me a heart attack!';
+  if(m.incident?.until+8>time)return m.incident.kind==='crash'?'You saw that crash? I hope everybody is okay.':'Something happened over there. Give them some space.';
+  const again=m.visits++>0;
+  if(person.stall?.broken)return 'My stall is down. I need to sort this out before I can sell again.';
+  if(person.role==='conductor')return person.atStop===false?'My bus don move. I’m waiting for the next one.':!working(minute)?'Last bus don go. Come back after six.':'CMS! Marina! Enter with your change, abeg.';
+  if(['vendor','hawker'].includes(person.role)){
+    if(!working(minute))return 'I’ve closed for the day. I sell from six in the morning till eight at night.';
+    return again?'Welcome back, '+name+'. Another cold water?':'Cold water, ₦10. One bottle and you’ll have your breath back.';
+  }
+  if(m.activity==='shopping')return 'Let me finish buying something first. I’ve been walking all afternoon.';
+  if(again)return minute>=1260||minute<330?'It’s late, '+name+'. Get home safely.':'Good to see you again, '+name+'. How your side?';
+  return person.line
+}
+
+// A single short caption at a time, tied to a visible action.
+export function streetLine(person){
+  const m=person.mind;
+  if(!m||person.reacting||person.riding)return;
+  switch(m.activity){
+    case 'reporting':return 'I’m calling the police!';
+    case 'recognising':return 'Ah, my friend! How far?';
+    case 'avoiding':return 'Abeg, give me space.';
+    case 'dodge':return 'Driver! Take am easy!';
+    case 'flee':return m.incident?.kind==='takeover'?'E don carry the car!':'Comot for road!';
+    case 'watch':return 'Everybody okay?';
+    case 'hawking':return 'Ice cold water! ₦10!';
+    case 'calling':return 'CMS! Marina! Enter with your change!';
+    case 'shopping':return 'Aunty, how much for this one?';
+    case 'selling':return person.buyer?.mind.activity==='shopping'?'For you, ten naira.':'Cold water dey here!';
+  }
+}
+
+// A separate record for each resident and protagonist. Short-lived movement
+// state can be reset without erasing encounters or transferring them to Tare.
+const incidents=['crash','alarm','takeover'];
+export function streetMemory(storage){
+  const records=new Map();
+  function connect(person,lead){
+    const key='lagos-run:neighbour:1:'+lead+':'+person.socialId;
+    if(!records.has(key)){
+      let old;
+      try{old=JSON.parse(storage.getItem(key))}catch{}
+      const count=k=>Number.isSafeInteger(old?.[k])&&old[k]>=0?old[k]:0;
+      const record={visits:count('visits'),sales:count('sales'),shifts:count('shifts')&7,
+        incident:incidents.includes(old?.incident)?old.incident:null};
+      const save=()=>{try{storage.setItem(key,JSON.stringify(record))}catch{}};
+      records.set(key,{
+        get state(){return {...record}},
+        get status(){
+          if(record.incident)return 'Wary';
+          if(record.sales>=2||[3,5,6,7].includes(record.shifts))return 'Trusted';
+          return record.shifts||record.sales?'Familiar':record.visits?'Met':'New face';
+        },
+        meet(){record.visits++;save()},
+        buy(){record.sales++;save()},
+        remember(kind){
+          if(!incidents.includes(kind)||kind===record.incident)return;
+          record.incident=kind;record.shifts=0;record.sales=0;save();
+        },
+        apologise(){
+          if(!record.incident)return false;
+          record.incident=null;save();return true;
+        },
+        checkIn(minute){
+          const bit=minute<600?1:minute<900?2:4;
+          if(record.incident||!working(minute)||(record.shifts&bit))return false;
+          record.shifts|=bit;save();return true;
+        }
+      });
+    }
+    person.bond=records.get(key);
+    return person.bond;
+  }
+  return {connect};
+}
+export function recollection(person,name){
+  const {incident,visits,sales}=person.bond.state;
+  if(incident==='takeover')return 'I saw you pull that driver out. What happened there?';
+  if(incident==='crash')return 'I remember that crash. I still look twice before I cross here.';
+  if(incident==='alarm')return 'You had everybody running that day. I haven’t forgotten.';
+  if(!visits)return;
+  if(sales)return 'Welcome back, '+name+'. How was that last bottle? Cold enough?';
+  if(person.bond.status==='Trusted')return 'Ah, '+name+'! Come, I’ve been meaning to catch up with you.';
+  return 'Good to see you again, '+name+'. How your side?';
+}
+export function smallTalk(person,minute){
+  const morning=minute<600,midday=minute<900;
+  if(!working(minute))return person.young?'I’m waiting for my family. We’re heading home soon.':'It’s quiet now. I’ll be out again after six.';
+  if(person.role==='vendor')return morning?'I was here before six, packing the cooler. The first rush is always the drivers.':midday?'Nneka always comes by around lunch. I keep a cold one aside for her.':'Once the last office crowd passes, I’ll pack up. I close at eight.';
+  if(person.role==='conductor')return person.atStop===false?'I missed the last bus myself. Imagine that.':'I know half this street by their bus stops. Everybody wants the front seat.';
+  if(person.role==='customer')return 'Iya Bola knows my order before I even get to her stall.';
+  if(person.role==='hawker')return morning?'First cooler of the day. I’m hoping to sell out before lunch.':'My feet are tired, but this cooler is getting lighter.';
+  if(person.name==='Nuru')return 'I take the yellow danfo down Broad Street. I always sit by the door.';
+  if(person.young)return person.line;
+  if(person.role==='resident'){
+    const start=lunchStart(person);
+    if(minute>=start&&minute<start+35)return 'I’ve got a few minutes for lunch. I like to take a break here.';
+  }
+  return morning?'I take the long way round before the traffic builds up.':midday?'I’m looking for a little shade before I head back.':'I’m taking my time. Everybody else is trying to beat the rush.';
+}

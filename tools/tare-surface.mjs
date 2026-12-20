@@ -1,0 +1,12 @@
+import {NodeIO} from '@gltf-transform/core';
+import {MeshoptSimplifier as S} from 'meshoptimizer';
+import {writeFileSync} from 'node:fs';
+await S.ready;
+const path='../tare-import/';
+const doc=await new NodeIO().read(path+'incoming.glb');
+const p=doc.getRoot().listMeshes()[0].listPrimitives()[0], v=p.getAttribute('POSITION').getArray(),uv=p.getAttribute('TEXCOORD_0').getArray();
+const idx=p.getIndices().getArray().filter(i=>v[i*3]>0);
+if(idx.length%3)throw Error('split across triangle');
+const [out,error]=S.simplifyWithAttributes(idx,v,3,uv,2,[.08,.08],null,3*98000,.015,['Prune','RegularizeLight']);
+console.log(idx.length/3,out.length/3,error);
+writeFileSync(path+'faces.bin',out);

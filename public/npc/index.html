@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Lagos Run · NPC studio</title>
+<style>
+*{box-sizing:border-box}body{background:#101715;color:#f4f4eb;font:16px/1.45 system-ui;margin:0}main{width:min(92%,950px);margin:28px auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #3c4944;padding-bottom:18px;text-transform:uppercase;letter-spacing:2px;font-size:12px}strong{font-size:20px;font-weight:950;letter-spacing:-1px}strong:before{content:"";display:inline-block;width:28px;height:17px;background:linear-gradient(90deg,#008456 33%,white 33% 67%,#008456 67%);margin-right:10px}
+h1{font-size:clamp(35px,5vw,54px);letter-spacing:-.05em;margin:20px 0 6px}p{color:#beccc6;margin:6px 0 18px}h2{font-size:20px;letter-spacing:-.02em}a{color:#bdf77d;text-decoration:none;font-weight:650}section{background:#1b2824;padding:clamp(14px,3vw,28px);border-radius:14px;margin:22px 0}input{max-width:100%;margin:8px 0}button,input::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:6px;padding:12px 16px;background:#bdf77d;color:#152218;cursor:pointer}input::file-selector-button{background:#3d524a;color:white;margin-right:12px}button:disabled{opacity:.5}progress{width:100%;accent-color:#bdf77d}#received,#queue{overflow-wrap:anywhere;color:#d3e2da;font-size:14px;line-height:1.8}#message{color:#bdf77d;margin:10px 0}article{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}img{width:100%;border-radius:8px;display:block;margin-bottom:8px}article a{font-size:14px}small{color:#b4c0b9}@media(max-width:660px){article{grid-template-columns:repeat(2,1fr)}header{font-size:10px}.row button{width:100%}}
+</style>
+<main><header><strong>Lagos Run</strong>Private workspace</header>
+<h1>NPC studio</h1><p>Select the GLB files for all five pairs, including the first pair in yellow and red. You can add more files later.</p>
+<section><div class="row"><input id="pick" type="file" multiple accept=".glb" aria-label="Character GLBs"><button id="send" disabled>Upload models</button></div>
+<small>Up to 1 GiB per file. Keep this page open during transfer.</small>
+<div id="queue"></div><div id="message" role="status"></div><h2>Received models</h2><div id="received">Checking inbox…</div></section>
+<div class="row"><h2>Character references</h2><a download="Lagos-Run-pairs-02-05.zip" href="/npc/references.zip">Download all four PNGs (.zip)</a></div>
+<p>Use one image per generation. Tap a pair to download it.</p><article></article></main>
+<script>
+const el=id=>document.getElementById(id),pick=el('pick'),send=el('send'),queue=el('queue'),message=el('message'),received=el('received');
+const mb=n=>(n/1048576).toFixed(1)+' MiB';
+for(const i of [2,3,4,5]){
+ const a=document.createElement('a'),img=new Image();a.href=img.src='/npc/pair-0'+i+'.png';a.download='Lagos-Run-pair-0'+i+'.png';
+ img.alt=['Traditional dress','Mechanic and professional','Olive tee and striped polo','Green shirt and adire dress'][i-2];a.append(img,'Pair 0'+i+' · PNG ↓');document.querySelector('article').append(a);
+}
+async function refresh(){
+ const list=await (await fetch('/npc/list')).json();received.textContent=list.length?'':'No files received yet.';
+ for(const item of list){const row=document.createElement('div');row.textContent='✓ '+item.name+' · '+mb(item.size);received.append(row)}
+}
+refresh().catch(()=>received.textContent='Refresh to check the inbox.');
+let jobs=[];
+pick.onchange=()=>{
+ queue.replaceChildren();message.textContent='';
+ jobs=Array.from(pick.files,file=>{
+ const label=document.createElement('div'),bar=document.createElement('progress');bar.max=file.size;bar.value=0;label.textContent=file.name+' · '+mb(file.size);queue.append(label,bar);return {file,label,bar};
+ });send.disabled=!jobs.length;send.textContent='Upload models';
+};
+send.onclick=async()=>{
+ send.disabled=pick.disabled=true;message.textContent='Uploading…';
+ for(const job of jobs.filter(j=>!j.done)){
+ const {file,label,bar}=job;
+ try{
+ if(file.size<20||file.size>1073741824)throw Error('Check the file size.');
+ const id=crypto.randomUUID().replaceAll('-','');bar.value=0;
+ for(let offset=0;offset<file.size;){
+ const blob=file.slice(offset,offset+1048576);
+ const params=new URLSearchParams({id,offset,size:file.size,name:file.name});
+ const r=await fetch('/npc/upload?'+params,{method:'POST',headers:{'X-NPC':'UPLOAD_TOKEN'},body:blob});
+ const result=await r.text();if(!r.ok||!['Continue','Received','Already received'].includes(result))throw Error(r.status===400||r.status===409||r.status===403?result:'Interrupted. Please retry.');
+ offset+=blob.size;bar.value=offset;label.textContent=file.name+' · '+(result==='Continue'?Math.floor(offset/file.size*100)+'%':result);
+ }
+ job.done=true;
+ }catch(e){label.textContent=file.name+' · '+e.message}
+ }
+ const failed=jobs.some(j=>!j.done);pick.disabled=false;send.disabled=!failed;send.textContent=failed?'Retry failed files':'Uploaded';
+ message.textContent=failed?'Some files need attention.':'Transfer complete. Return to chat and say “uploaded”.';
+ await refresh().catch(()=>message.textContent='Refresh to verify the received files.');
+};
+</script></html>

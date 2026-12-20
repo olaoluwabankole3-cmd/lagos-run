@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Tare Briggs · Lagos Run</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1616;color:#f6f1df;font:16px system-ui,sans-serif}main{width:min(96%,1200px);margin:auto;padding:18px 0}header,nav,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header,footer{justify-content:space-between}b{font-weight:950;letter-spacing:-.04em;font-size:20px}b:before{content:"";display:inline-block;background:linear-gradient(90deg,#008256 33%,white 33% 67%,#008256 67%);width:26px;height:16px;margin-right:9px}a{color:#c0fa72;text-decoration:none;font-weight:700}h1{font-size:clamp(28px,4vw,52px);letter-spacing:-.05em;margin:18px 0 10px}button{font:inherit;font-size:14px;font-weight:600;color:inherit;background:#24302d;border:0;border-radius:6px;padding:10px 16px;cursor:pointer}button[aria-pressed=true]{background:#c0fa72;color:#121914}#stage{position:relative;height:clamp(330px,65svh,750px);margin:14px 0;background:radial-gradient(ellipse at 46% 40%,#657872,#293b38 63%,#162423);border-radius:9px;overflow:hidden}canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}#stage img{width:100%;height:100%;object-fit:contain;background:#101817;position:absolute;inset:0}p{color:#b9cec5;font-size:14px;margin:0}details{margin:20px 0}summary{cursor:pointer;font-weight:650}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:10px;margin-top:12px}section img{width:100%;border-radius:6px}
+@media(max-height:540px){h1{font-size:20px;margin:6px 0}main{padding:5px 0}#stage{height:62svh;margin:5px 0}button{padding:6px 10px}}
+
+#delivery{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+#speak{color:#101817;background:#c0fa72}#caption{max-width:66ch;color:#e8eee4;font-size:16px}
+select{border:1px solid #4d6255;border-radius:6px;background:#152522;color:#fff;padding:9px;font:inherit}
+#credit{font-size:13px;color:#b5c3b9}
+@media(max-width:600px){#stage{height:48svh;min-height:245px;margin:9px 0}#caption{font-size:14px}button{padding:8px 11px}h1{margin:9px 0}main{padding:10px 0}}
+@media(max-height:540px) and (orientation:landscape){main{display:grid;grid-template-columns:52% 1fr;gap:5px 12px}header{grid-column:1/-1}#stage{grid-column:1;grid-row:2/8;height:82svh}nav,#delivery,footer{gap:4px}#delivery{margin:0}#caption{font-size:13px}details{grid-column:1/-1}}
+</style>
+<main><header><b>LAGOS RUN</b><a href="/">Play Lagos Run</a></header>
+<h1>Tare Briggs</h1>
+<nav aria-label="Motion"></nav>
+<div id="stage"><img src="/visuals/briggs-portrait.jpg" alt="Tare at Àjàlá Quay" id="still"></div>
+<div id="delivery"><button id="speak" disabled>▶ Play dialogue</button>
+<select id="expression" aria-label="Expression"><option>Natural</option><option>Smile</option><option>Doubt</option><option>Focus</option></select>
+<span id="credit">Dead Air · Temporary AI voice</span></div>
+<p id="caption"></p><footer><p id="hint">Loading character…</p><button id="pause" disabled>Pause</button></footer>
+<details open><summary>In the game</summary><section></section></details></main>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module">
+import {performance as playLine,raceLine} from '/face.mjs';
+import * as T from '/three.module.js';
+import {loadCharacter} from '/lead-character.js';
+const get=id=>document.getElementById(id),stage=get('stage'),hint=get('hint'),pause=get('pause');
+for(const id of ['portrait','idle','walk','run','back']){
+ const img=new Image();img.src='/visuals/briggs-'+id+'.jpg';img.alt='Tare at Àjàlá Quay · '+id;document.querySelector('section').append(img);
+}
+try{
+ const renderer=new T.WebGLRenderer({alpha:true,antialias:true});
+ renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.toneMapping=T.ACESFilmicToneMapping;
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(32,1,.05,24);
+ const actor=await loadCharacter({file:'/models/tare.glb',name:'Tare Briggs'});scene.add(actor);
+ scene.add(new T.HemisphereLight(0xe6f5ff,0xc0a28b,1.75));
+ for(const [color,power,x,y,z] of [[0xffe6cf,2.45,-4,5,-3],[0xffeec5,3,4,4,2],[0xc6deff,.95,3,1,-3]]){
+   const l=new T.DirectionalLight(color,power);l.position.set(x,y,z);scene.add(l);
+ }
+ const canvas=renderer.domElement;stage.append(canvas);
+ let mode='Portrait',yaw=.26,playing=true,time=0,last=0;
+ const speeds={Walk:1.5,Run:4.1,Sprint:6.7};
+ function fit(){
+   const w=stage.clientWidth,h=stage.clientHeight;
+   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+   const close=mode==='Portrait',height=close?1.685:.96;
+   camera.position.set(0,close?1.71:1.22,-(close?.94:3.98)*Math.max(1,(close?.85:.49)/camera.aspect));camera.lookAt(0,height,0);
+ }
+ new ResizeObserver(fit).observe(stage);fit();
+ for(const id of ['Portrait','Idle','Walk','Run','Sprint','Crouch']){
+  const button=document.createElement('button');button.textContent=id;
+  button.setAttribute('aria-pressed',String(mode===id));
+  button.onclick=()=>{
+   resetVoice();mode=id;playing=true;pause.textContent='Pause';fit();
+   for(const el of document.querySelectorAll('nav button'))el.setAttribute('aria-pressed',String(el===button));
+  };
+  document.querySelector('nav').append(button);
+ }
+ const speak=get('speak'),expression=get('expression'),caption=get('caption');
+ let voice;
+ function resetVoice(){
+   voice?.stop();voice=null;caption.textContent='';speak.textContent='▶ Play dialogue';
+ }
+ speak.disabled=false;
+ speak.onclick=()=>{
+   if(voice){resetVoice();return}
+   get('credit').textContent='Dead Air · Temporary AI voice';
+   document.querySelector('nav button').click();yaw=.13;expression.value='Natural';
+   actor.userData.face.expression='Natural';
+   voice=playLine(actor);caption.textContent=raceLine;speak.textContent='Stop dialogue';
+ };
+ expression.onchange=()=>{
+   document.querySelector('nav button').click();
+   actor.userData.face.expression=expression.value;
+ };
+ let drag;
+ canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.clientX};
+ canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){yaw+=(e.clientX-drag)*.011;drag=e.clientX}};
+ pause.disabled=false;pause.onclick=()=>{playing=!playing;
+ if(voice&&!voice.silent){if(playing)voice.audio.play().catch(()=>resetVoice());else voice.audio.pause()}
+ pause.textContent=playing?'Pause':'Resume'};
+ function frame(now){
+  const dt=Math.min(.06,(now-last)*.001);last=now;
+  if(playing&&voice){
+    voice.tick(dt);
+    if(voice.silent)get('credit').textContent='Audio unavailable · Silent playback';
+    if(voice.done)resetVoice();
+  }
+  if(playing){time+=dt;actor.userData.animate(time,speeds[mode]||0,dt,mode==='Portrait'?'Idle':mode)}
+  actor.rotation.y=yaw;renderer.render(scene,camera);requestAnimationFrame(frame);
+ }
+ frame(0);get('still').hidden=true;hint.textContent='Drag to rotate Tare';
+}catch(e){hint.textContent='3D view unavailable. See the in-game shots below.';console.error(e)}
+</script></html>

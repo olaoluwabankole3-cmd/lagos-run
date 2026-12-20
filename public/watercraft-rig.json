@@ -1,0 +1,20 @@
+{
+  "boat": {
+    "clip": "Speedboat",
+    "pivot": [0.29, 0.90, -0.12],
+    "grip": 0.185,
+    "steeringDegrees": 28,
+    "hip": [0.29, 0.68, 0.34],
+    "foot": [0.18, 0.38, -0.22],
+    "lean": 12
+  },
+  "jetski": {
+    "clip": "Jet Ski",
+    "pivot": [0, 0.91, -0.29],
+    "grip": 0.30,
+    "steeringDegrees": 20,
+    "hip": [0, 0.76, 0.24],
+    "foot": [0.31, 0.385, -0.12],
+    "lean": 26
+  }
+}

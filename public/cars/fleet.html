@@ -1,0 +1,74 @@
+<!DOCTYPE html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fleet · Lagos Run</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101714;color:#f8f8ef;font:15px system-ui}main{max-width:1080px;width:94%;margin:22px auto}header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #34463c;padding-bottom:18px;font-weight:900;letter-spacing:1px}b:before{content:'';display:inline-block;width:24px;height:15px;background:linear-gradient(90deg,#018153 33%,white 33% 67%,#018153 67%);margin-right:12px;vertical-align:-1px}a{color:#c3fa88;text-decoration:none;font-weight:600}header a{font-size:13px}h1{letter-spacing:-.05em;font-size:clamp(28px,5vw,46px);margin:12px 0}button,footer a{font:600 14px system-ui;cursor:pointer;border:none;background:#273931;color:#eff4ee;border-radius:7px;padding:10px 14px}button[aria-pressed=true],footer a{background:#c1f784;color:#142219}canvas{width:100%;display:block;height:clamp(230px,48vw,51vh);background:#d6dbdc;border-radius:12px;touch-action:none;cursor:grab;margin:12px 0}footer a{margin-left:auto}p{color:#b7c7bc;font-size:14px}button:hover{outline:1px solid #aadb80}@media(max-width:600px){button,footer a{font-size:12px;padding:9px}footer a{margin:0}}
+</style><main><header><b>LAGOS RUN &nbsp; / &nbsp; FLEET</b><a href="/cars">Uploads ↗</a><a href="/">Play Lagos Run ↗</a></header>
+<h1 id="title">Range Rover Sport</h1><nav id="tabs"></nav>
+<canvas id="view" aria-label="Drag to rotate the 3D vehicle"></canvas>
+<footer><button id="left">Left</button><button id="right">Right</button><button id="front">Front</button><button id="rear">Rear</button><button id="top">Top</button><button id="angle">3D</button><a id="save" download>Base GLB ↓</a></footer>
+<nav style="margin-top:12px"><button id="doors">Doors</button><button id="spin">Roll wheels</button><label>Steer <input id="steer" type="range" min="-1" max="1" value="0" step="0.05" style="vertical-align:middle;accent-color:#c1f784;width:105px"></label></nav><p id="status"  role="status">Loading model…</p></main>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';
+import {loadFleet,lagoonModel} from '/fleet.js';
+import {makeContactShadow,makeCar} from '/city.js';
+const el=id=>document.getElementById(id),canvas=el('view'),scene=new T.Scene(),camera=new T.OrthographicCamera(-3,3,2,-2,.01,60);
+const renderer=new T.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));scene.background=new T.Color(0xe1e5e6);
+const sun=new T.DirectionalLight(0xfff5eb,1.15);sun.position.set(-4,6,-3);scene.add(sun,new T.HemisphereLight(0xffffff,0xede9e4,2.06));
+const names={range:'Range Rover Sport',g63:'Mercedes-AMG G 63',camry:'Toyota Camry',danfo:'Lagos Danfo',boat:'Lagoon Speedboat'};
+let model,shadow,angle=Math.PI/2,pitch=0,drag,id,size,center,zoom=1;
+let frame=0,previous=0,open=0,door=0,roll=false;
+function update(t){
+ frame=0;
+ if(!model)return;
+ const dt=Math.min(.05,Math.max(.001,(t-previous)/1000));previous=t;
+ door+=Math.sign(open-door)*Math.min(Math.abs(open-door),dt*2);
+ for(const s of [-1,1])model.userData.door?.(s,door);
+ const steer=Number(el('steer').value);
+ model.userData.driveArt?.(dt,roll?1.6:0,steer,0);
+ model.userData.turnControls?.(steer);
+ draw();
+ if(roll||door!==open)refresh()
+}
+function refresh(){if(!frame)frame=requestAnimationFrame(update)}
+el('doors').onclick=()=>{open=1-open;el('doors').setAttribute('aria-pressed',!!open);if(open){angle=2.23;pitch=.23;zoom=.84}refresh()};
+el('spin').onclick=()=>{roll=!roll;el('spin').setAttribute('aria-pressed',roll);refresh()};
+el('steer').oninput=()=>{if(id==='boat'){angle=2.75;pitch=.39}refresh()};
+function draw(){
+ if(!model)return;
+ const aspect=canvas.clientWidth/canvas.clientHeight;
+ const half=Math.max(size.z*1.19/aspect,size.y*1.32,(size.y*Math.cos(pitch)+size.z*Math.abs(Math.sin(pitch))*Math.abs(Math.cos(angle))+size.x*Math.abs(Math.sin(pitch)*Math.sin(angle)))*1.17)/2/zoom;
+ Object.assign(camera,{left:-half*aspect,right:half*aspect,top:half,bottom:-half});
+ camera.updateProjectionMatrix();camera.position.set(-15*Math.sin(angle)*Math.cos(pitch),15*Math.sin(pitch),-15*Math.cos(angle)*Math.cos(pitch)).add(center);camera.lookAt(center);
+ renderer.render(scene,camera)
+}
+new ResizeObserver(()=>{renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);draw()}).observe(canvas);
+async function show(key){
+ id=key;location.hash=key;el('title').textContent=names[key];
+ for(const b of el('tabs').children)b.setAttribute('aria-pressed',b.dataset.key===key);
+ const url='/models/'+key+'.glb';el('save').href=url;el('save').download=key+'.glb';
+ el('status').textContent='Loading '+names[key]+'…';canvas.style.visibility='hidden';
+ try{
+ await loadFleet(key);
+ if(id!==key)return;
+ if(model)scene.remove(model);
+ if(shadow)scene.remove(shadow);
+ roll=false;door=open=0;el('steer').value=0;
+ for(const b of ['doors','spin']){el(b).hidden=key==='boat';el(b).setAttribute('aria-pressed','false')}
+ model=key==='boat'?lagoonModel():makeCar(0xffffff,key);
+ scene.add(model);
+ const box=new T.Box3();
+ for(const child of model.children)if(child.visible&&!child.userData.isContactShadow)box.expandByObject(child,true);
+ size=box.getSize(new T.Vector3());center=box.getCenter(new T.Vector3());
+ if(key==='boat'){shadow=makeContactShadow(size.x*1.65,size.z*1.28,.26);shadow.position.y=box.min.y;scene.add(shadow)}
+ refresh();
+ zoom=1;draw();canvas.style.visibility='visible';el('status').textContent='Drag to rotate. Scroll to zoom.  ·  '+size.z.toFixed(2)+' m long  ·  '+size.x.toFixed(2)+' m wide  ·  '+size.y.toFixed(2)+' m high';
+ }catch(e){console.error(e);el('status').textContent='Could not load model. Tap its name to retry.'}
+}
+for(const [key,name] of Object.entries(names)){const b=document.createElement('button');b.dataset.key=key;b.textContent=name;b.onclick=()=>show(key);el('tabs').append(b)}
+for(const [key,a,p] of [['left',Math.PI/2,0],['right',-Math.PI/2,0],['front',0,0],['rear',Math.PI,0],['top',Math.PI/2,1.5707],['angle',.87,.25]])el(key).onclick=()=>{angle=a;pitch=p;zoom=1;draw()};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e};canvas.onlostpointercapture=()=>drag=null;
+canvas.onpointermove=e=>{if(drag){angle+=(e.clientX-drag.clientX)*.012;pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.clientY)*.009,-1.57,1.57);drag=e;draw()}};
+canvas.onwheel=e=>{e.preventDefault();zoom=T.MathUtils.clamp(zoom*Math.exp(-.001*e.deltaY),.7,3);draw()};
+show(Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'range')
+</script></html>

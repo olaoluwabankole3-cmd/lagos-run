@@ -1,0 +1,16 @@
+{
+  "name": "Harbour Drop",
+  "units": "metres",
+  "blender_origin": [-585, -260, 0],
+  "blender_heading_degrees": 50,
+  "start_x": 2,
+  "finish_x": 190,
+  "sections": [
+    {"name": "Lookout", "from": 0, "to": 24, "start_z": 30, "end_z": 30, "half_width": 3.25},
+    {"name": "Descent", "from": 24, "to": 76, "start_z": 30, "end_z": 15.2, "half_width": 3.25},
+    {"name": "Takeoff", "from": 76, "to": 88, "start_z": 15.2, "end_z": 15.8, "half_width": 3.25},
+    {"name": "Landing", "from": 99, "to": 111, "start_z": 10.7, "end_z": 8.5, "half_width": 4.5},
+    {"name": "Street descent", "from": 111, "to": 151, "start_z": 8.5, "end_z": 0.32, "half_width": 4.5},
+    {"name": "Finish promenade", "from": 151, "to": 205, "start_z": 0.32, "end_z": 0.32, "half_width": 4.5}
+  ]
+}

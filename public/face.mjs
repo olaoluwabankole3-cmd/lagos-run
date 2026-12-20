@@ -1,0 +1,71 @@
+// Temporary audition track. Piper en_US Bryce medium, public domain training data.
+// Each cue is an audio sample offset in seconds and its aligned IPA sound.
+export const raceLine='You took bets before the race. Now you want the only recording. That costs extra.';
+const sounds=[[0.0, "^"], [0.139, "j"], [0.197, "u"], [0.244, "ː"], [0.279, " "], [0.348, "t"], [0.383, "ˈ"], [0.43, "ʊ"], [0.476, "k"], [0.546, " "], [0.662, "b"], [0.731, "ˈ"], [0.801, "ɛ"], [0.882, "t"], [0.929, "s"], [1.033, " "], [1.207, "b"], [1.3, "ɪ"], [1.347, "f"], [1.451, "ˌ"], [1.533, "ɔ"], [1.591, "ː"], [1.637, " "], [1.695, "ð"], [1.73, "ə"], [1.776, " "], [1.834, "ɹ"], [1.881, "ˈ"], [1.95, "e"], [2.032, "ɪ"], [2.113, "s"], [2.276, "."], [2.392, "$"], [2.45, "_"], [2.61, "^"], [2.703, "n"], [2.784, "ˈ"], [2.888, "a"], [2.981, "ʊ"], [3.062, " "], [3.144, "j"], [3.213, "u"], [3.237, "ː"], [3.271, " "], [3.33, "w"], [3.376, "ˈ"], [3.434, "ɒ"], [3.492, "n"], [3.527, "t"], [3.608, " "], [3.724, "ð"], [3.782, "ɪ"], [3.84, "ʲ"], [3.91, " "], [3.98, "ˈ"], [4.026, "ə"], [4.096, "ʊ"], [4.165, "n"], [4.223, "l"], [4.316, "i"], [4.374, " "], [4.467, "ɹ"], [4.549, "ɪ"], [4.63, "k"], [4.7, "ˈ"], [4.758, "ɔ"], [4.827, "ː"], [4.885, "d"], [4.955, "ɪ"], [5.013, "ŋ"], [5.106, "."], [5.176, "$"], [5.21, "_"], [5.37, "^"], [5.533, "ð"], [5.626, "a"], [5.719, "t"], [5.812, " "], [5.928, "k"], [5.997, "ˈ"], [6.079, "ɒ"], [6.125, "s"], [6.195, "t"], [6.264, "s"], [6.357, " "], [6.473, "ˈ"], [6.531, "ɛ"], [6.601, "k"], [6.636, "s"], [6.694, "t"], [6.798, "ɹ"], [6.914, "ə"], [6.973, "."], [7.077, "$"]];
+const smooth=x=>{x=Math.max(0,Math.min(x,1));return x*x*(3-2*x)};
+const rest=[0,0,0,0];
+// Jaw opening, lip rounding, width and visible upper teeth.
+function shape(sound){
+  if('bmp'.includes(sound))return rest;
+  if('uʊw'.includes(sound))return [.36,.9,-.9,.05];
+  if('ɔɒ'.includes(sound))return [.79,.78,-.56,.24];
+  if('aæ'.includes(sound))return [1,.04,.35,.53];
+  if('iɪjeɛ'.includes(sound))return ['eɛ'.includes(sound)?.61:.34,0,.9,.88];
+  if('fv'.includes(sound))return [.14,0,.28,1];
+  if('stð'.includes(sound))return [.23,.04,.45,.96];
+  if('ɹ'.includes(sound))return [.29,.53,-.38,.15];
+  if('ə'.includes(sound))return [.52,.18,.06,.39];
+  if('ndlkŋ'.includes(sound))return [.34,.05,.14,.55];
+  return rest;
+}
+const keys=sounds.filter(([,s])=>!'ˈˌʲː'.includes(s)).map(([t,s],i,list)=>{
+  // Centre each target inside its sound, slightly ahead of the audible peak.
+  const next=list[i+1]?.[0]??7.123;
+  return [t+Math.min(.064,(next-t)*.5),shape(s)];
+});
+export function mouthAt(t,out){
+  let k=0;
+  while(k+1<keys.length&&keys[k+1][0]<=t+.035)k++;
+  const [start,a]=keys[k], [end,b]=keys[k+1]??[9,rest];
+  const f=smooth(.5+(t+.035-(start+end)*.5)/Math.min(.11,end-start));
+  for(let j=0;j<4;j++)out[j]=a[j]+(b[j]-a[j])*f;
+}
+export function performance(actor){
+  const face=actor.userData.face;
+  if(!face)return null;
+  const audio=new Audio('/tare-race.mp3');
+  let silent=false,elapsed=0,stopped=false;
+  const clear=()=>{face.track=null;face.mouth.value.fill(0)};
+  const stop=()=>{stopped=true;audio.pause();clear()};
+  const fallback=()=>{if(!stopped)silent=true};
+  audio.onerror=fallback;
+  audio.onended=stop;
+  audio.play().catch(fallback);
+  face.track={get time(){return silent?elapsed:audio.currentTime}};
+  return {stop,audio,get silent(){return silent},get done(){return stopped},
+    tick(dt){if(silent&&!stopped&&(elapsed+=dt)>7.13)stop()}};
+}
+export function facialRig(){
+  const mouth={value:new Float32Array(4)},mood={value:new Float32Array(4)},gaze={value:new Float32Array(2)};
+  let clock=0;
+  return {mouth,mood,gaze,expression:'Natural',track:null,
+    update(dt,speed,turn,blink){
+      clock+=dt;
+      const t=this.track?.time;
+      if(t!=null)mouthAt(t,mouth.value);
+      const focus=this.expression==='Focus'||speed>3;
+      const happy=this.expression==='Smile',doubt=this.expression==='Doubt';
+      const beat=(at,d)=>Math.exp(-(((t-at)/d)**2));
+      const brow=t!=null?.73*beat(.83,.24)+.94*beat(2.9,.33)-.78*beat(5.96,.46):doubt?.86:focus?-.68:happy?.48:.09*Math.sin(clock*1.55);
+      const smile=t!=null?.29*beat(6.55,.35)-.22:doubt?-.29:happy?1:focus?-.25:0;
+      const asym=doubt?1:t!=null?.76*beat(3.72,.94):.06;
+      const squint=happy?.4:focus?.45:t!=null?.51*beat(5.96,.61):0;
+      const f=1-Math.exp(-dt*10),m=mood.value;
+      for(const [i,target] of [brow,smile,asym,squint].entries())m[i]+=(target-m[i])*f;
+      const phase=clock%6.3,look=t!=null?(.25-.53*beat(2.48,.26)):phase<1.8?.02:phase<2.38?-.59:phase<4.6?.12:phase<5.3?.66:.04;
+      const g=gaze.value,rate=1-Math.exp(-dt*33);
+      g[0]+=(Math.max(-1,Math.min(1,look+turn*.62))*.0042-g[0])*rate;
+      g[1]+=((t!=null?-.0016*beat(2.51,.3):phase>4.6&&phase<5.3?-.0015:0)-g[1])*rate;
+      return Math.max(blink,.34*m[3]);
+    }};
+}

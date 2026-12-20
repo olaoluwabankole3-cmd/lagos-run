@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagos Run · Marina Test Drive</title>
+<link rel="stylesheet" href="/unreal/preview.css">
+<script type="module" src="/unreal/preview.js"></script>
+</head>
+<body>
+<main>
+<header class="masthead">
+  <a class="brand" href="/unreal" aria-label="Lagos Run streaming preview"><span class="flag" aria-hidden="true"></span>LAGOS RUN</a>
+  <a class="back" href="/">Browser build</a>
+</header>
+<div class="layout">
+  <section aria-labelledby="scene-title" class="scene">
+    <h1 id="scene-title">Marina test drive</h1>
+    <div class="stage" id="stage">
+      <img src="/blender/marina/landing.png" alt="Marina Landing with a blue ferry booth beside a bridge in Lagos">
+      <div class="stage-overlay">
+        <p id="stream-status" role="status">Checking the Unreal stream…</p>
+        <button type="button" id="open-stream" hidden>Open stream</button>
+        <a href="/" id="browser-fallback" hidden>Play the browser build</a>
+      </div>
+    </div>
+  </section>
+  <section aria-labelledby="chat-title" class="chat">
+    <header><h2 id="chat-title">Talk to Kemi</h2><p id="dialogue-mode">Connecting to dialogue…</p></header>
+    <ol class="transcript" id="transcript" role="log" aria-label="Conversation with Kemi">
+      <li><strong>Kemi</strong><p>Tare, you’re here. Ask me about the car, the bridge, or the boats.</p></li>
+    </ol>
+    <form id="chat-form">
+      <label for="message">Message</label>
+      <div class="compose"><input id="message" name="message" required maxlength="400" autocomplete="off" placeholder="Where’s the car?"><button id="send" type="submit" disabled>Send</button></div>
+      <p id="chat-status" role="status"></p>
+      <audio id="voice" controls hidden aria-label="Kemi’s voice reply"></audio>
+    </form>
+  </section>
+</div>
+</main>
+</body>
+</html>

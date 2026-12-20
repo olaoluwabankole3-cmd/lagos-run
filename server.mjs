@@ -1,0 +1,248 @@
+import {worldIndex} from './public/world-index.mjs';
+import {inbox} from "./npc-upload.mjs";
+const npcInbox=inbox();
+const carInbox=inbox(new URL('../car-inbox/',import.meta.url).pathname,'./public/cars/index.html');
+import {crewRelay} from './crew.mjs';
+import http from 'node:http';
+import {gzipSync} from 'node:zlib';
+import {launchPage,encodingFor,prepareAssets,sendAsset} from './delivery.mjs';
+import {readFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+import {WebSocketServer, WebSocket} from 'ws';
+import QRCode from 'qrcode';
+// The optional local Blender review workspace is outside the game distribution.
+async function serveReview(req,res){
+  try{const review=await import('../lagos-blender/review.mjs');return review.serveReview(req,res);}
+  catch{res.writeHead(404).end('Local review unavailable');}
+}
+import {serveUnrealApi,unrealPageHeaders} from './unreal/web.mjs';
+
+const optimizedFleet=['camry','danfo','g63','range','boat'];
+const files = new Map([
+  ...['actors',...optimizedFleet].map(id=>['/models/performance/'+id+'.bin',['public/models/performance/'+id+'.bin','application/octet-stream']]),
+  ...['world-index.mjs','world-stream.mjs'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
+  ['/traffic.mjs',['public/traffic.mjs','text/javascript']],
+  ['/signals.js',['public/signals.js','text/javascript']],
+  ['/neighbours.mjs',['public/neighbours.mjs','text/javascript']],
+  ['/fleet.js',['public/fleet.js','text/javascript']],
+  ['/fleet',['public/cars/fleet.html','text/html; charset=utf-8']],
+  ['/supra.js',['public/supra.js','text/javascript']],
+  ['/cars/supra.png',['public/cars/supra.png','image/png']],
+  ['/cast',['public/visuals/cast.html','text/html; charset=utf-8']],
+  ['/face.mjs',['public/face.mjs','text/javascript']],
+  ['/tare-race.mp3',['public/tare-race.mp3','audio/mpeg']],
+  ['/tare',['public/visuals/tare.html','text/html; charset=utf-8']],
+  ...['portrait','idle','run','ride','walk','back'].map(shot=>['/visuals/briggs-'+shot+'.jpg',['public/visuals/briggs-'+shot+'.jpg','image/jpeg']]),
+  ['/visuals', ['public/visuals/index.html','text/html; charset=utf-8']],
+  ...['tare','tomi','market','fola'].flatMap(shot=>['before','after'].map(pass=>{
+    const path='/visuals/'+shot+'-'+pass+'.jpg';
+    return [path,['public'+path,'image/jpeg']];
+  })),
+  ...['recovery.mjs','dead-air.mjs','air-scenes.js','crew.js','quay-stories.mjs','pursuit.mjs'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
+  ['/monitor.mjs', ['public/monitor.mjs', 'text/javascript']],
+  ['/render-budget.js', ['public/render-budget.js', 'text/javascript']],
+  ['/models/actor-lod.bin', ['public/models/actor-lod.bin', 'application/octet-stream']],
+  ['/', ['public/index.html', 'text/html']],
+  ['/harbour/audio.js', ['public/harbour-audio.js', 'text/javascript']],
+  ['/harbour/ride.mjs', ['public/harbour-ride.mjs', 'text/javascript']],
+  ['/harbour/obstacles.json', ['public/harbour-obstacles.json', 'application/json']],
+  ['/harbour/course.json', ['public/harbour-course.json', 'application/json']],
+  ['/controller', ['public/controller.html', 'text/html']],
+  ['/unreal', ['public/unreal.html', 'text/html; charset=utf-8']],
+  ['/unreal/preview.css', ['public/unreal.css', 'text/css']],
+  ['/unreal/preview.js', ['public/unreal.js', 'text/javascript']],
+  ['/updates', ['public/updates.html', 'text/html; charset=utf-8']],
+  ['/updates/before.jpg', ['public/broad-before.jpg', 'image/jpeg']],
+  ['/updates/current.jpg', ['public/broad-current.jpg', 'image/jpeg']],
+  ['/touch.mjs', ['public/touch.mjs', 'text/javascript']],
+  ['/style.css', ['public/style.css', 'text/css']],
+  ['/playground.js', ['public/playground.js', 'text/javascript']],
+  ['/impacts.mjs', ['public/impacts.mjs', 'text/javascript']],
+  ['/crash-effects.js', ['public/crash-effects.js', 'text/javascript']],
+  ['/crash-world.js', ['public/crash-world.js', 'text/javascript']],
+  ['/collision.js', ['public/collision.js', 'text/javascript']],
+  ['/water.js', ['public/water.js', 'text/javascript']],
+  ['/watercraft-rig.json', ['public/watercraft-rig.json', 'application/json']],
+  ['/locomotion.mjs', ['public/locomotion.mjs', 'text/javascript']],
+  ['/lead-character.js', ['public/lead-character.js', 'text/javascript']],
+  ['/blender-city.js', ['public/blender-city.js', 'text/javascript']],
+  ['/loaders/GLTFLoader.js', ['node_modules/three/examples/jsm/loaders/GLTFLoader.js', 'text/javascript']],
+  ['/utils/SkeletonUtils.js', ['node_modules/three/examples/jsm/utils/SkeletonUtils.js', 'text/javascript']],
+  ['/utils/BufferGeometryUtils.js', ['node_modules/three/examples/jsm/utils/BufferGeometryUtils.js', 'text/javascript']],
+  ['/meshopt_decoder.module.js', ['node_modules/three/examples/jsm/libs/meshopt_decoder.module.js', 'text/javascript']],
+  ['/marina-office.json', ['public/marina-office.json', 'application/json']],
+  ['/marina-office.mjs', ['public/marina-office.mjs', 'text/javascript']],
+  ['/weather.mjs', ['public/weather.mjs', 'text/javascript']],
+  ['/weather-effects.js', ['public/weather-effects.js', 'text/javascript']],
+  ['/foundation.mjs', ['public/foundation.mjs', 'text/javascript']],
+  ['/island.mjs', ['public/island.mjs', 'text/javascript']],
+  ['/quay.mjs', ['public/quay.mjs', 'text/javascript']],
+  ['/terminal.mjs',['public/terminal.mjs','text/javascript']],['/terminal.js',['public/terminal.js','text/javascript']],
+  ['/flight.mjs',['public/flight.mjs','text/javascript']],['/flight.js',['public/flight.js','text/javascript']],
+  ['/ikeja.mjs',['public/ikeja.mjs','text/javascript']],['/ikeja.js',['public/ikeja.js','text/javascript']],
+  ['/mainland.mjs',['public/mainland.mjs','text/javascript']],['/mainland.js',['public/mainland.js','text/javascript']],
+  ['/victoria.mjs',['public/victoria.mjs','text/javascript']],['/victoria.js',['public/victoria.js','text/javascript']],
+  ['/lekki.js',['public/lekki.js','text/javascript']],['/lekki.mjs',['public/lekki.mjs','text/javascript']],
+  ['/quay.js', ['public/quay.js', 'text/javascript']],
+  ['/district.js', ['public/district.js', 'text/javascript']],
+  ['/daylight.js', ['public/daylight.js', 'text/javascript']],
+  ['/lagos-sunset.webp', ['public/lagos-sunset.webp', 'image/webp']],
+  ['/anton.ttf', ['public/anton.ttf', 'font/ttf']],
+  ['/portrait.js', ['public/portrait.js', 'text/javascript']],
+  ['/waterfront.js', ['public/waterfront.js', 'text/javascript']],
+  ['/boot.js', ['public/boot.js', 'text/javascript']],
+  ['/game.js', ['public/game.js', 'text/javascript']],
+  ['/streets.js', ['public/streets.js', 'text/javascript']],
+  ['/lagos-map.json', ['public/lagos-map.json', 'application/json']],
+  ['/road-color.jpg', ['public/road-color.jpg', 'image/jpeg']],
+  ['/road-normal.jpg', ['public/road-normal.jpg', 'image/jpeg']],
+  ['/walk-color.jpg', ['public/walk-color.jpg', 'image/jpeg']],
+  ['/lagos-sky.hdr', ['public/lagos-sky.hdr', 'application/octet-stream']],
+  ['/HDRLoader.js', ['node_modules/three/examples/jsm/loaders/HDRLoader.js', 'text/javascript']],
+  ['/cycle-world.js', ['public/cycle-world.js', 'text/javascript']],
+  ['/city.js', ['public/city.js', 'text/javascript']],
+  ['/phone.js', ['public/phone.js', 'text/javascript']],
+  ['/three.module.js', ['node_modules/three/build/three.module.js', 'text/javascript']],
+  ['/three.core.js', ['node_modules/three/build/three.core.js', 'text/javascript']],
+]);
+const models = new Map([
+  ...['mobile-tare','mobile-resident','mobile-core',...optimizedFleet.flatMap(id=>[id,'mobile-'+id])]
+    .map(id=>['/models/performance/'+id+'.glb','public/models/performance/'+id+'.glb']),
+  ...['core',...worldIndex.map(tile=>tile.id)].map(id=>['/models/world/'+id+'.glb','public/models/world/'+id+'.glb']),
+  ...['range','camry','danfo','g63','boat'].map(id=>['/models/drive-'+id+'.glb','public/models/drive-'+id+'.glb']),
+  ...['range','camry','danfo','g63','boat'].map(id=>['/models/'+id+'.glb','public/models/'+id+'.glb']),
+  ...Array.from({length:10},(_,i)=>['/models/citizen-'+i+'.glb','public/models/citizen-'+i+'.glb']),
+  ...Array.from({length:10},(_,i)=>['/models/lite-'+i+'.glb','public/models/lite-'+i+'.glb']),
+  ['/models/harbour-course.glb', 'public/models/harbour-course.glb'],
+  ['/models/harbour-bike.glb', 'public/models/harbour-bike.glb'],
+  ['/models/lagos-island.glb', 'public/models/lagos-island.glb'],
+  ['/models/marina.glb', 'public/models/marina.glb'],
+  ['/models/broad-street.glb', 'public/models/broad-street.glb'],
+  ['/models/tomi.glb', 'public/models/tomi.glb'],
+  ['/models/resident.glb', 'public/models/resident.glb'],
+  ['/models/tare.glb', 'public/models/tare.glb'],
+]);
+if(process.argv.includes('--static')){
+  const {mkdir,copyFile,writeFile}=await import('node:fs/promises');
+  const {dirname}=await import('node:path');
+  const assets=new Map(models);
+  for(const [url,[path,type]] of files){
+    if(!type.startsWith('text/html')&&!['visuals','updates','cars','unreal'].includes(url.split('/')[1]))assets.set(url,path);
+  }
+  for(const [url,path] of assets){
+    await mkdir(dirname('dist'+url),{recursive:true});
+    await copyFile(path,'dist'+url);
+  }
+  const html=(await launchPage(files,models)).replace('<body class="game">','<body class="game" data-solo>');
+  await writeFile('dist/index.html',html);
+  await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
+  await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');
+  process.exit(0);
+}
+if(process.argv.includes('--pack')){
+  await prepareAssets([...files.values(),...[...models.values()].map(path=>[path,'model/gltf-binary'])]);
+  console.log('Static assets ready');
+  process.exit(0);
+}
+// Share the bounded hash scan and HTML compression across simultaneous visits.
+let launch;
+function landing(){
+  if(!launch){
+    launch=launchPage(files,models).then(html=>({raw:Buffer.from(html),gzip:gzipSync(html,{level:3})}));
+    const clear=()=>{launch=null};
+    launch.then(()=>setTimeout(clear,1000).unref(),clear);
+  }
+  return launch;
+}
+const rooms = new Map();
+const send = (socket, data) => {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+};
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    if(['/cars','/cars/','/cars/upload','/cars/list'].includes(url.pathname))return await carInbox(req,res,url);
+    if(url.pathname==='/npc'||url.pathname.startsWith('/npc/'))return await npcInbox(req,res,url);
+    if (url.pathname === '/harbour-drop') return res.writeHead(302,{Location:'/?start=harbour','Cache-Control':'no-store'}).end();
+    if (url.pathname.startsWith('/unreal/api/')) return await serveUnrealApi(req,res,url.pathname);
+    if (url.pathname === '/blender' || url.pathname.startsWith('/blender/') || url.pathname === '/characters/tomi' || url.pathname.startsWith('/characters/tomi/') || url.pathname === '/characters/tare' || url.pathname.startsWith('/characters/tare/')) return await serveReview(req,res);
+    if(url.pathname==='/'){
+      const page=await landing();
+      const compress=encodingFor(req.headers['accept-encoding'],['gzip'])==='gzip';
+      const body=compress?page.gzip:page.raw;
+      return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+        Vary:'Accept-Encoding','Content-Length':body.length,...(compress?{'Content-Encoding':'gzip'}:{})}).end(body);
+    }
+    const model = models.get(url.pathname);
+    if(model)return await sendAsset(req,res,model,'model/gltf-binary');
+    if (url.pathname === '/qr') {
+      const value = url.searchParams.get('url');
+      if (!value || value.length > 300) return res.writeHead(400).end();
+      return res.writeHead(200, {'Content-Type': 'image/png'}).end(await QRCode.toBuffer(value, {width: 220, margin: 2}));
+    }
+    const asset = files.get(url.pathname);
+    if (!asset) return res.writeHead(404).end();
+    if(!asset[1].startsWith('text/html')&&url.pathname!=='/tare-race.mp3')return await sendAsset(req,res,...asset);
+    const body = await readFile(new URL(asset[0], import.meta.url));
+    if(url.pathname==='/tare-race.mp3'){
+      const info={'Content-Type':'audio/mpeg','Accept-Ranges':'bytes','Cache-Control':'private, no-cache'};
+      const match=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range??'');
+      if(match){
+        const first=Number(match[1]),last=Math.min(body.length-1,Number(match[2]||body.length-1));
+        if(first>last)return res.writeHead(416,{'Content-Range':'bytes */'+body.length}).end();
+        return res.writeHead(206,{...info,'Content-Length':last-first+1,'Content-Range':'bytes '+first+'-'+last+'/'+body.length}).end(body.subarray(first,last+1));
+      }
+      return res.writeHead(200,{...info,'Content-Length':body.length}).end(body);
+    }
+    const headers=url.pathname==='/unreal'?unrealPageHeaders:{'Cache-Control':'no-store'};
+    res.writeHead(200, {...headers,'Content-Type':asset[1]}).end(body);
+  } catch {
+    res.writeHead(500).end();
+  }
+});
+const crew=crewRelay();
+const sockets = new WebSocketServer({server, path:'/input', maxPayload: 512});
+const zero = {type:'input', steer:0, gas:0, brake:0, hand:0};
+sockets.on('connection', (socket, request) => {
+  socket.on('error',()=>socket.terminate());
+  const params = new URL(request.url, 'http://localhost').searchParams;
+  if (params.get('role') === 'crew') return crew(socket,params);
+  if (params.get('role') === 'game') {
+    const code = randomBytes(6).toString('hex');
+    const room = {game:socket, phone:null};
+    rooms.set(code, room);
+    send(socket, {type:'room', code});
+    socket.on('close', () => {
+      rooms.delete(code);
+      room.phone?.close(1000, 'Game closed');
+    });
+    return;
+  }
+  const room = rooms.get(params.get('code'));
+  if (!room || room.phone) {
+    send(socket, {type:'unavailable'});
+    socket.close();
+    return;
+  }
+  room.phone = socket;
+  send(socket, {type:'ready'});
+  send(room.game, {type:'paired', connected:true});
+  socket.on('message', raw => {
+    try {
+      const data = JSON.parse(raw);
+      if(data.type==='action' && ['vehicle','talk','fire'].includes(data.action)) {
+        send(room.game,{type:'action',action:data.action});
+        return;
+      }
+      if (data.type !== 'input') return;
+      const axis = (x, low) => Number.isFinite(x) ? Math.min(1, Math.max(low, x)) : 0;
+      send(room.game, {...zero, steer:axis(data.steer,-1), gas:axis(data.gas,0), brake:axis(data.brake,0), hand:axis(data.hand,0)});
+    } catch {}
+  });
+  socket.on('close', () => {
+    room.phone = null;
+    send(room.game, zero);
+    send(room.game, {type:'paired', connected:false});
+  });
+});
+server.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => console.log('Lagos Run ready'));
