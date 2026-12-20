@@ -944,7 +944,11 @@ export function makeQuay(scene,character){
           }else here.set(nx,deck,nz);
         }
       }
-      if(d<1.7)a.rotation.y=Math.atan2(here.x-player.x,here.z-player.z);
+      if(d<1.7){
+        const delta=Math.atan2(here.x-player.x,here.z-player.z)-a.rotation.y;
+        a.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-8*step));
+      }
+      a.userData.notice?.(d<3.5?player:null,time);
       // Keep walking schedules and collisions live offscreen. The cached
       // camera test skips just the skeleton solve until the actor returns.
       if(!compact||d<4||!a.userData.outOfView||step===0)a.userData.animate(time+p.phase,speed,step);

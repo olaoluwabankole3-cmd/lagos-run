@@ -449,3 +449,11 @@ Tare's existing Dead Air recording drives jaw opening, lip rounding, width and t
 Street conversations and unvoiced Dead Air exchanges estimate speech poses from subtitle spelling. Punctuation adds pauses, and questions, warnings and relationship status influence brows, cheeks, nods and mouth corners. Listeners react silently. These estimates cannot recover exact pronunciation or timing. Replace them with aligned cues when actors record those lines. Mouth interiors use surface shading and the existing mesh, so side views and exaggerated poses remain approximate.
 
 Run the 12.2 portrait checks with SPEECH=1 for open and rounded poses. Run tests/social-browser.mjs and tests/tare-dialogue-browser.mjs against a fresh Node server via LAGOS_TEST_URL, including the trailing slash. The latter checks a recorded exchange and interruption. The former checks a vendor's speech and the player's listening state.
+
+### Phase 12.4 — Conversation movement and contact
+
+Street speakers and listeners use the same partner-aware idle overlay as Dead Air and the walking residents at Àjàlá Quay. The mixer restores the previous bone rotations before each update. Spine, neck, shoulder, elbow and wrist motion responds to speech timing, questions, warnings, personal space and the partner’s height. Nearby pedestrians glance briefly and then resume looking along their route.
+
+On foot, ask a familiar or trusted adult how their day is going. A greeting can become a right-handed handshake after both partners turn, with about 0.77–1.06 m between their origins on level ground. A midpoint clearance check rejects blocked reaches. Otherwise they acknowledge each other from a distance. The wrists use a shared contact target with two-bone inverse kinematics. Finger placement uses existing hand shapes and can overlap. The [silent review clip](docs/greeting.mp4) uses the game rigs under controlled lighting and stays outside the offline bundle.
+
+Build and serve as for 12.2. Run `node tests/gestures-browser.mjs` and repeat with MOBILE=1. The tests pair Tare with each of the 12 other base models, verify wrist separation during contact, test a blocked and a distant exchange, then check release. Test street check-ins and story dialogue using the 12.3 browser checks.

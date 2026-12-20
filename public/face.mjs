@@ -91,17 +91,37 @@ function sampleKeys(list,time,out){
   const f=smooth(.5+(time-(start+end)*.5)/Math.min(.125,end-start));
   for(let j=0;j<4;j++)out[j]=a[j]+(b[j]-a[j])*f;
 }
-export function exchange(actor,listener,text,tone=''){
+// Keep live actor references out of cloneable Three.js userData.
+const partners=new WeakMap();
+export const socialCue=actor=>partners.get(actor);
+export function exchange(actor,listener,text,tone='',action=''){
   const face=actor?.userData.face,other=listener?.userData.face;
   const track=subtitleTrack(text,tone);
-  if(face)face.track=track;
+  const recording=action==='recording'?face?.track:null;
+  if(recording){
+    track.beats=[.19,.46,.82,1.3,1.55,1.96,2.9,3.2,3.45,4.06,4.36,4.79,5.64,6.08,6.54];
+    track.duration=7.13;
+  }
+  track.greeting=action==='greeting';
+  track.direction=/\b(look for|follow|behind|beside|near|road|bridge|street|go to)\b/i.test(text);
+  track.side=text.length%2?1:-1;
+  if(track.greeting)track.duration=Math.max(2.1,track.duration);
+  if(face&&!recording)face.track=track;
   if(other)other.listening=track;
+  if(face&&other){
+    partners.set(actor,{peer:listener,track,speaking:true});
+    partners.set(listener,{peer:actor,track,speaking:false});
+  }
+  let stopped=false;
   return {track,tick(dt){
-    track.time+=dt;
-    if(track.time>=track.duration)this.stop();
+    if(stopped)return;
+    track.time=recording?recording.time:track.time+dt;
+    if(track.time>=track.duration||(recording&&face.track!==recording))this.stop();
   },stop(){
+    stopped=true;
     if(face?.track===track){face.track=null;face.mouth.value.fill(0)}
     if(other?.listening===track)other.listening=null;
+    for(const who of [actor,listener])if(partners.get(who)?.track===track)partners.delete(who);
   }};
 }
 export function performance(actor){

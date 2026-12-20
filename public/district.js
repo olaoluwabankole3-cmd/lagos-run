@@ -744,7 +744,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       },true,'board');
     }else if(place.resident){
       const person=place.resident;
-      begin(person.name,person.line);
+      scenes.converse(person.avatar,person.name,person.line);
       const tip=['bank','cloth','pier','kitchen','pier','catch'][quay.locals.filter(p=>p.route).indexOf(person)];
       button('Ask for directions','Mark '+stops[tip].name,()=>locate(tip),true,'tip');
     }else if(!scenes.interact(place.id))service(place.id);

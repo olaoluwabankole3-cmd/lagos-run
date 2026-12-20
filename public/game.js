@@ -2451,6 +2451,7 @@ checkIn.onclick=()=>{
     if(prior!=='Trusted'&&p.bond.status==='Trusted'&&!waterSale.hidden)line+=' For you, water is ₦5 now.';
   }
   checkIn.hidden=true;updateChoices(p);get('dialogue').textContent=line;
+  if(p.bond.status==='Trusted'||p.bond.status==='Familiar')updateConversation(0,'greeting');
 };
 askAround.onclick=()=>{
   if(!chatReady()||askAround.hidden)return;
@@ -3174,7 +3175,20 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
     speech.hidden=true;
   }
 
+  let socialTurn=0;
   const rolling=rollTime<rollDuration;
+  if(!speech.hidden&&talkingTo){
+    if(analog||gas||brake||input||jump||roll||crouching||onFloor()){
+      speech.hidden=true;
+      updateConversation(0);
+    }else if(!rolling&&!lift&&!loadTime&&Math.abs(walkSpeed)<.19){
+      const q=talkingTo.avatar.position;
+      const delta=normalize(Math.atan2(pos.x-q.x,pos.z-q.z)-yaw);
+      const turn=T.MathUtils.clamp(delta*(1-Math.exp(-10*dt)),-4.7*dt,4.7*dt);
+      yaw+=turn;
+      socialTurn=-turn/Math.max(.001,dt*4.7);
+    }
+  }
   // The stick points relative to the view. Turn the body under a steady
   // camera, including when the other thumb is dragging the view.
   const bearing=normalize(lookYaw-stick.bearing);
@@ -3254,8 +3268,8 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
   } else {
     const motion=crawling?(speed>.035?'Crawl':'Prone'):
       changing?'Crouch':crouching?(speed>.11?'Sneak':'Crouch'):
-      speed<.19&&Math.abs(walkTurn)>.1?'Pivot':groundMotion(speed);
-    avatar.userData.animate(worldTime,walkSpeed<0?-speed:speed,poseDT,motion,walkTurn);
+      speed<.19&&Math.abs(walkTurn+socialTurn)>.1?'Pivot':groundMotion(speed);
+    avatar.userData.animate(worldTime,walkSpeed<0?-speed:speed,poseDT,motion,walkTurn+socialTurn);
   }
   const phase=onFloor()?null:avatar.userData.stride;
   const foot=phase==null?null:Math.floor(phase*2);
@@ -3494,15 +3508,23 @@ const monitor=createMonitor(renderer,()=>({
 }));
 let conversation=null;
 const subtitle=get('dialogue');
-function updateConversation(dt){
+function updateConversation(dt,action=''){
   const actor=speech.hidden?null:talkingTo?.avatar;
-  if(conversation&&(!actor||actor!==conversation.actor||conversation.line!==subtitle.textContent||conversation.listener!==avatar)){
+  if(conversation&&(action||!actor||actor!==conversation.actor||conversation.line!==subtitle.textContent||conversation.listener!==avatar)){
     conversation.motion.stop();
     conversation=null;
   }
   if(actor&&!conversation){
     const line=subtitle.textContent;
-    conversation={actor,line,listener:avatar,motion:exchange(actor,avatar,line,talkingTo.bond?.status)};
+    conversation={actor,line,listener:avatar,motion:exchange(actor,avatar,line,talkingTo.bond?.status,action)};
+  }
+  const track=conversation?.motion.track;
+  if(track?.greeting&&track.time<1.84){
+    const p=player.position,q=actor.position,x=(p.x+q.x)/2,z=(p.z+q.z)/2;
+    track.clear=p.distanceToSquared(q)<1.16&&!blocked(x,z,.12)&&!touchesCar(x,z,.13)&&!touchesCycle(x,z,.13)&&
+      !crowd.some(n=>n!==talkingTo&&n.avatar.visible&&Math.hypot(n.avatar.position.x-x,n.avatar.position.z-z)<.38)&&
+      !talkingTo.young&&!talkingTo.reacting&&v.length()<.18&&travel==='foot';
+    if(track.contact&&(!track.clear||track.meet.distanceTo(p)>.57||track.meet.distanceTo(q)>.57))conversation.motion.stop();
   }
   conversation?.motion.tick(dt);
 }

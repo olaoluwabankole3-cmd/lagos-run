@@ -1,5 +1,4 @@
 import {performance as playLine,raceLine,exchange} from '/face.mjs';
-import {reachFor} from '/lead-character.js';
 import {Vector3} from '/three.module.js';
 import {cameraClearance} from '/foundation.mjs';
 import {palettes,priceOfFlat,runFee,runLimit,airQuest} from '/dead-air.mjs';
@@ -47,21 +46,14 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     shot.time+=dt;
     shot.voice?.tick(dt);
     shot.motion?.tick(dt);
-    shot.speaker?.userData.animate(shot.time,0,dt,'Idle');
     const t=1-Math.exp(-shot.time*.7);
     const p=player.position,q=actor.position;
     const angle=Math.atan2(q.x-p.x,q.z-p.z);
-    player.rotation.y=angle+Math.PI;
-    actor.rotation.y=angle;
+    const turn=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*(1-Math.exp(-10*dt));
+    player.rotation.y=turn(player.rotation.y,angle+Math.PI);
+    actor.rotation.y=turn(actor.rotation.y,angle);
+    shot.speaker?.userData.animate(shot.time,0,dt,'Idle');
     actor.userData.animate(shot.time,0,dt);
-    if(shot.head){
-      shot.head.rotation.x+=.05*Math.sin(shot.time*4)*Math.exp(-shot.time*.6);
-      const beat=Math.sin(Math.min(Math.PI,shot.time*1.55));
-      if(!reverse&&beat>0){
-        const hand=actor.localToWorld(new Vector3(.32,1.16+.12*beat,-.43));
-        reachFor(actor,1,hand,beat*.88);
-      }
-    }
     const subject=reverse?p:q,dir=reverse?-1:1;
     const target=new Vector3().copy(subject);
     target.y+=shot.voice?1.53+.085*t:1.42+.06*t;
@@ -77,13 +69,19 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     if(camera.fov!==36){camera.fov=36;camera.updateProjectionMatrix();}
   }
   function scene(id,line,reverse=false){
-    begin(reverse?playerName():names[id]+'   /   '+(id==='efe'?'Quay FM':'Night Market'),line,'home');
+    converse(quay.contacts[id].avatar,reverse?playerName():names[id]+'   /   '+(id==='efe'?'Quay FM':'Night Market'),line,reverse);
+  }
+  function converse(actor,title,line,reverse=false){
+    // begin() clears the old shot. Keep the current facing through a reverse cut.
+    const previous=shot?.actor===actor?[actor.rotation.y,player.rotation.y]:null;
+    begin(title,line,'home');
     dialog.classList.add('inScene');
-    const actor=quay.contacts[id].avatar;
+
     const speaker=player.children.find(o=>o.visible&&o.userData.face);
     const voice=reverse&&speaker?.userData.face?.briggs&&line===raceLine?playLine(speaker):null;
-    const motion=voice?exchange(null,actor,line,'Wary'):exchange(reverse?speaker:actor,reverse?actor:speaker,line);
-    shot={speaker,voice,motion,actor,head:actor.getObjectByName('head'),turn:actor.rotation.y,yaw:player.rotation.y,time:0,reverse};
+    const motion=voice?exchange(speaker,actor,line,'Wary','recording'):exchange(reverse?speaker:actor,reverse?actor:speaker,line);
+    shot={speaker,voice,motion,actor,turn:actor.rotation.y,yaw:player.rotation.y,time:0,reverse};
+    if(previous)[actor.rotation.y,player.rotation.y]=previous;
   }
   function commit(key,id,option){
     if(id!=='phone'&&nearby()?.id!==id){close();return;}
@@ -245,7 +243,7 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     for(const id of ['efe','fola'])if(distance(stops[id])<2.15&&distance(quay.contacts[id].avatar.position)<3.25)
       return {id,title:'Talk to '+names[id]};
   }
-  return {clear,frame,journal,nearby:nearbyAir,interact(id){
+  return {clear,frame,converse,journal,nearby:nearbyAir,interact(id){
     if(names[id])meet(id);
     else if(id==='studio')desk();
     else if(id==='inside'||id==='flat')home(id);

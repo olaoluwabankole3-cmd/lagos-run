@@ -285,6 +285,8 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
     const speed=walkNeighbour(person,crowd,vehicles,player,time,step,minute,speaker===person,blocked,groundHeight);
     const interval=distance<22**2 ? 1/48 : 1/18;
     if(avatar.visible&&person.poseTime>=interval) {
+      const busy=person===speaker||['flee','dodge'].includes(person.mind.activity);
+      avatar.userData.notice?.(busy||distance>12?null:player,time);
       avatar.userData.animate(time+person.phase,speed,Math.min(person.poseTime,.15));
       person.poseTime=0;
     }

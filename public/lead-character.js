@@ -1,4 +1,4 @@
-import {facialRig} from '/face.mjs';
+import {facialRig,socialCue} from '/face.mjs';
 import { AnimationMixer, LoopOnce, Color, MathUtils, Quaternion, Vector3 } from '/three.module.js';
 import { GLTFLoader } from '/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/meshopt_decoder.module.js';
@@ -528,9 +528,25 @@ function animateCharacter(scene,animations,name) {
   const headBase=new Quaternion();
   const isCivilian=name==='Civilian';
   if(scene.userData.face)scene.userData.face.background=isCivilian;
-  let glanceYaw=0;
   const phaseOffset=isCivilian?(scene.userData.cadence??0):0;
-  let hasOffset=false;
+  let glanceYaw=0,passing=null,lookUntil=0,nextLook=0;
+  // Catch a nearby passer-by once, then look back along the route.
+  if(isCivilian)scene.userData.notice=(position,time)=>{
+    passing=null;
+    if(!position||time<nextLook&&time>lookUntil)return;
+    const dx=scene.position.x-position.x,dz=scene.position.z-position.z;
+    const range=dx*dx+dz*dz;
+    if(range<.35||range>12||Math.abs(scene.position.y-position.y)>1.3)return;
+    const bearing=Math.atan2(dx,dz)-scene.rotation.y;
+    const angle=Math.atan2(Math.sin(bearing),Math.cos(bearing));
+    if(Math.abs(angle)>1.26)return;
+    if(time>=nextLook){
+      lookUntil=time+.62+.36*Math.abs(Math.sin(phaseOffset));
+      nextLook=time+7+phaseOffset;
+    }
+    passing=MathUtils.clamp(angle*.57,-.47,.47);
+  };
+  let hasOffset=false,gestures;
   let bank=0, lean=0, breath=0, previousSpeed=0;
   let current='Idle',blendDuration=.18,anticipation=0;
   let leadFoot=0,finishingFoot=-1;
@@ -601,6 +617,7 @@ function animateCharacter(scene,animations,name) {
         }
       }
     }
+    gestures?.restore();
     if(hasOffset) {
       chest.quaternion.copy(chestBase);
       head.quaternion.copy(headBase);
@@ -630,7 +647,8 @@ function animateCharacter(scene,animations,name) {
     if(isCivilian){
       // Let the eyes lead each small head turn. Return control to action clips.
       const target=glance>2.39&&glance<3.15?.105:glance>5.29?-.087:0;
-      glanceYaw=MathUtils.damp(glanceYaw,name==='Idle'&&!engaged?target:0,6,dt);
+      const glanceTarget=passing!=null&&name==='Walk'?passing:name==='Idle'?(passing??target):0;
+      glanceYaw=MathUtils.damp(glanceYaw,engaged?0:glanceTarget,7,dt);
     }
     if(chest&&head&&grounded) {
       // Restore the original pose on the next tick even when a track is constant.
@@ -656,7 +674,7 @@ function animateCharacter(scene,animations,name) {
     const blink=1-MathUtils.smoothstep(Math.abs(cycle-.12),.012,.104);
     const lidPose=face?.update(dt,speed,turn,blink)??blink;
     if(attention.size){
-      const aim=glance<2.3?.0003:glance<3.15?-.003:glance<5.2?.0006:.0027;
+      const aim=passing!=null?-passing*.006:glance<2.3?.0003:glance<3.15?-.003:glance<5.2?.0006:.0027;
       for(const eyes of attention){
         eyes[0]=MathUtils.damp(eyes[0],engaged?0:aim+turn*.001,26,dt);
         eyes[1]=MathUtils.damp(eyes[1],!engaged&&glance>5.2?-.0013:0,22,dt);
@@ -670,6 +688,9 @@ function animateCharacter(scene,animations,name) {
       const value=part.morphTargetInfluences[grip];
       part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
     }
+    const cue=engaged?socialCue(scene):null;
+    if(cue&&!gestures)gestures=conversationPose(scene);
+    gestures?.pose(cue,dt,name==='Idle'&&!snap);
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -862,4 +883,127 @@ export function reachFor(actor,sign,worldPoint,amount){
   if(amount<=0)return;
   const suffix=sign<0?'L':'R',end=actor.getObjectByName('wrist'+suffix);
   if(end)reachLimb(actor.getObjectByName('upperarm01'+suffix),actor.getObjectByName('lowerarm01'+suffix),end,worldPoint,vec(0,-1,0),amount);
+}
+
+// Overlay only idle bones. Restore the exact mixer pose before the next frame,
+// including constant tracks which the mixer may skip writing.
+function conversationPose(actor){
+  const joint=name=>actor.getObjectByName(name);
+  const spine=joint('spine03'),neck=joint('neck01');
+  const arms=[-1,1].map(sign=>{
+    const side=sign===1?'R':'L';
+    return {sign,upper:joint('upperarm01'+side),lower:joint('lowerarm01'+side),hand:joint('wrist'+side),weight:0};
+  }).filter(a=>a.upper&&a.lower&&a.hand);
+  const saved=[spine,neck,...arms.flatMap(a=>[a.upper,a.lower,a.hand])].filter(Boolean)
+    .map(b=>({b,q:new Quaternion()}));
+  let applied=false,blend=0,twist=0,tilt=0,lean=0,roll=0;
+  const ease=(a,b,t)=>MathUtils.smoothstep(t,a,b);
+  const local=vec(),point=vec(),rotation=new Quaternion(),inverse=new Quaternion();
+  const rotate=(bone,x,y,z)=>{
+    if(!bone)return;
+    const axis=vec(x,y,z);
+    const angle=axis.length();
+    if(angle<.00001)return;
+    axis.normalize().applyQuaternion(rotation).applyQuaternion(bone.parent.getWorldQuaternion(inverse).invert());
+    bone.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis,angle));
+  };
+  return {
+    restore(){
+      if(applied)for(const {b,q} of saved)b.quaternion.copy(q);
+      applied=false;
+    },
+    pose(cue,dt,standing){
+      if(!standing){
+        blend=twist=tilt=lean=roll=0;
+        for(const a of arms)a.weight=0;
+        return;
+      }
+      const {peer,track,speaking}=cue??{};
+      blend=MathUtils.damp(blend,cue?1:0,9,dt);
+      if(!cue&&blend<.002){
+        for(const arm of arms)arm.weight=0;
+        return;
+      }
+      for(const {b,q} of saved)q.copy(b.quaternion);
+      applied=true;
+      actor.getWorldQuaternion(rotation);
+      if(peer){
+        actor.worldToLocal(peer.getWorldPosition(local));
+        const eye=peer.getObjectByName('head');
+        if(eye)local.y=actor.worldToLocal(eye.getWorldPosition(point)).y;
+      }
+      const d=Math.hypot(local.x,local.z);
+      const angle=Math.atan2(-local.x,-local.z);
+      const close=1-ease(.66,1.23,d);
+      const time=track?.time??0;
+      const window=(a,b,c,e)=>ease(a,b,time)*(1-ease(c,e,time));
+      const beat=(t,w)=>Math.exp(-(((time-t)/w)**2));
+      let accent=0;
+      if(track)for(let i=speaking?0:1;i<track.beats.length;i+=4)
+        accent=Math.max(accent,beat(track.beats[i]+(speaking?-.045:.21),speaking?.21:.29));
+      const side=track?.side??1;
+      const wary=track?.wary, question=track?.question;
+      const address=blend*(1-ease(.55,1.45,Math.abs(angle)));
+      const forward=wary?-.065:speaking?.025+.043*accent:.016+.033*accent;
+      twist=MathUtils.damp(twist,blend*MathUtils.clamp(angle,-.91,.91),13,dt);
+      tilt=MathUtils.damp(tilt,blend*MathUtils.clamp(Math.atan2(local.y-1.67,Math.max(.5,d)),-.32,.28),8,dt);
+      lean=MathUtils.damp(lean,address*(forward-.09*close),8,dt);
+      roll=MathUtils.damp(roll,address*side*(.018*Math.sin(time*1.9)+.025*accent),6,dt);
+      rotate(spine,-lean,twist*.32+roll,roll);
+      rotate(neck,tilt+lean*.6,twist*.6-roll,-roll*.55+(question?.055*address:0));
+      if(track?.greeting&&time>=.42&&track.contact==null){
+        // Agree on a single meeting point only after both bodies have turned.
+        const a=actor.getWorldPosition(vec()),b=peer.getWorldPosition(vec());
+        const gap=a.distanceTo(b),toPeer=b.clone().sub(a).normalize();
+        const facing=vec(0,0,-1).applyQuaternion(peer.getWorldQuaternion(new Quaternion()));
+        track.contact=track.clear&&gap>=.77&&gap<=1.06&&Math.abs(a.y-b.y)<.09&&
+          Math.abs(angle)<.32&&facing.dot(toPeer)<-.94&&actor.scale.y>.85&&peer.scale.y>.85;
+        if(track.contact)track.meet=a.lerp(b,.5);
+      }
+      for(const arm of arms){
+        const {sign,upper,lower,hand}=arm;
+        let weight=0;
+        const greeting=track?.greeting&&time<1.85;
+        const shake=greeting&&track.contact&&sign===1;
+        if(shake){
+          weight=window(.43,.96,1.31,1.83);
+          const origin=actor.getWorldPosition(vec());
+          const toward=track.meet.clone().sub(origin).setY(0).normalize();
+          point.copy(track.meet).addScaledVector(toward,-.104);
+          point.y+=1.205+.036*Math.sin((time-.95)*15);
+          point.x-=toward.z*.026;point.z+=toward.x*.026;
+        }else if(greeting&&sign===1&&!track.contact){
+          weight=address*window(.46,.95,1.12,1.71)*(speaking?.93:.72);
+          actor.localToWorld(point.set(.36+.057*Math.sin(time*11),1.45,-.33+.1*close));
+        }else if(!greeting&&speaking){
+          const primary=side===sign;
+          const direct=track.direction&&primary;
+          const emphasis=direct?window(.21,.65,1.02,1.68):0;
+          const phrase=window(.03,.38,Math.max(.4,track.duration-.54),track.duration);
+          weight=address*phrase*(primary?.37+.55*accent:question?.24+.4*accent:.13*accent);
+          weight=Math.max(weight,address*emphasis);
+          actor.localToWorld(point.set(sign*(.26+.07*accent+.24*emphasis),1.19+.14*accent+(wary?.09:0),
+            -.37-.07*accent+.13*close+(wary?.055:0)));
+        }
+        arm.weight=shake?weight:MathUtils.damp(arm.weight,weight,13,dt);
+        if(weight>.001){
+          arm.target??=vec();
+          arm.target.copy(point);
+        }
+        if(!arm.target||arm.weight<.002)continue;
+        // Blend solved rotations rather than the IK target to avoid an elbow
+        // pop when the wrist starts almost directly below the shoulder.
+        const rest=[upper,lower,hand].map(b=>b.quaternion.clone());
+        const neutral=hand.getWorldQuaternion(new Quaternion());
+        reachLimb(upper,lower,hand,arm.target,vec(sign*.46,-1,.23).applyQuaternion(rotation));
+        // Keep the handshake palm vertical. A raised hand follows the
+        // forearm, with a smaller wrist rotation for a conversational beat.
+        const fingers=vec(sign*.08,greeting&&!shake?.89:shake?.035:.12,greeting&&!shake?-.46:-1).normalize();
+        const swing=new Quaternion().setFromUnitVectors(vec(0,-1,0),fingers);
+        const world=rotation.clone().multiply(swing).multiply(rotation.clone().invert()).multiply(neutral);
+        hand.quaternion.copy(hand.parent.getWorldQuaternion(inverse).invert().multiply(world));
+        for(const [i,b] of [upper,lower,hand].entries())b.quaternion.slerp(rest[i],1-arm.weight);
+      }
+    }
+  };
 }
