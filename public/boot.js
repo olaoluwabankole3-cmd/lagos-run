@@ -41,6 +41,8 @@ const loading=document.getElementById('cityLoading');
 const display=document.getElementById('display');
 const quality=document.getElementById('graphicsQuality');
 const exposure=document.getElementById('exposure');
+const motionBlur=document.getElementById('motionBlur');
+const depthFocus=document.getElementById('depthFocus');
 const lens=document.getElementById('speedLens');
 let saved={};
 try { saved=JSON.parse(progress.getItem('lagos:display'))||{}; } catch {}
@@ -55,6 +57,8 @@ function showSettings() {
   exposure.value=saved.exposure??1;
   document.getElementById('perfToggle').checked=!document.getElementById('perfPanel').hidden;
   lens.checked=saved.lens!==false;
+  motionBlur.checked=saved.blur!==false;
+  depthFocus.checked=saved.focus!==false;
   const inGame=!document.getElementById('intro').open;
   document.getElementById('deviceStart').hidden=!inGame;
   document.getElementById('deviceLong').hidden=!inGame||document.getElementById('deviceStart').dataset.running==='yes';
@@ -67,7 +71,7 @@ document.getElementById('openDisplay').onclick=showSettings;
 document.getElementById('worldDisplay').onclick=showSettings;
 document.getElementById('closeDisplay').onclick=()=>display.close();
 document.getElementById('saveDisplay').onclick=()=>{
-  saved={quality:quality.value,exposure:Number(exposure.value),lens:lens.checked};
+  saved={quality:quality.value,exposure:Number(exposure.value),lens:lens.checked,blur:motionBlur.checked,focus:depthFocus.checked};
   try { localStorage.setItem('lagos:display',JSON.stringify(saved)); } catch {}
   window.dispatchEvent(new CustomEvent('displaysettings',{detail:saved}));
   display.close();

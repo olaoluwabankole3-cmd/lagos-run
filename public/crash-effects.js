@@ -547,7 +547,13 @@ export function createCrashEffects(scene,city,route,context,output,splash){
     }
   }
   return {exhaust,trimEffects,poseHubs,trails,propContact:props.contact,refine,react,damage,update,repair,state:model=>states.get(model),
-    shake(camera){camera.position.x+=Math.sin(81*age)*kick;camera.position.y+=Math.sin(55*age)*kick*.7;},
+    shake(camera,amount=1){
+      if(kick<.0001)return;
+      const pulse=amount*kick;
+      camera.translateX(Math.sin(53*age)*pulse*.54);
+      camera.translateY(Math.sin(36*age)*pulse*.7);
+      camera.rotateZ(Math.sin(29*age)*pulse*.16);
+    },
     reset(){
       for(const model of states.keys())repair(model);
       for(const pool of [puffs,chips,marks])while(pool.length)free(pool,pool.length-1);

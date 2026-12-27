@@ -102,6 +102,7 @@ const files = new Map([
   ['/lagos-sunset.webp', ['public/lagos-sunset.webp', 'image/webp']],
   ['/anton.ttf', ['public/anton.ttf', 'font/ttf']],
   ['/portrait.js', ['public/portrait.js', 'text/javascript']],
+  ['/camera-rig.mjs', ['public/camera-rig.mjs', 'text/javascript']],
   ['/waterfront.js', ['public/waterfront.js', 'text/javascript']],
   ['/boot.js', ['public/boot.js', 'text/javascript']],
   ['/game.js', ['public/game.js', 'text/javascript']],

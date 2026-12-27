@@ -1,3 +1,4 @@
+import {cameraRig,overhead} from '/camera-rig.mjs';
 import {setBreeze} from '/breeze.mjs';
 import {lagoonDrift} from '/flotsam.js';
 import {citySound} from '/city-sound.js';
@@ -194,7 +195,6 @@ function applyGraphics() {
   renderer.shadowMap.enabled=photoMode||high||(!compactView()&&!software&&pressure()<2);
 }
 addEventListener('displaysettings',event=>{
-  monitor.toggle(get('perfToggle').checked);
   if(graphics.quality!==event.detail.quality)resolution=autoResolution();
   graphics=event.detail;resolution.reset();
   applyGraphics();
@@ -215,6 +215,7 @@ addEventListener('resize',()=>{
   renderer.setSize(innerWidth,innerHeight);
 });
 const renderView=createPortraitLens(renderer,camera,scene);
+const tracking=cameraRig();
 const film=streetLens(renderer,camera,scene);
 const fullEffects=()=>graphics.quality==='high'||(!mobile&&!software&&pressure()<2);
 const hemi=new T.HemisphereLight(0xfff3df,0x777e82,1.52);
@@ -3181,6 +3182,7 @@ function drive(dt,gas,brake,input,hand,poseDT=dt) {
 }
 // Use the two foot plants in the baked gait rather than a wall-clock timer.
 function footContact(speed,landing=false) {
+  tracking.contact(speed,landing);
   if(!audioContext||audioContext.state!=='running') return;
   const ctx=audioContext;
   const wood=office?.supports(player.position.x,player.position.z);
@@ -3580,6 +3582,9 @@ const monitor=createMonitor(renderer,()=>({
   npcs:activeNPCs(),
   cars:traffic.filter(a=>a.car.visible&&!a.stationary).length
 }));
+// Graphics can be applied from the title before city assets finish loading.
+if(get('perfToggle').checked)monitor.toggle(true);
+addEventListener('displaysettings',()=>monitor.toggle(get('perfToggle').checked));
 let conversation=null;
 const subtitle=get('dialogue');
 function updateConversation(dt,action=''){
@@ -4540,7 +4545,7 @@ function followTargets() {
   const rolling=onFoot&&rollTime<rollDuration;
   const running=onFoot&&v.length()>2.4;
   const riding=onCycle();
-  const chasing=travel==='car'&&!photoMode&&!boarding&&!passengerExit&&graphics.lens!==false;
+  const chasing=travel==='car'&&!photoMode&&!boarding&&!passengerExit&&graphics.lens!==false&&!reducedVibration.matches;
   const speedBlend=chasing?T.MathUtils.smoothstep(v.length(),6,39):0;
   const viewYaw=yaw+lookYaw+speedBlend*steer*.063;
   if(passengerExit){
@@ -4600,7 +4605,7 @@ function followTargets() {
     cameraOffset.y=Math.min(cameraOffset.y,2.76+1.6*T.MathUtils.smoothstep(nearRoof,8,14));
   }
   aim.set(0,onFoot?(helicopter.visible?1.95:1.16):(helicopter.visible?2.4:1.35),indoors?-.78:close?-1.68:onFoot?-2.2:riding?-3.9:-6.3).applyAxisAngle(yAxis,viewYaw).add(player.position);
-  if(chasing)aim.addScaledVector(v,.094*speedBlend);
+
   if(onFoot&&(crouching||onFloor())) {
     const drop=.35*Math.min(1,downTime/kneelDuration)+.62*Math.max(0,(downTime-kneelDuration)/proneDuration);
     cameraAnchor.y-=crouching?Math.max(.35,drop):drop;
@@ -4739,8 +4744,11 @@ function runFrame(time) {
   // The damped camera can cross a nearby wall while the desired endpoint is clear.
   if(!crossing?.flight&&!crossing?.shuttle)cameraPosition.lerp(cameraAnchor,1-cameraClearance(cameraAnchor,cameraPosition,cameraBlocked));
   camera.position.copy(cameraPosition);
-  const fastView=graphics.lens!==false&&travel==='foot'&&v.length()>4.75&&rollTime>=rollDuration;
-  const roadFov=travel==='car'&&!boarding&&graphics.lens!==false?9*T.MathUtils.smoothstep(v.length(),5,41):0;
+  const speedLensEnabled=graphics.lens!==false&&!reducedVibration.matches;
+  const inMotion=active&&!paused&&!crossing&&!boarding&&!passengerExit&&mode!=='caught'&&mode!=='won'&&!reducedVibration.matches;
+  const movement=inMotion&&speedLensEnabled;
+  const fastView=speedLensEnabled&&travel==='foot'&&rollTime>=rollDuration?T.MathUtils.smoothstep(v.length(),3.7,6.7):0;
+  const roadFov=travel==='car'&&!boarding&&speedLensEnabled?9*T.MathUtils.smoothstep(v.length(),5,41):0;
   const drivingView=driverCamera&&canDriveView();
   const driving=active&&canDriveView()&&mode!=='caught'&&mode!=='won';
   const remoteDrive=performance.now()-lastPhone<380?phone:blank;
@@ -4761,7 +4769,7 @@ function runFrame(time) {
   if(pressed&&!hornHeld)reactToHorn(player);
   hornHeld=pressed;
   audioRoad?.update(paused?null:driveState,drivingView,pressed);
-  const targetFov=drivingView?T.MathUtils.clamp(78-5*(camera.aspect-1.75),68,83):photoMode?(closePortrait?31:47):helicopter.visible?70:fastView?64:59+roadFov;
+  const targetFov=drivingView?T.MathUtils.clamp(78-5*(camera.aspect-1.75),68,83):photoMode?(closePortrait?31:47):helicopter.visible?70:59+5*fastView+roadFov;
   const fov=(drivingView||photoMode)?targetFov:T.MathUtils.damp(camera.fov,targetFov,8,dt);
   const near=drivingView?(currentSpec().style==='supra'?.148:.193):.14;
   if(camera.near!==near||Math.abs(fov-camera.fov)>.025) {
@@ -4769,8 +4777,20 @@ function runFrame(time) {
     camera.fov=fov;
     camera.updateProjectionMatrix();
   }
-  cameraAim.lerp(aim,photoMode?1:1-Math.exp(-dt*7));
-  if(!photoMode)crashes.shake(camera);
+  const speaking=travel==='foot'&&!speech.hidden&&talkingTo?.avatar&&!orbitDrag&&v.length()<.4;
+  const subject=speaking?aim:cameraAnchor;
+  const eyePoint=drivingView?player.position:camera.position;
+  const cover=overhead(eyePoint,indoors,cycling?.surface(eyePoint.x,eyePoint.z),works?.origin,forecourt,spawn.yaw);
+  const lensState=tracking.step(dt,{
+    mode:photoMode?'photo':drivingView?'driver':boarding?'board':travel,
+    position:player.position,velocity:v,yaw,enabled:movement&&!speaking,
+    focus:drivingView?22:camera.position.distanceTo(subject),cover,day:coast.sunlight.value,
+    cockpit:drivingView,vehicle:travel!=='foot'
+  });
+  if(!orbitDrag&&!indoors&&Math.abs(lookYaw)<.5){
+    aim.x+=lensState.leadX;aim.z+=lensState.leadZ;
+  }
+  cameraAim.lerp(aim,photoMode?1:1-Math.exp(-dt*(orbitDrag?14:7)));
   camera.lookAt(cameraAim);
   if(drivingView){
     cockpit??=createCockpit();
@@ -4779,7 +4799,13 @@ function runFrame(time) {
       failed:engineFailed(crashes.state(carModel)),brake:driveState?.braking,
       lights:lighting.headlightsOn,steer,inertia,yaw:lookYaw,pitch:lookPitch});
   }else cockpit?.close();
-  if(driveState&&!paused&&graphics.lens!==false&&!reducedVibration.matches){
+  if(movement){
+    crashes.shake(camera,drivingView?.24:.65);
+    camera.rotateX(lensState.pitch);
+    camera.rotateZ(lensState.roll+lensState.sway);
+    camera.translateY(lensState.rise);
+  }
+  if(driveState&&movement){
     const amount=drivingView?1:.38;
     camera.translateY(driveState.shake*amount);
     camera.translateZ(driveState.kick*amount);
@@ -4835,7 +4861,7 @@ function runFrame(time) {
   audioRoad?.pass(active&&!paused&&!crossing&&!indoors?passing:null,camera.position,v,earAxis.set(1,0,0).applyQuaternion(camera.quaternion));
   const glint=soundscape?.frame(worldTime,active&&!paused&&!crossing?.flight?cityAcoustics:null,earAxis,crowd,!speech.hidden||!!boarding);
   if(glint&&!reducedVibration.matches)renderer.toneMappingExposure*=1+glint;
-  renderer.toneMappingExposure*=graphics.exposure??1;
+  renderer.toneMappingExposure*=(graphics.exposure??1)*lensState.gain;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
     indoors,day,renderer.getPixelRatio(),audioContext,active,crowd,
     travel==='car'?{axles:carModel.userData.axles,speed:-v.x*Math.sin(yaw)-v.z*Math.cos(yaw),slip:v.x*Math.cos(yaw)-v.z*Math.sin(yaw)}:null);
@@ -4890,7 +4916,11 @@ function runFrame(time) {
       vehicleDetail(carModel,camera,threshold);
     }
     reflectLagoon((marinaView||roadMirror)&&!closePortrait&&(photoMode||enhanced),roadMirror,software?384:graphics.quality==='high'?896:tier?448:672);
-    if(!film(enhanced&&!photoMode,coast,graphics.quality==='high'?.94:filmScale,weather.wetness))renderView(closePortrait,cameraAim);
+    if(!film(enhanced&&!photoMode,coast,graphics.quality==='high'?.94:filmScale,weather.wetness,{
+      dt:paused?0:dt,cut:lensState.cut,focus:lensState.focus,
+      aperture:paused||graphics.focus===false||drivingView?0:speaking?1:boarding?.68:travel==='foot'?.24:.11,
+      blur:inMotion&&graphics.blur!==false&&!speaking?(drivingView?.55:1):0
+    }))renderView(closePortrait,cameraAim);
   }finally{facadeRuns?.restore();restoreVehicles();monitor.finish();}
   requestAnimationFrame(frame);
 }

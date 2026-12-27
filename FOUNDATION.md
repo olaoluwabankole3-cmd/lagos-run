@@ -539,3 +539,13 @@ The island keeps its 80-minute game day. Direct light fades at the horizon befor
 High quality uses the shadow map and planar reflections where supported. Compact settings retain projected contact shadows. The moon is an artistic approximation with no calendar cycle. Fog is calculated at mesh vertices and the surface reflections cannot capture everything beyond the camera.
 
 Serve the static build on port 3033 and run node tests/lighting-browser.mjs. Set SHOTS to an existing directory for the in-game captures. The comparison at /light/ uses the same Broad Street camera in mobile Chromium, with Auto settings (Low at noon) and High. The road starts wet in every capture. The gallery stays outside the offline manifest.
+
+## Phase 12.15 — Camera movement and exposure
+
+In Graphics, speed zoom and shake, motion blur and depth of field can be switched off separately. The system reduced-motion preference suppresses speed zoom, extra camera motion and blur. High detail enables the enhanced lens. Automatic uses it on supported desktop profiles while Performance skips the extra rendering passes.
+
+The follow camera eases its aim toward the direction of movement. Steering and changes in velocity drive the bank and pitch. Foot contacts, landings and impacts supply separate short impulses. Focus changes interpolate in inverse metres toward the tracked subject, with stronger background softness during conversations and boarding. Cockpit instruments stay in focus. Fast camera cuts clear the previous view.
+
+On enhanced graphics a 5 by 5 luminance sample of the rendered world drives gradual exposure changes. Compact profiles use room and overhead cover checks, including the harbour cycle deck, workshop and fuel canopy. The system responds to dark passages where they exist. This phase adds no tunnel geometry. Blur uses camera and tracked vehicle motion, so independently moving objects have no per-object velocity buffer.
+
+Run npm test, then serve dist on port 3033 and run node tests/optics-browser.mjs and node tests/cinematic-browser.mjs. The first checks pixel brightness and edge contrast on a controlled scene. The second exercises the settings, a moving car and reduced motion in the actual game.

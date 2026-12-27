@@ -83,6 +83,8 @@ export function streetLens(renderer,camera,scene){
   const hdr=renderer.extensions.has('EXT_color_buffer_float');
   const format=hdr?T.HalfFloatType:T.UnsignedByteType;
   const picture=new T.WebGLRenderTarget(1,1,{type:format,depthTexture:new T.DepthTexture(1,1)});
+  // Two single pixels keep the exposure estimate entirely on the GPU.
+  const meter=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type:format,depthBuffer:false}));
   const history=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type:format,depthBuffer:false}));
   const screen=new T.Scene(),lens=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const quad=new T.Mesh(new T.PlaneGeometry(2,2));
@@ -90,6 +92,7 @@ export function streetLens(renderer,camera,scene){
   const last=new T.Matrix4(),current=new T.Matrix4(),inverse=new T.Matrix4(),sun=new T.Vector3();
   const px=new T.Vector2(),size=new T.Vector2();
   const uniforms={
+    exposureMap:{value:null},lensData:{value:new T.Vector4()},
     src:{value:null},prev:{value:null},depth:{value:picture.depthTexture},
     px:{value:px},inverseClip:{value:inverse},previousClip:{value:last},
     cameraOrigin:{value:camera.position},currentClip:{value:current},rainFilm:{value:0},
@@ -101,7 +104,8 @@ export function streetLens(renderer,camera,scene){
     vertexShader:'varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:`
       varying vec2 uv0;
-      uniform sampler2D src,depth,prev;
+      uniform sampler2D src,depth,prev,exposureMap;
+      uniform vec4 lensData;
       uniform vec2 px,planes;
       uniform mat4 inverseClip,previousClip,currentClip;
       uniform vec4 vehicle,priorVehicle;
@@ -113,6 +117,24 @@ export function streetLens(renderer,camera,scene){
       vec3 sampleAt(vec2 offset){return texture2D(src,uv0+offset*px).rgb;}
     `+body
   });
+  const adapt=pass(`
+    void main(){
+      // Centre-weighted logarithmic luminance ignores small bright signs.
+      float sum=0.,weight=0.;
+      for(int i=0;i<5;i++)for(int j=0;j<5;j++){
+        vec2 d=(vec2(float(i),float(j))-2.)*vec2(.176,.135);
+        vec3 light=texture2D(src,vec2(.5,.52)+d).rgb;
+        float lum=clamp(dot(light,vec3(.2126,.7152,.0722)),.018,1.6);
+        float k=1./(1.+12.*dot(d,d));
+        sum+=log2(lum)*k;weight+=k;
+      }
+      float target=clamp((log2(.22)-sum/weight)*.22,-.32,.48);
+      float last=texture2D(exposureMap,vec2(.5)).r-.5;
+      float amount=1.-exp(-lensData.w*(target>last?1.25:4.2));
+      float stops=lensData.w<0.?0.:mix(last,target,amount);
+      gl_FragColor=vec4(.5+stops,0.,0.,1.);
+    }
+  `);
   const resolve=pass(`
     // Rotating a vehicle through a bend changes its history independently
     // of the camera. Reproject the rigid cabin before testing disocclusions.
@@ -188,6 +210,29 @@ export function streetLens(renderer,camera,scene){
       if(old.w<0.||any(lessThan(projected.xy,vec2(0.)))||any(greaterThan(projected.xy,vec2(1.))))stable=0.;
       float motion=length(projected.xy-uv0);
       vec3 mixed=mix(color,clamp(past.rgb,lo*.81,hi*1.045+.003),trust*stable*exp(-motion*16.));
+      // Integrate a short shutter along the reprojected path. Reject taps
+      // beyond depth edges so the skyline cannot bleed across a face.
+      vec2 trail=(projected.xy-uv0)/px*lensData.x;
+      float span=length(trail);
+      if(old.w<=0.||span<.78||dist<1.25)trail=vec2(0.);
+      else trail*=min(1.,8./span);
+      float coc=abs(1./dist-1./lensData.y);
+      float radius=lensData.z*clamp((coc-.058)*13.,0.,5.5);
+      if(radius>.35||length(trail)>.5){
+        vec3 total=mixed;
+        float weights=1.;
+        vec2 disk=vec2(.87,.36);
+        for(int i=0;i<6;i++){
+          disk=mat2(-.73737,.67549,-.67549,-.73737)*disk;
+          float t=(float(i)-2.5)/5.;
+          vec2 p=uv0+px*(trail*t+radius*disk);
+          float other=meters(texture2D(depth,p).r);
+          float edge=1.-smoothstep(.04,.16,abs(other-dist)/max(1.,dist));
+          total+=texture2D(src,p).rgb*edge;
+          weights+=edge;
+        }
+        mixed=mix(mixed,total/weights,.86);
+      }
       gl_FragColor=vec4(mixed,dist/planes.y);
     }
   `);
@@ -213,6 +258,7 @@ export function streetLens(renderer,camera,scene){
         }
         c+=vec3(1.,.52,.22)*sun.z*shaft*.042*exp(-dot(delta,delta)*14.);
       }
+      c*=exp2(texture2D(exposureMap,vec2(.5)).r-.5);
       float l=dot(c,vec3(.2126,.7152,.0722));
       c=mix(vec3(l),c,1.08);
       c*=mix(vec3(.92,1.,1.09),vec3(1.06,1.012,.954),smoothstep(.0,.52,l));
@@ -224,7 +270,8 @@ export function streetLens(renderer,camera,scene){
   `);
   const sequence=[[0,-.167],[-.25,.167],[.25,-.389],[-.375,-.056],[.125,.278],[-.125,-.278],[.375,.056],[-.437,.389]];
   let frame=0;
-  return (enabled,day,scale,wetness)=>{
+  const eye=new T.Vector3(),rotation=new T.Quaternion();
+  return (enabled,day,scale,wetness,opt={})=>{
     if(!enabled){
       if(frame){
         picture.setSize(1,1);
@@ -238,6 +285,13 @@ export function streetLens(renderer,camera,scene){
     if(picture.width!==w||picture.height!==h){
       picture.setSize(w,h);history.forEach(t=>t.setSize(w,h));frame=0;
     }
+    const dt=opt.dt??0;
+    const cut=!frame||opt.cut||eye.distanceToSquared(camera.position)>64||
+      Math.abs(rotation.dot(camera.quaternion))<.965||uniforms.planes.value.x!==camera.near;
+    eye.copy(camera.position);rotation.copy(camera.quaternion);
+    uniforms.planes.value.set(camera.near,camera.far);
+    const shutter=cut||dt<=0||dt>.14?0:Math.min(.48,.008/dt)*(opt.blur??0);
+    uniforms.lensData.value.set(shutter,opt.focus??6,opt.aperture??0,cut?-1:dt);
     uniforms.rainFilm.value=wetness;
     uniforms.vehicle.value.copy(day.carPoint.value);
     px.set(1/w,1/h);
@@ -257,7 +311,12 @@ export function streetLens(renderer,camera,scene){
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     uniforms.src.value=picture.texture;
     uniforms.prev.value=history[1-frame%2].texture;
-    uniforms.trust.value=frame&&hdr?.78:0;
+    uniforms.trust.value=!cut&&dt<=.14&&hdr?.78:0;
+    uniforms.exposureMap.value=meter[1-frame%2].texture;
+    quad.material=adapt;
+    renderer.setRenderTarget(meter[frame%2]);
+    renderer.render(screen,lens);
+    uniforms.exposureMap.value=meter[frame%2].texture;
     quad.material=resolve;
     renderer.setRenderTarget(dest);
     renderer.render(screen,lens);

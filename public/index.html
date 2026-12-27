@@ -135,7 +135,10 @@
   <select id="graphicsQuality"><option value="auto">Automatic</option><option value="low">Performance</option><option value="high">High detail</option></select>
   <small id="assetHint" hidden>Reload after applying to change texture resolution.</small>
   <label for="exposure">Brightness</label><input id="exposure" type="range" min="0.7" max="1.45" step="0.05" value="1">
-  <label><input type="checkbox" id="speedLens" checked> Widen view when sprinting or driving fast</label>
+  <label><input type="checkbox" id="speedLens" checked> Speed zoom and camera shake</label>
+  <label><input type="checkbox" id="motionBlur" checked> Motion blur</label>
+  <label><input type="checkbox" id="depthFocus" checked> Depth of field</label>
+  <small>Blur and focus use the enhanced renderer. Choose High detail to enable it.</small>
   <label><input type="checkbox" id="perfToggle"> Live performance monitor (F3)</label>
   <div id="perfTools"><button id="perfClear">Reset sample</button><button id="perfSave" disabled>Export JSON</button></div>
   <button class="primary" id="saveDisplay">Apply settings</button>
