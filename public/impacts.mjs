@@ -166,7 +166,7 @@ export function propContact(panels,x,z,r,y,dx,dz){
 // demolished by repeated punches. Vehicle collisions use their own kJ scale.
 export function propWear(hit,force){
   const p=hit.panel;
-  const strength=p.kind==='glass'?.78:p.kind==='plastic'?.64:p.bench?1.44:
+  const strength=p.kind==='glass'?.78:p.kind==='plastic'?.64:p.chair?1.12:p.bench?1.44:
     p.kind==='wood'?(p.faces?1.86:3.8):Infinity;
   const load=force*hit.incidence**2;
   const wear=Math.min(1,(p.wear||0)+Math.max(0,load-.055)/strength);

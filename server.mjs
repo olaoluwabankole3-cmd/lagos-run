@@ -96,6 +96,7 @@ const files = new Map([
   ['/mainland.mjs',['public/mainland.mjs','text/javascript']],['/mainland.js',['public/mainland.js','text/javascript']],
   ['/victoria.mjs',['public/victoria.mjs','text/javascript']],['/victoria.js',['public/victoria.js','text/javascript']],
   ['/lekki.js',['public/lekki.js','text/javascript']],['/lekki.mjs',['public/lekki.mjs','text/javascript']],
+  ['/interiors.js', ['public/interiors.js', 'text/javascript']],
   ['/quay.js', ['public/quay.js', 'text/javascript']],
   ['/district.js', ['public/district.js', 'text/javascript']],
   ['/daylight.js', ['public/daylight.js', 'text/javascript']],
@@ -183,6 +184,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/clinch.mp4','dist/clinch.mp4');
   await copyFile('docs/group.mp4','dist/group.mp4');
   await copyFile('docs/aftermath.mp4','dist/aftermath.mp4');
+  for(const shot of ['front','inside','dark'])await copyFile('docs/shop-'+shot+'.jpg','dist/shop-'+shot+'.jpg');
   await copyFile('docs/props.mp4','dist/props.mp4');
   await cp("docs/light","dist/light",{recursive:true});
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');

@@ -1,3 +1,4 @@
+import {fitShops} from './interiors.js';
 import {crossingSpan} from './soundscape.mjs';
 import {tableRoutine,setTask} from '/daily.js';
 import {clipInstances} from './render-budget.js';
@@ -661,7 +662,7 @@ export function makeQuay(scene,character){
     block(x,h,46,9.09,.27,12.46,0x683f2b);
     if(i>2&&i!==6&&i!==7)block(x,.98,39.91,1.4,2,.14,teal);
     shape(drum,x+1.5,h+1,46,2.4,2,2.4,black);
-    for(let y=3.9;y<h-1;y+=3.1){
+    for(let y=i===6||i===7?4.94:3.9;y<h-1;y+=3.1){
       for(const dx of [-3,-1,1,3]){
         block(x+dx,y,39.93,1.23,1.65,.15,0x293935);
         block(x+dx,y,39.81,.063,1.68,.11,cream);
@@ -807,8 +808,10 @@ export function makeQuay(scene,character){
   const inRecords=(x,z)=>Math.abs(x-centerX-rx)<4.29&&z>shoreZ+40&&z<shoreZ+51.8;
   const inSuite=(x,z)=>Math.abs(x-centerX-suiteX)<8.84&&z>shoreZ+40&&z<shoreZ+51.8;
   const indoor=(x,z)=>inMart(x,z)||inSuite(x,z)||inside(x,z)||inRecords(x,z)||z-shoreZ>=19.7&&z-shoreZ<=31&&venues.some(v=>Math.abs(x-centerX-v.x)<6.9);
-  function blocked(x,z,r=.34,y=deck,view=false){
+  const shops=fitShops(scene,root,[...entries,{v:mart,shutter:gate},{v:records,shutter:grille}],lights,locals,blocked);
+  function blocked(x,z,r=.34,y=deck,view=false,ignore){
     x-=centerX;z-=shoreZ;
+    if(shops.blocks(x,z,r,y,ignore))return true;
     if(z>=53-r&&z<=54+r&&Math.abs(x)<=crossingSpan.width/2+r&&y<11.8)return true;
     if(z>39&&x<-22){
       if(view&&Math.abs(x-suiteX)<9.05+r&&Math.abs(z-46)<6+r&&y>=deck+3.45)return true;
@@ -950,6 +953,7 @@ export function makeQuay(scene,character){
       const onDoor=Math.abs(player.x-centerX-entry.v.x)<6.8&&player.z>shoreZ+19.22&&player.z<shoreZ+31;
       entry.shutter.visible=!onDoor&&!openAt(entry.v,minute);
     }
+    if(!dt)shops.update(0,minute,player,null,true);
     for(const l of lights)l.visible=near&&player.distanceToSquared(l.getWorldPosition(tmp))<225;
     elapsed+=dt;
     if(elapsed<1/30&&dt>0)return;
@@ -1005,7 +1009,7 @@ export function makeQuay(scene,character){
     }
   }
   const tmp=new T.Vector3();
-  return {cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
+  return {shops,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
     moveFerry(seconds){
       const s=sailing(seconds);
       boat.z=s.z;ferry.position.set(boatX,deck,s.z);
@@ -1016,6 +1020,7 @@ export function makeQuay(scene,character){
       wake.scale.x*=2.6;
       return s;
     },
+    routeClear:(x,z,r)=>deckAt(x,z,r)&&!blocked(x,z,r,deck,false,'route'),
     stands:(x,z,r)=>deckAt(x,z,r)&&!blocked(x,z,r),
     camera:(x,y,z)=>Math.abs(x-centerX)<48&&z>237&&blocked(x,z,.17,y,true),
   };

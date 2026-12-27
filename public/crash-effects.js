@@ -303,7 +303,7 @@ export function createCrashEffects(scene,city,route,context,output,splash){
       effects.add(obj);
       if(foliage){obj.position.y=floor+3+random()*2;v.multiplyScalar(.52)}
       const kind=foliage?'leaf':hit.kind;
-      chips.push({obj,v,kind,response:fragmentResponse(kind),shard:!!shards,boards:panel?.bench||panel?.rails,flat:panel?.parts&&panel.kind!=='masonry',floor:floor+(shards?.007+random()*.009:(panel?.bench||panel?.rails)?Math.min(...obj.scale)*.5:panel?.parts?Math.min(obj.scale.x,obj.scale.y)*.51:spark?.03:r*.62),spin:(random()-.5)*21,t:0,life:spark?.15+random()*.24:panel?35:8+random()*7});
+      chips.push({obj,v,kind,response:fragmentResponse(kind),shard:!!shards,boards:panel?.bench||panel?.chair||panel?.rails,flat:panel?.parts&&panel.kind!=='masonry',floor:floor+(shards?.007+random()*.009:(panel?.bench||panel?.chair||panel?.rails)?Math.min(...obj.scale)*.5:panel?.parts?Math.min(obj.scale.x,obj.scale.y)*.51:spark?.03:r*.62),spin:(random()-.5)*21,t:0,life:spark?.15+random()*.24:panel?35:8+random()*7});
     }
     if(shards&&panel.frame){
       debris({...hit,kind:'metal'},floor,Math.min(7,energy*.44),
@@ -469,8 +469,9 @@ export function createCrashEffects(scene,city,route,context,output,splash){
         tone.connect(gain).connect(output?.()??ctx.destination);tone.start(t);tone.stop(t+.13);
       }
     }
-    if(!fractured)scar(hit,0,energy);
-    if(fractured||load>.4&&hit.kind!=='glass')debris(hit,0,energy,fractured?hit.panel:null);
+    const floor=hit.panel.level??0;
+    if(!fractured)scar(hit,floor,energy);
+    if(fractured||load>.4&&hit.kind!=='glass')debris(hit,floor,energy,fractured?hit.panel:null);
     kick=Math.max(kick,Math.min(.065,.032*load));age=0;
   }
   function react(model,box,hit,result,floor,local){

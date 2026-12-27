@@ -298,11 +298,13 @@ const wallType=new URLSearchParams(location.search).get('wall');
 const trialWalls=['masonry','concrete','wood','metal','plaster','glass'];
 const panels=buildPartitions(scene,impactTrial?(trialWalls.includes(wallType)?wallType:'masonry'):null);
 panels.push(...streetProps);
-const panelNearby=panelLookup(panels);
+
 const weatherFx=createWeatherEffects(scene,{software,office:office?officeLayout:null});
 // Preserve the story contacts' existing headgear and keep each shopkeeper distinct.
 const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,57:1,58:0};
 const quay=makeQuay(scene,index=>(cast[quayCast[index]]??(index%3?tomi??resident:resident??tomi))?.userData.civilian?.({index})??makePerson({}));
+panels.push(...quay.shops.props);
+const panelNearby=panelLookup(panels);
 let ferrySeconds=0,crossing=null;
 quay.moveFerry(0);
 const link=buildLink(scene,indexOutline,index=>(cast[index]??resident??tomi)?.userData.civilian?.({index:70+index})??makePerson({}));
@@ -1259,6 +1261,7 @@ function resetCrashes(){
     if(panel.work||panel.wear)panel.deform?.(null,0);
     panel.group.visible=true;panel.broken=false;panel.work=panel.wear=0;
   }
+  quay.shops.reset();
   social.reset();market?.reset();
   nextScan=0;talkingTo=null;currentCall=null;nextCall=0;
   for(const person of crowd){
@@ -2221,7 +2224,7 @@ function batonStep(dt){
     const b=baton.position;
     if(drop.t>5){drop=null;baton.visible=false;return;}
     const x=b.x+drop.dx*dt,z=b.z+drop.dz*dt;
-    if(blocked(x,z,.1)||touchesCar(x,z,.1)){drop.dx*=-.24;drop.dz*=-.24;}
+    if((quayDeck(x,z)?quay.blocked(x,z,.1):blocked(x,z,.1))||touchesCar(x,z,.1)){drop.dx*=-.24;drop.dz*=-.24;}
     else {b.x=x;b.z=z;}
     drop.up-=9.81*dt;b.y+=drop.up*dt;baton.rotation.x+=drop.spin*dt;
     if(b.y<drop.floor){
@@ -2358,6 +2361,13 @@ function strikeProp(hit,force){
   return fractured;
 }
 function shotBlocked(x,z,r,shot){
+  if(quayDeck(x,z)){
+    const height=shot.pulse.position.y;
+    if(!quay.blocked(x,z,r,height))return false;
+    const prop=propContact(quay.shops.props,x,z,r+.001,height-quayHeight,shot.dx,shot.dz);
+    if(prop){prop.y=height;strikeProp(prop,1.32);}
+    return true;
+  }
   if(!blocked(x,z,r))return false;
   if(!panelNearby(x,z))return true;
   const height=shot.pulse.position.y;
@@ -2373,18 +2383,23 @@ function reachProp(){
   for(let d=.1;d<.94;d+=.065){
     const x=a.x+d*dx,z=a.z+d*dz;
     if(touchesCar(x,z,.09)||touchesCycle(x,z,.09))return;
-    const hit=propContact(panels,x,z,.093,a.y+.48,dx,dz);
+    const hit=propContact(panels,x,z,.093,quayDeck(x,z)?.48:a.y+.48,dx,dz);
     if(hit){
-      hit.y=Math.min(hit.panel.height-.08,a.y+(hands.move==='body'?1.06:1.37));
+      hit.y=Math.min((hit.panel.level||0)+hit.panel.height-.08,a.y+(hands.move==='body'?1.06:1.37));
       hit.distance=d+.13+(hit.panel.bench?.166:0);
       return hit;
     }
-    if(blocked(x,z,.08))return;
+    if(quayDeck(x,z)?quay.blocked(x,z,.08):blocked(x,z,.08))return;
   }
 }
 function catchGrip(){
   const p=closestOpponent(.99);
-  if(!p){strikeProp(reachProp(),.81);return;}
+  if(!p){
+    const hit=reachProp();
+    if(hit?.panel.chair){quay.shops.push(hit.panel,player.position);soundHit(490,.14,.32);}
+    else strikeProp(hit,.81);
+    return;
+  }
   const f=defenders.get(p)??fighter();
   if(f.push||f.move==='counter'&&f.t>.22)return;
   if(!f.reported){
@@ -2435,9 +2450,9 @@ function stagger(p,f,dt){
   const hit=recoilStep(push,dt,(x,z)=>{
     const stop=obstacle(p,x,z);
     if(stop==='wall'&&!spar&&!through){
-      const prop=propContact(panels,x,z,.341,b.y+.47,push.dx,push.dz);
+      const prop=propContact(panels,x,z,.341,quayDeck(x,z)?.47:b.y+.47,push.dx,push.dz);
       if(prop){
-        prop.y=Math.min(prop.panel.height-.12,b.y+.95);
+        prop.y=Math.min((prop.panel.level||0)+prop.panel.height-.12,b.y+.95);
         through=strikeProp(prop,.135*push.speed**2);
         if(through)return obstacle(p,x,z);
       }
@@ -2526,7 +2541,7 @@ function inReach(a,angle,b,range){
   if(!facing(a,angle,b,range,.825))return false;
   for(let i=1;i<5;i++){
     const x=a.x+(b.x-a.x)*i/5,z=a.z+(b.z-a.z)*i/5;
-    if(blocked(x,z,.1)||touchesCar(x,z,.1)||touchesCycle(x,z,.1))return false;
+    if((quayDeck(x,z)?quay.blocked(x,z,.1):blocked(x,z,.1))||touchesCar(x,z,.1)||touchesCycle(x,z,.1))return false;
   }
   return true;
 }
@@ -3118,9 +3133,18 @@ waterSale.onclick=()=>{
     life.profile(driverId()).energy>=.99?'You’re already rested. Keep your money.':'It’s ₦'+(regular?5:10)+'. Come back when you have the change.';
   if(paid)updateConversation(0,'water');
 };
+function shopSwitch(){
+  if(travel==='foot'&&!boarding&&!crossing&&speech.hidden&&!onFloor()&&!lift)return quay.shops.control(player.position);
+}
 function talk() {
   if(boarding||crossing||district.dialog.open)return;
   if(fare)return;
+  const circuit=shopSwitch();
+  if(circuit){
+    circuit.light=!circuit.light;
+    soundHit(2900,.16,.072);
+    return;
+  }
   const pickup=nearestFare();
   if(pickup)return takeFare(pickup);
   const place=marketContact();
@@ -3802,11 +3826,14 @@ function footContact(speed,landing=false) {
   tracking.contact(speed,landing);
   if(!audioContext||audioContext.state!=='running') return;
   const ctx=audioContext;
-  const wood=office?.supports(player.position.x,player.position.z);
+  const {x,z}=player.position;
+  const room=quay.indoor(x,z);
+  const rug=room&&quay.shops.rooms.some(q=>Math.abs(x-centerX-q.x)<.82&&Math.abs(z-shoreZ-q.z-2.67)<1.64);
+  const wood=office?.supports(x,z)||room&&!quay.inMart(x,z);
   ensureNoise(ctx);
   const at=ctx.currentTime;
   const strength=landing?.37:crouching?.041:.083+.024*speed;
-  for(const [cutoff,level,duration] of [[wood?188:117,1,.14],[weather.wetness>.4?2850:1420,.135,.072]]) {
+  for(const [cutoff,level,duration] of [[wood?188:117,rug?.56:1,.14],[room?(rug?670:wood?1530:2210):weather.wetness>.4?2850:1420,rug?.048:.135,.072]]) {
     const noise=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
     noise.buffer=soleNoise;
     filter.type='bandpass';
@@ -3934,9 +3961,9 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
   v.set((pos.x-oldX)/dt,0,(pos.z-oldZ)/dt);
   if(!spar&&!lift&&lastSpeed>2.8&&(hit.hitX||hit.hitZ)&&panelNearby(pos.x,pos.z)){
     const dir=Math.sign(travelDistance);
-    const prop=propContact(panels,pos.x,pos.z,pedestrianRadius+.095,pos.y+.47,-dir*Math.sin(yaw),-dir*Math.cos(yaw));
+    const prop=propContact(panels,pos.x,pos.z,pedestrianRadius+.095,quayDeck(pos.x,pos.z)?.47:pos.y+.47,-dir*Math.sin(yaw),-dir*Math.cos(yaw));
     if(prop){
-      prop.y=Math.min(prop.panel.height-.12,pos.y+1.05);
+      prop.y=Math.min((prop.panel.level||0)+prop.panel.height-.12,pos.y+1.05);
       strikeProp(prop,.042*lastSpeed**2);
       walkSpeed*=1-.78*prop.incidence;
       if(prop.incidence>.55)reactToBlow(health,'torso',hit.hitX?1:-1,lastSpeed*.085);
@@ -4289,6 +4316,8 @@ function simulation(dt,poseDT=dt) {
   const brake=Math.max(held('KeyS','ArrowDown'),remote.brake);
   const input=T.MathUtils.clamp(held('KeyD','ArrowRight')-held('KeyA','ArrowLeft')+remote.steer+(travel==='foot'?0:stick.steer),-1,1);
   worldTime+=dt;
+  if(Math.abs(player.position.x-centerX)<65&&Math.abs(player.position.z-shoreZ-30)<42)
+    quay.shops.update(dt,save.minute,player.position,soundHit);
   life.tradeTime(save.minute,dt);
   if(life.tickRun(dt))boardingHint("Time’s up · Return to your contact to try again");
   advanceWeather(weather,dt,afterRain?.007:.065,player.position.x,player.position.z,save.minute);
@@ -4594,7 +4623,7 @@ function cornerTo(goal){
     const n=Math.ceil(distance(a,b)/.42);
     for(let i=1;i<n;i++){
       const k=i/n;
-      if(!quay.stands(a.x+(b.x-a.x)*k,a.z+(b.z-a.z)*k,.36))return false;
+      if(!quay.routeClear(a.x+(b.x-a.x)*k,a.z+(b.z-a.z)*k,.36))return false;
     }
     return true;
   };
@@ -5167,6 +5196,16 @@ function hud() {
     get('touchTalk').textContent=market.kind==='terminal'&&life.passenger.stage?'Pass':market.label?market.label:market.dock!=null?'Ferry':market.id==='stall'?'Stall':market.id==='inside'?'Home':market.id==='flat'?'Flat':market.id==='studio'?'Mix':market.id==='suite'?'House':market.id==='suiteBed'?'Rest':market.id==='mart'?'Till':['drinks','snacks'].includes(market.id)?'Shop':market.id==='listen'?'Listen':'Talk';
   }
   const pickup=nearestFare();
+  const circuit=shopSwitch();
+  if(circuit){
+    get('touchTalk').hidden=false;
+    get('touchTalk').textContent='Lights';
+    get('actionHint').textContent=(touchDevice.matches?'':'E · ')+(circuit.light?'Turn lights off':'Turn lights on');
+  }
+  if(!circuit&&!market&&onFoot&&speech.hidden&&worldTime>=hintExpiry&&
+     quay.indoor(player.position.x,player.position.z)&&!hands.move&&reachProp()?.panel.chair){
+    get('actionHint').textContent=touchDevice.matches?'Fight · Push chair':'N · Move chair';
+  }
   if(pickup&&worldTime>=hintExpiry){
     get('touchTalk').hidden=false;get('touchTalk').textContent='Pick up';
     get('actionHint').textContent=(touchDevice.matches?'':'E · ')+'Pick up '+pickup.name;

@@ -605,3 +605,11 @@ Impact direction and accumulated wear affect breakage. Try two strikes against a
 Only registered street props and partitions participate. Ordinary building windows and indoor furniture remain fixed. Fragments are short-lived effects with ground and vehicle response. They do not form new pedestrian obstacles. Wear and broken states clear on world reset.
 
 Run npm test, serve dist on port 3033 and run node tests/props-browser.mjs. CAPTURE=1 saves stills and FILM=1 records two staged interactions in an existing ../film21 directory at 15 fps. The silent /props.mp4 clip predates the final frame pieces and contact shadows. It is excluded from the offline game download.
+
+## Phase 12.22 — Àjàlá Quay interiors
+
+The sliding glass doors at Sade’s Kitchen, Ayo Adire, Quay Bank, Lagoon Records and Quay Fresh open on approach from either side. The moving gap controls player and camera collision. The existing after-hours shutters still protect the entrances. Players already inside can leave. The route planner recognises automatic entrances and respects locked shutters.
+
+Use E or Lights at the wall switch just inside each entrance. Each switch fades the lamps and light sources in that business. Aisle runners soften footsteps. Face the loose timber chair within arm’s reach and press N or choose Fight → Push. It slides and slows within the side aisle, keeping the entrance and centre route clear. Use K or Punch to damage the chair or glass divider. Fragment collisions use the raised quay floor. Fixed fixtures, entrance doors and stock remain intact. Furniture positions, damage and switch settings are local to the current session and reset with the world.
+
+Serve the static build on port 3000 and run npm test. Run GAME_URL=http://localhost:3000 node tests/interiors-browser.mjs for entry, exit, closing, switch, movement and breakage checks. CAPTURE=1 records staged in-engine views. Run tests/quay-browser.mjs, tests/records-browser.mjs and tests/food-browser.mjs with Node to exercise missions, shop transactions and reloads. These fixtures disable service workers to keep the test hooks available on reload.
