@@ -1,3 +1,4 @@
+import {voiceCue} from './street-voices.js';
 import * as T from '/three.module.js';
 
 // Local coordinates of the exported Broad Street tabletop.
@@ -97,8 +98,11 @@ const orders=[
 
 function line(actor,listener,text,others=[],tone=''){
   const motion=exchange(actor.avatar,listener.avatar,text,tone,'',others.map(p=>p.avatar));
+  const cue=voiceCue(actor,text);
+  // Keep the existing facial performance on the same clock as the spoken turn.
+  const speed=cue?motion.track.duration/(cue[1]+.09):1;
   actor.mind.line=text;
-  return {tick(dt){motion.tick(dt);return motion.track.time>=motion.track.duration},
+  return {tick(dt){motion.tick(dt*speed);return motion.track.time>=motion.track.duration},
     stop(){if(actor.mind.line===text)actor.mind.line=null;motion.stop()}};
 }
 

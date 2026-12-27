@@ -511,3 +511,13 @@ The seven road vehicle profiles use synthesized four-stroke cycles, idle variati
 [Engine comparison](docs/engine-preview.mp3) uses scripted inputs rendered with Web Audio and 5 dB of preview gain. Each seven-second segment includes acceleration, braking, a short skid, cabin entry and a horn. The order is Supra, GTD, Danfo, Range Rover, G 63, Camry and patrol. The preview is excluded from the game download.
 
 Run npm test, build the static site and serve dist on port 3033. Run node tests/road-audio-browser.mjs to check levels, insulation and stereo placement. Set PCM to an output file for raw 44.1 kHz mono signed 16-bit little-endian samples. Run node tests/cockpit-browser.mjs with and without PHONE=1 for the in-game controls.
+
+## Phase 12.12 – Listening to Lagos
+
+[Listen to a scripted sound check](docs/city-sound.mp3). The 32-second stereo mix uses the game mixer with scripted positions, dialogue and a test horn. It stays outside the offline download. Gameplay uses local clips and makes no speech generation requests.
+
+Visit Iya Bola on Broad Street between 06:00 and 20:00. Nearby purchases and the friends’ ferry dispute use timed speech with facial motion scaled to clip length. Up to two exchanges can play together. Player dialogue ducks the street mix. The seven voiced characters have 35 selected cues, with other dialogue still captioned. Rain, market hours, traffic, proximity to open water, interiors and time of day affect the mix. Heavy rain can trigger a soft flash and thunder delayed by simulated distance. Reduced motion suppresses the flash.
+
+The raised service bridge runs from the back of Àjàlá Quay to the mainland. Take a boat east or west through the channel behind the quay to hear the four filtered reflections. The low marina decks stay solid. For performance the mixer evaluates its surroundings about nine times a second. The reflections approximate the space and do not trace sound rays.
+
+Serve the static build on port 3033 and run node tests/city-sound-browser.mjs, node tests/channel-browser.mjs and node tests/market-browser.mjs. Run tests/friendships-browser.mjs with LAGOS_TEST_URL set to the same origin. The first script accepts PCM for a raw 24 kHz stereo preview.

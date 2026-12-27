@@ -1,3 +1,4 @@
+import {crossingSpan} from './soundscape.mjs';
 import {tableRoutine,setTask} from '/daily.js';
 import {clipInstances} from './render-budget.js';
 import {ahead,gap} from './world-stream.mjs';
@@ -746,6 +747,28 @@ export function makeQuay(scene,character){
       if(i%2===0)shape(orb,x+.36,y-.1,z,.112,.14,.112,cream);
     }
   }
+  // Enclosed service crossing from the quay to the mainland. The entire
+  // waterway below it stays clear for boats and the chase camera.
+  const {width,z0,z1}=crossingSpan,span=z1-z0+1,mid=(z0+z1)/2-shoreZ;
+  const steel=0x355259,concrete=0x899392;
+  block(0,8,mid,width,.65,span,concrete);
+  for(const side of [-1,1]){
+    const x=side*(width/2-.18);
+    block(x,10.9,mid,.26,.34,span,steel);
+    block(x,7.65,mid,.32,.6,span,steel);
+    block(x,8.54,mid,.15,.37,span,0xb68a42);
+    for(let i=0;i<20;i++){
+      const z=mid-span/2+span*(i+.5)/20;
+      block(x,9.45,z,.19,Math.hypot(span/20,2.85),.19,steel,(i%2?1:-1)*Math.atan2(span/20,2.85));
+      if(side===1)block(0,7.57,z,width,.27,.28,steel);
+    }
+    block(side*1.25,9,mid,1.5,1.38,span,0x788381);
+  }
+  for(const z of [z0-shoreZ-.5,z1-shoreZ+.5]){
+    block(0,4,z,width,8,1,concrete);
+    block(0,9.6,z,width,3,1,steel);
+    for(const x of [-3,3])block(x,11.26,z,.23,.36,.23,0xef812e);
+  }
   finish(quaySurface(obstacles,roofs),22);
   const ferry=makeFerry(scene);
   const wake=addWake(ferry);
@@ -784,6 +807,7 @@ export function makeQuay(scene,character){
   const indoor=(x,z)=>inMart(x,z)||inSuite(x,z)||inside(x,z)||inRecords(x,z)||z-shoreZ>=19.7&&z-shoreZ<=31&&venues.some(v=>Math.abs(x-centerX-v.x)<6.9);
   function blocked(x,z,r=.34,y=deck,view=false){
     x-=centerX;z-=shoreZ;
+    if(z>=53-r&&z<=54+r&&Math.abs(x)<=crossingSpan.width/2+r&&y<11.8)return true;
     if(z>39&&x<-22){
       if(view&&Math.abs(x-suiteX)<9.05+r&&Math.abs(z-46)<6+r&&y>=deck+3.45)return true;
       for(const key in additions){
@@ -1190,6 +1214,7 @@ export function buildLink(scene,indexOutline,person){
   const mainland=buildMainland(scene,section,solid,linkX,person);
   const victoria=buildVictoria(scene,section,solid,linkX,person);
   for(const entry of spans)entry.pack();
+  solid(centerX-linkX,crossingSpan.z1+.5,crossingSpan.width,1,11.2);
   const hulls=[...[...ikejaLand,...mainlandLand,...viLand,...ikoyiLand].map(([x,z,w,d])=>footprint(x,z,0,w/2,d/2)),footprint(linkX,582,0,121,78),footprint(linkX,374,0,9,130)];
   return {
     ...district,terminal,streaming,rail:mainland.move,step:district.update,

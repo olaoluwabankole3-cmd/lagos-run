@@ -42,3 +42,7 @@ The upgraded Tare rig, groom, Blink morph and necklace are in `../lagos-tare/stu
 ## Title screen
 
 The sunset illustration was generated for Lagos Run. Anton is distributed under the SIL Open Font License. See `public/anton-license.txt`.
+
+## Phase 12.12 audio
+
+The dialogue in public/ambience/voices.mp3 was synthesized for Lagos Run with ElevenLabs v4 using seven Nigerian English library voices. The script and cue times are indexed in public/street-voices.js. The six ambient and thunder clips are original generated effects from OpenAI Sound, edited and compressed for the browser. These are simulations of the intended places. The separate review mix is docs/city-sound.mp3.

@@ -85,7 +85,7 @@ export async function launchPage(files,models){
   const imports={},assets={};
   const paths=[...files].filter(([url,[,type]])=>
     !['/game.js','/render-budget.js'].includes(url)&&
-    (type==='text/javascript'||type==='text/css'||type==='application/octet-stream'||url==='/road-color.jpg'||url==='/walk-color.jpg'));
+    (type==='text/javascript'||url.startsWith('/ambience/')||type==='text/css'||type==='application/octet-stream'||url==='/road-color.jpg'||url==='/walk-color.jpg'));
   for(const [url,path] of models)paths.push([url,[path,'model/gltf-binary']]);
   // Bound memory on first use, then stat without re-reading unchanged files.
   for(let i=0;i<paths.length;i+=6){

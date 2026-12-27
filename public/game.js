@@ -1,3 +1,4 @@
+import {citySound} from '/city-sound.js';
 import {roadAudio} from '/road-audio.js';
 import {transmission} from '/drivetrain.mjs';
 import {createCockpit} from '/cockpit.js';
@@ -1197,7 +1198,7 @@ let steer = 0;
 const bikeAudio=createRideAudio();
 let audioContext;
 let engine;
-let engineGain,audioRoad,hornHeld=false,hornTap=false;
+let soundscape,engineGain,audioRoad,hornHeld=false,hornTap=false;
 const gearbox=transmission(),earAxis=new T.Vector3();
 const reducedVibration=matchMedia('(prefers-reduced-motion: reduce)');
 const crashes=createCrashEffects(scene,blenderCity?.city,cycling?.route,()=>audioContext,()=>audioRoad?.exterior);
@@ -1463,6 +1464,8 @@ function audioOn() {
   if (!window.AudioContext) return;
   if (!audioContext) {
     audioContext = new AudioContext();
+    audioRoad=roadAudio(audioContext);
+    soundscape=citySound(audioContext,audioRoad,assetURL);
     engine = audioContext.createOscillator();
     engineGain = audioContext.createGain();
     const filter = audioContext.createBiquadFilter();
@@ -1470,9 +1473,8 @@ function audioOn() {
     filter.frequency.value=140;
     engine.type='sawtooth';
     engineGain.gain.value=0;
-    engine.connect(filter).connect(engineGain).connect(audioContext.destination);
+    engine.connect(filter).connect(engineGain).connect(audioRoad.exterior);
     engine.start();
-    audioRoad=roadAudio(audioContext);
   }
   try { bikeAudio.start(audioContext); weatherFx.startAudio(audioContext,audioRoad?.exterior); } catch { /* Audio is optional for movement. */ }
   audioContext.resume().catch(()=>{});
@@ -4790,11 +4792,24 @@ function runFrame(time) {
   if(travel==='car')carModel.userData.weatherArt?.(artStep,worldTime,weather.rain,v.length(),true,lamps);
   if(parked.visible&&homeCar.parent===parked)
     homeCar.userData.weatherArt?.(artStep,worldTime,weather.rain,0,false,0);
-  let passing=null,nearest=33**2;
+  function cityAcoustics(){
+    const {x,y,z}=player.position;
+    const afloat=travel==='boat'||travel==='jetski'||!!(crossing&&!crossing.rail&&!crossing.shuttle);
+    const water=(a,b)=>!linkDeck(a,b)&&!quayDeck(a,b)&&!onBridge(a,b)&&inWater(a,b);
+    let shore=0;
+    if(!afloat)for(const d of [3,10,21,35]){
+      if(water(x+d,z)||water(x-d,z)||water(x,z+d)||water(x,z-d)){shore=1-d/40;break}
+    }
+    return {x,y,z,minute:save.minute,rain:weather.rain,afloat,indoors,shore,
+      traffic:Math.min(1,trafficDensity/3),stall:layout?.vendor,
+      marina:afloat&&onBridge(x,z,10)?onBridge(x,z,5)?1:.48:0};
+  }
+  let trafficDensity=0,passing=null,nearest=33**2;
   for(const list of [traffic,police])for(const record of list){
     const car=record.car;
     if(!car?.visible||car.parent!==scene)continue;
     const range=car.position.distanceToSquared(camera.position);
+    if(range<75**2&&record.actualSpeed>.5)trafficDensity+=1-range/(75**2);
     if(range<nearest&&record.actualSpeed>.5&&!record.stationary&&car!==carModel){
       nearest=range;passing=record;
     }
@@ -4802,6 +4817,8 @@ function runFrame(time) {
       car.userData.weatherArt?.(artStep,worldTime,weather.rain,record.actualSpeed||0,!record.stationary,lamps);
   }
   audioRoad?.pass(active&&!paused&&!crossing&&!indoors?passing:null,camera.position,v,earAxis.set(1,0,0).applyQuaternion(camera.quaternion));
+  const glint=soundscape?.frame(worldTime,active&&!paused&&!crossing?.flight?cityAcoustics:null,earAxis,crowd,!speech.hidden||!!boarding);
+  if(glint&&!reducedVibration.matches)renderer.toneMappingExposure*=1+glint;
   renderer.toneMappingExposure*=graphics.exposure??1;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
     indoors,day,renderer.getPixelRatio(),audioContext,active,crowd,

@@ -4,7 +4,7 @@ import {startGame,seedJourney} from './welcome.mjs';
 import assert from 'node:assert/strict';
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 try{
- const page=await browser.newPage({viewport:{width:960,height:560}}),errors=[];
+ const page=await browser.newPage({serviceWorkers:'block',viewport:{width:960,height:560}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await seedJourney(page);
  await page.addInitScript(()=>localStorage.setItem('lagos-run:island:1',JSON.stringify({balance:100})));

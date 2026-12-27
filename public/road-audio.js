@@ -127,5 +127,5 @@ export function roadAudio(ctx){
     passing.level.setTargetAtTime(.088*Math.max(0,1-distance/33)**2,t,.066);
     pan?.pan.setTargetAtTime((cameraRight.x*dx+cameraRight.z*dz)/distance,t,.042);
   }
-  return {update,horn,exterior,pass};
+  return {update,horn,exterior,pass,cabin};
 }
