@@ -26,7 +26,7 @@ import {panelLookup,scheduledStep,trafficStride,crossroads,ahead,bayOffset,moveP
 import {buildLights,buildStop} from '/signals.js';
 import {streetMemory,recollection,smallTalk,giveRoutine,resetMind,witness,greeting,onDuty,streetLine} from '/neighbours.mjs';
 import {crewClient} from '/crew.js';
-import {pursuitState,stars,incidentDesk,localCaller} from '/pursuit.mjs';
+import {pursuitState,stars,incidentDesk,localCaller,description,identified,sector,canDetain,checkpoint} from '/pursuit.mjs';
 import {makeQuay,buildLink} from '/quay.js';
 import {districtPhone} from '/district.js';
 import {lekkiTrafficPose,linkX,linkHeight,linkDeck,linkProgress,lekkiDrop,deckAt as quayDeck,centerX,deck as quayHeight,shoreZ,stops,docks,secondsToDock,mart,records,venues,openAt} from '/quay.mjs';
@@ -1207,6 +1207,7 @@ const desk=incidentDesk(),notice=get('dispatchNotice');
 let noticeUntil=0,resumePatrol=0;
 const wanted=pursuitState(),lastSeen=new T.Vector3(),patrolGoal=new T.Vector3();
 let sightTimer=0,inSight=false;
+let backupAt=0,sectorAt=0,blockAt=0,blockade=null,bulletin=null;
 let yaw = 0;
 let steer = 0;
 const bikeAudio=createRideAudio();
@@ -1695,6 +1696,8 @@ function stopChase() {
   }
   mode='free';
   heat=0;
+  blockade=bulletin=null;
+  for(const u of police){u.sight=false;u.sector=null;}
   wanted.reset();inSight=false;sightTimer=0;
   for(const unit of police) if(boarding?.record!==unit)unit.car.visible=false;
   helicopter.visible=false;
@@ -2141,7 +2144,8 @@ function startReport(s,resume=false){
   if(resume){
     chase(level,source);dispatchNotice('Outstanding report · '+s.site.name,3);
   }else{
-    desk.notify('robbery',source,worldTime,{caller:witness?.name||'Security desk',amount:level});
+    const call=desk.notify('robbery',source,worldTime,{caller:witness?.name||'Security desk',amount:level});
+    if(call)call.report=suspect();
     dispatchNotice(s.clerk.name+(life.shopHistory(s.site.id).count>1?' · “You again? Please, leave us alone!”':' · “Easy! Let me get the cash.”'),2.2);
   }
 }
@@ -2208,7 +2212,7 @@ function footResponse(dt,pos){
   }
   room.response=Math.hypot(p.x-x,p.z-z)<2.45;
   if((e.sight-=dt)<=0){
-    e.sight=.1;e.seen=quaySight(p,pos);
+    e.sight=.1;e.seen=quaySight(p,pos)&&identified(bulletin,suspect(),wanted.s.unseen,p.distanceTo(pos));
     if(e.seen)e.goal.copy(pos);
   }
   // Align with the opening on either side before crossing the sliding doors.
@@ -2253,6 +2257,7 @@ function streetIncident(point,kind,amount=1,direct=false,injured=null){
     u.car.position.distanceToSquared(point)<36**2&&clearLine(u.car.position,point));
   const caller=officer?null:localCaller(crowd,point,kind,worldTime,injured);
   const call=desk.notify(kind,point,worldTime,{officer,caller:caller?.name,amount});
+  if(call)call.report=suspect();
   if(call&&caller){
     caller.mind.reporting=call.at;
     dispatchNotice(call.from+' is calling the police',call.at-worldTime);
@@ -2263,56 +2268,108 @@ function processCalls(){
   if(crossing||mode==='caught')return;
   const call=desk.take(worldTime);
   if(!call)return;
-  chase(call.amount,call.point);
-  dispatchNotice(reportNames[call.kind]+' · '+call.from+' reported it',3);
+  chase(call.amount,call.point,call.report);
+  dispatchNotice(reportNames[call.kind]+' · '+call.from+' · '+bulletin.label,3);
 }
-function chase(amount=1,point=player.position){
+function suspect(){
+  const model=travel==='car'?currentSpec().name:onCycle()?cycleSpecs[cycle.style].name:vessel?.name;
+  const finish=travel==='car'&&!borrowed?finishes[life.car(carIndex).finish]?.[0]:null;
+  return description(travel,finish&&finish!=='Factory'?finish+' '+model:model,
+    life.profile(driverId()).outfit,v);
+}
+function chase(amount=1,point=player.position,report=suspect()){
   if(mode==='caught'||crossing)return;
+  if(mode!=='chase'){
+    backupAt=worldTime+2.7;
+    sectorAt=blockAt=0;blockade=null;
+  }
   mode='chase';marker.visible=false;
   wanted.report(amount);
+  bulletin=report;
   lastSeen.copy(point);
   inSight=false;sightTimer=0;
   dispatchPatrol();
+  dispatchNotice('Dispatch · '+report.label,2.4);
 }
-function dispatchPatrol(){
+function fitPatrol(unit,x,z,angle){
+  return carCanMove(unit.car,'police',x,z,angle);
+}
+function deploy(unit,x,z,angle){
+  unit.car.position.set(x,groundHeight(x,z),z);
+  unit.yaw=unit.car.rotation.y=angle;
+  unit.route=[];unit.wait=0;unit.actualSpeed=0;
+  unit.disabled=0;unit.car.visible=true;unit.sight=false;
+}
+function available(unit){
+  return unit.occupied&&!unit.stationary&&unit!==boarding?.record&&unit.disabled<=0&&
+    !coasting.has(unit.car)&&!engineFailed(crashes.state(unit.car));
+}
+function dispatchPatrol(reinforce=false){
   heat=wanted.s.level;
-  helicopter.visible=helicopter.visible&&heat>=3;
-  let responding=0,nearby=false;
+  let count=0;
   for(const unit of police){
-    if(!unit.car.visible||unit===boarding?.record||unit.disabled>0)continue;
-    responding++;
-    if(unit.car.position.distanceToSquared(lastSeen)<65**2)nearby=true;
-  }
-  const targetCount=Math.min(4,Math.max(heat+1,responding+(nearby?0:1)));
-  for(const [i,unit] of police.entries()) {
     if(unit.beat){
       unit.beat=null;unit.route=[];unit.wait=0;unit.yaw=unit.car.rotation.y;
     }
-    if(unit.car.visible || boarding?.record===unit || responding>=targetCount) continue;
-    const distance=31+(nearby?i*9:0);
-    const p=lastSeen;
-    const x=p.x+Math.sin(yaw)*distance,z=p.z+Math.cos(yaw)*distance;
-    const fallback=nodes[nearestNode(x,z)];
-    const candidates=[[x,z],fallback,
-      [fallback[0]+2,fallback[1]],[fallback[0]-2,fallback[1]],
-      [fallback[0],fallback[1]+2],[fallback[0],fallback[1]-2]];
-    const spawnPoint=candidates.find(([sx,sz])=>carCanMove(unit.car,'police',sx,sz,Math.atan2(sx-p.x,sz-p.z)));
-    if(!spawnPoint) continue;
-    const [sx,sz]=spawnPoint;
-    unit.car.position.set(sx,groundHeight(sx,sz),sz);
-    unit.yaw=Math.atan2(sx-p.x,sz-p.z);
-    unit.car.rotation.y=unit.yaw;
-    unit.route=[];
-    unit.wait=unit.delay;
-    unit.disabled=0;
-    unit.car.visible=true;responding++;nearby=true;
+    if(unit.car.visible&&available(unit))count++;
   }
-  if(heat>=3&&!helicopter.visible) {
-    helicopter.position.copy(lastSeen).add(new T.Vector3(-Math.sin(yaw)*45,28,-Math.cos(yaw)*45));
+  const target=reinforce?Math.min(4,heat+1):1;
+  const heading=Math.atan2(bulletin.vx,bulletin.vz);
+  if(count<target){
+    const unit=police.find(u=>!u.car.visible&&available(u));
+    if(unit){
+      for(let i=0;i<8;i++){
+        const a=heading+Math.PI+(i+count)*2.4,r=reinforce?61:37;
+        const [x,z]=nodes[nearestNode(lastSeen.x+Math.sin(a)*r,lastSeen.z+Math.cos(a)*r)];
+        const angle=Math.atan2(x-lastSeen.x,z-lastSeen.z);
+        if(Math.hypot(x-player.position.x,z-player.position.z)<29||
+           Math.hypot(x-lastSeen.x,z-lastSeen.z)>110||!fitPatrol(unit,x,z,angle))continue;
+        deploy(unit,x,z,angle);
+        if(reinforce)dispatchNotice('Backup arriving · Unit '+(police.indexOf(unit)+1),2);
+        break;
+      }
+    }
+  }
+  if(heat>=3&&!helicopter.visible){
+    helicopter.position.copy(lastSeen).add(new T.Vector3(-Math.sin(heading)*45,28,-Math.cos(heading)*45));
     helicopter.visible=true;
+    dispatchNotice('Air support dispatched',2);
   }
   get('phase').textContent='PURSUIT  '+stars(heat);
   get('objective').textContent='Lose the patrol';
+}
+function planBlock(){
+  blockAt=worldTime+2;
+  const b=checkpoint(nodes,roads,lastSeen,bulletin);
+  if(!b)return;
+  // Reserve a spare patrol or redirect a responding car already ahead.
+  const unit=police.find(u=>available(u)&&!u.car.visible)||
+    police.find(u=>available(u)&&Math.hypot(u.car.position.x-b.x,u.car.position.z-b.z)<32);
+  if(!unit||!fitPatrol(unit,b.x,b.z,b.yaw))return;
+  if(!unit.car.visible){
+    const x=b.x+12*b.dx,z=b.z+12*b.dz,yaw=Math.atan2(b.dx,b.dz);
+    if(!fitPatrol(unit,x,z,yaw))return;
+    deploy(unit,x,z,yaw);
+  }
+  unit.route=[];unit.wait=0;
+  blockade={...b,unit,until:worldTime+13,ready:false};
+  dispatchNotice('Roadblock requested · '+b.name,2.1);
+}
+function holdBlock(unit,dt){
+  const b=blockade,at=unit.car.position;
+  if(Math.hypot(at.x-b.x,at.z-b.z)>1.82)return false;
+  const delta=normalize(b.yaw-unit.yaw);
+  const angle=unit.yaw+T.MathUtils.clamp(delta,-dt*1.65,dt*1.65);
+  if(!fitPatrol(unit,at.x,at.z,angle)){
+    b.ready=false;
+    return false;
+  }
+  unit.actualSpeed=0;unit.car.userData.driveArt(dt,0,0,1);
+  unit.car.rotation.y=unit.yaw=angle;
+  if(!b.ready&&Math.abs(delta)<.12){
+    b.ready=true;dispatchNotice('Roadblock in position · '+b.name,2);
+  }
+  return true;
 }
 let hands=fighter(),fightPad=false;
 const defenders=new Map();
@@ -3844,7 +3901,8 @@ function advancePatrol(unit,dt,goal) {
   if(carCanMove(unit.car,'police',pos.x,pos.z,heading)) unit.yaw=heading;
   const cruising=Math.min(18+heat*2,10+distance*.29)*roadPower(wear);
   const cornerSpeed=1-.80*Math.min(1,Math.abs(difference)/1.7);
-  const speed=cruising*cornerSpeed*(unit.route.length?1:T.MathUtils.clamp((distance-2.55)*.37,0,1));
+  const stopping=unit===blockade?.unit?1.2:2.55;
+  const speed=cruising*cornerSpeed*(unit.route.length?1:T.MathUtils.clamp((distance-stopping)*.37,0,1));
   const old=pos.clone();
   moveWithCollision(pos,-Math.sin(unit.yaw)*speed*dt,-Math.cos(unit.yaw)*speed*dt,canMove);
   const velocity={x:(pos.x-old.x)/dt,z:(pos.z-old.z)/dt};
@@ -4276,28 +4334,56 @@ function endPursuit(surrender){
 function pursuit(dt,pos) {
   const state=wanted.s;
   const scan=(sightTimer-=dt)<=0;
+  const actual=scan?suspect():null;
   if(scan){sightTimer=.16;inSight=false;}
-  let distance=Infinity;
-  for(const [i,unit] of police.entries()){
-    if(!unit.car.visible||boarding?.record===unit)continue;
-    if(unit.disabled>0){unit.disabled-=dt;continue;}
-    const at=unit.car.position;
-    const gap=pos.distanceTo(at);
-    distance=Math.min(distance,gap);
-    if(scan&&!inSight&&gap<44+heat*6&&clearLine(at,pos))inSight=true;
-    patrolGoal.copy(lastSeen);
-    if(state.stage==='search'&&i){
-      const angle=i*2.4+Math.floor(state.unseen/3);
-      patrolGoal.x+=Math.sin(angle)*16;
-      patrolGoal.z+=Math.cos(angle)*16;
-    }else if(inSight&&heat>=3&&i%2){
-      patrolGoal.addScaledVector(v,heat>=4?1.1:.55);
-      if(heat===5&&i===3){
-        const corner=nodes[nearestNode(patrolGoal.x,patrolGoal.z)];
-        if(Math.hypot(corner[0]-pos.x,corner[1]-pos.z)<45)patrolGoal.set(corner[0],0,corner[1]);
+  if(blockade&&(!available(blockade.unit)||!blockade.unit.car.visible||
+    worldTime>=blockade.until||heat<2||bulletin.mode!=='car'||
+    (lastSeen.x-blockade.x)*blockade.dx+(lastSeen.z-blockade.z)*blockade.dz>12)){
+    blockade.unit.route=[];blockade.unit.wait=0;blockade=null;blockAt=worldTime+4;
+  }
+  if(scan&&state.stage==='search'&&worldTime>=sectorAt){
+    sectorAt=worldTime+2.8;
+    const claimed=new Set();
+    for(const [i,u] of police.entries()){
+      if(!u.car.visible||!available(u)||u===blockade?.unit)continue;
+      u.sector=null;
+      for(let k=0;k<4;k++){
+        const d=sector(bulletin,i+k,state.unseen);
+        const id=nearestNode(lastSeen.x+d.x,lastSeen.z+d.z);
+        if(claimed.has(id)||id<0)continue;
+        claimed.add(id);u.sector=nodes[id];u.wait=0;break;
       }
     }
-    if(!coasting.has(unit.car))advancePatrol(unit,dt,patrolGoal);
+  }
+  let distance=Infinity,arrest=false;
+  for(const [i,unit] of police.entries()){
+    if(!unit.car.visible||boarding?.record===unit)continue;
+    if(unit.disabled>0){unit.disabled-=dt;unit.sight=false;continue;}
+    if(!available(unit)){
+      unit.sight=false;
+      if(engineFailed(crashes.state(unit.car)))unit.actualSpeed=0;
+      continue;
+    }
+    const at=unit.car.position;
+    const gap=pos.distanceTo(at);
+    if(scan){
+      unit.sight=gap<44+heat*6&&identified(bulletin,actual,state.unseen,gap)&&clearLine(at,pos);
+      if(unit.sight)inSight=true;
+    }
+    if(unit.sight)distance=Math.min(distance,gap);
+    if(canDetain(gap,unit.sight,unit.actualSpeed||0,at.y-pos.y))arrest=true;
+    patrolGoal.copy(lastSeen);
+    if(unit===blockade?.unit){
+      if(holdBlock(unit,dt))continue;
+      patrolGoal.set(blockade.x,groundHeight(blockade.x,blockade.z),blockade.z);
+    }else if(state.stage==='search'){
+      if(unit.sector)patrolGoal.set(unit.sector[0],0,unit.sector[1]);
+    }else if(state.stage==='chase'&&i){
+      const lead=i===1?.68:1.38;
+      patrolGoal.x+=bulletin.vx*lead;
+      patrolGoal.z+=bulletin.vz*lead;
+    }
+    advancePatrol(unit,dt,patrolGoal);
   }
   if(helicopter.visible){
     const angle=worldTime*.54;
@@ -4306,12 +4392,23 @@ function pursuit(dt,pos) {
     helicopter.position.z=T.MathUtils.damp(helicopter.position.z,goalZ,1.05,dt);
     helicopter.rotation.y=Math.atan2(helicopter.position.x-goalX,helicopter.position.z-goalZ);
     helicopter.userData.spin(worldTime);
-    if(scan&&helicopter.position.distanceTo(pos)<58&&clearLine(helicopter.position,pos))inSight=true;
+    if(scan&&helicopter.position.distanceTo(pos)<58&&identified(bulletin,actual,state.unseen,0,true)&&
+       !quay.indoor(pos.x,pos.z)&&clearLine(helicopter.position,pos))inSight=true;
   }
   const footGap=footResponse(dt,pos);
-  if(Number.isFinite(footGap))inSight=true;
-  if(scan&&inSight)lastSeen.copy(pos);
-  wanted.step(dt,{visible:inSight,near:distance<4.8||footGap<1.85,stopped:v.length()<1.2&&!boarding});
+  if(Number.isFinite(footGap)){inSight=true;distance=Math.min(distance,footGap);}
+  if(scan&&inSight){
+    if(state.stage==='search'||actual.label!==bulletin.label)dispatchNotice('Visual confirmed · '+actual.label,2);
+    lastSeen.copy(pos);bulletin=actual;sectorAt=0;
+    if(heat>=2&&!blockade&&worldTime>=blockAt&&actual.mode==='car')planBlock();
+  }
+  if(worldTime>=backupAt&&state.stage!=='search'){
+    backupAt=worldTime+3.5;
+    dispatchPatrol(true);
+  }
+  const holding=state.hold;
+  wanted.step(dt,{visible:inSight,near:arrest||footGap<1.85,stopped:v.length()<1.2&&!boarding});
+  if(!holding&&state.hold)dispatchNotice(travel==='foot'?'Police · “Hands up! Stay there!”':'Police · “Switch off the engine!”',1.5);
   if(state.stage==='caught')return endPursuit(false);
   if(state.stage==='clear'){
     const shopCase=!!robbery;
@@ -4336,7 +4433,7 @@ function pursuit(dt,pos) {
   if(!scan)return;
   const searching=state.stage==='search';
   write(get('phase'),(searching?'SEARCH  ':'PURSUIT  ')+stars(heat));
-  write(get('objective'),state.hold?'Patrol closing in':searching?'Stay out of sight':'Lose the patrol');
+  write(get('objective'),state.hold?'Under arrest · '+Math.floor(state.hold/1.6*100)+'%':searching?'Searching · '+bulletin.label:blockade?.ready?'Roadblock · '+blockade.name:'Lose the patrol');
   write(get('detail'),state.hold?'Island phone · Surrender for half the fine':searching?
     Math.ceil(5.5+heat-state.unseen)+' s to reduce heat':inSight?(Number.isFinite(distance)?Math.round(distance)+' m from patrol':'Air patrol overhead'):'Responding to last report');
   get('progress').style.width=Math.round(state.progress*100)+'%';
@@ -5275,6 +5372,9 @@ function hud() {
   }
   document.body.classList.toggle("pursuitActive",mode==="chase");
   for(const {car} of police) if(car.visible) dot(car.position.x,car.position.z,mode==='chase'?'#ff775c':'#72caff',3.1);
+  if(mode==='chase'&&wanted.s.stage==='search')dot(lastSeen.x,lastSeen.z,'#ffcf68',4);
+  if(blockade)dot(blockade.x,blockade.z,blockade.ready?'#ff3434':'#f7bd48',5);
+  if(quayOfficer?.visible)dot(quayOfficer.position.x,quayOfficer.position.z,'#ff775c',3);
   if(helicopter.visible) dot(helicopter.position.x,helicopter.position.z,'#ffb68a',4.1);
   get('airSupport').hidden=!helicopter.visible;
   tripHud();quayHud();

@@ -69,3 +69,61 @@ export function localCaller(crowd,point,kind,time,injured=null){
   }
   return caller;
 }
+
+// Dispatch snapshots contain no scene references or live velocity vectors.
+export function description(mode,label,outfit,velocity){
+  const moving=mode!=='foot';
+  const clothes=['original outfit','ochre','jade','indigo','Adire'][outfit]||'original outfit';
+  return {mode,label:moving?label:'On foot · '+clothes,outfit,
+    vx:velocity.x,vz:velocity.z};
+}
+export function identified(report,actual,unseen,distance,air=false){
+  if(!report||unseen<1.5)return true;
+  if(report.mode===actual.mode&&report.label===actual.label)return true;
+  // An aircraft can follow a switch it observed, but cannot identify a new driver.
+  if(air)return false;
+  return distance<=(actual.mode==='foot'&&report.outfit===actual.outfit?14:7);
+}
+export function sector(report,index,age){
+  const speed=Math.hypot(report.vx,report.vz);
+  const heading=Math.atan2(report.vx,report.vz);
+  const sweep=Math.floor(age/3);
+  const angle=heading+[0,1.38,-1.38,Math.PI][index%4]+sweep*.63;
+  const radius=(index?21:10)+sweep*5+Math.min(20,speed*.92);
+  return {x:Math.sin(angle)*radius,z:Math.cos(angle)*radius};
+}
+export function canDetain(gap,sight,speed,vertical){
+  return sight&&gap<5.4&&speed<3.8&&Math.abs(vertical)<2;
+}
+
+// Project onto actual road centre lines. Reject crossing streets, footpaths,
+// roads behind the sighting and segments too narrow for a sideways car.
+export function checkpoint(nodes,roads,p,report){
+  const speed=Math.hypot(report.vx,report.vz);
+  if(report.mode!=='car'||speed<7)return null;
+  const ux=report.vx/speed,uz=report.vz/speed;
+  const range=Math.min(112,Math.max(66,speed*4.4));
+  const tx=p.x+ux*range,tz=p.z+uz*range;
+  let best=Infinity,result=null;
+  for(const [kind,name,width,ids] of roads){
+    if(width<5||['pedestrian','footway','steps','path','cycleway'].includes(kind))continue;
+    for(let i=1;i<ids.length;i++){
+      const [ax,az]=nodes[ids[i-1]],[bx,bz]=nodes[ids[i]];
+      const dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+      if(len<1)continue;
+      const dot=(ux*dx+uz*dz)/len;
+      if(Math.abs(dot)<.78)continue;
+      const t=Math.max(0,Math.min(1,((tx-ax)*dx+(tz-az)*dz)/(len*len)));
+      const x=ax+dx*t,z=az+dz*t;
+      const ahead=(x-p.x)*ux+(z-p.z)*uz;
+      const side=Math.abs((x-p.x)*uz-(z-p.z)*ux);
+      if(ahead<54||ahead>130||side>12)continue;
+      const score=Math.abs(range-ahead)+side*3+30*(1-Math.abs(dot));
+      if(score>=best)continue;
+      best=score;
+      result={x,z,name:name||'junction',yaw:Math.atan2(dx,dz)+Math.PI/2,
+        dx:Math.sign(dot)*dx/len,dz:Math.sign(dot)*dz/len};
+    }
+  }
+  return result;
+}
