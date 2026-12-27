@@ -1,3 +1,4 @@
+import {friendships} from '/friendships.mjs';
 import {setTask} from '/daily.js';
 import {marketLayout,streetMarket} from '/market.js';
 import {exchange} from '/face.mjs';
@@ -353,12 +354,27 @@ const waterfrontLocals=[
 ];
 for(const [name,x,z,line] of waterfrontLocals)workplaces.push({name,x:linkX+x,z,yaw:x<0?Math.PI:0,line});
 const layout=marketLayout(workplaces,freeWork);
+// Give walkers on two quieter routes a crossing path without moving existing contacts.
+for(const [local,name,castId,line] of [
+  ['Ife','Yemiola',4,'I’m going down to the water before work.'],
+  ['Titi','Chuka',1,'My brother’s flying in. I hope I’m at the right terminal.']
+]){
+  const base=workplaces.find(w=>w.name===local);
+  if(!base)continue;
+  for(let i=0;i<12;i++){
+    const yaw=i*Math.PI/6,dx=Math.sin(yaw),dz=Math.cos(yaw);
+    if(![.6,1.2,1.8,2.4,3].every(d=>freeWork(base.x+dx*d,base.z+dz*d)))continue;
+    workplaces.push({x:base.x+dx*3,z:base.z+dz*3,yaw,name,castId,line,socialId:'neighbour-'+name});
+    break;
+  }
+}
 const crowd=makeCrowd(scene,spawn,blocked,options=>{
   const streetCast=[1,0,6,4,5,null,7,9,8,1,null,4,5,0,6];
   const template=options.index>=19?cast[workplaces[options.index-16]?.castId??(options.index-19)%6]??resident??tomi:options.young?tomi??resident:cast[streetCast[options.index]??[2,5,3][options.index-16]]??resident??tomi;
   return template?.userData.civilian?.(options);
 },workplaces);
-const market=streetMarket(layout);
+const social=friendships({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)});
+const market=streetMarket(layout,social);
 const customer=workplaces.find(w=>w.role==='customer')?.person;
 if(customer){
   customer.vendor=workplaces.find(w=>w.role==='vendor').person;
@@ -752,6 +768,7 @@ for(const [offset,style,color] of [[24,'car',0xd1c5b4],[178,'bus',0xf2ac13],[308
 }
 const neighbours=streetMemory({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)});
 function recogniseLead(){
+  social.connect(crowd,market?.group,driverId());
   for(const p of crowd)if(p.socialId!=null&&p.socialId!==0){
     neighbours.connect(p,driverId());
     p.mind.waryUntil=p.mind.visits=p.mind.helloUntil=0;
@@ -1206,7 +1223,7 @@ function resetCrashes(){
   for(const panel of panels){
     panel.group.visible=true;panel.broken=false;panel.work=0;
   }
-  market?.reset();
+  social.reset();market?.reset();
   nextScan=0;talkingTo=null;currentCall=null;nextCall=0;
   for(const person of crowd){
     resetMind(person);
@@ -2439,7 +2456,7 @@ function updateChoices(p){
   standing.hidden=chatChoices.hidden=false;
   standing.textContent=status;
   standing.dataset.status=status;
-  checkIn.textContent=status==='Wary'?'2 · Apologise':'2 · How’s your day?';
+  checkIn.textContent=status==='Wary'?'2 · Apologise':social.canHelp(p)?'2 · Talk it out':p.bond.state.hurt?'2 · Are we okay?':'2 · How’s your day?';
   waterSale.textContent='1 · Buy cold water · ₦'+(status==='Trusted'?5:10);
 }
 function chatReady(){
@@ -2453,8 +2470,12 @@ checkIn.onclick=()=>{
   let line;
   if(p.bond.apologise()){
     p.mind.waryUntil=0;
-    line='I hear you. Just take it easy next time, abeg.';
+    line=p.trait==='reserved'?'I hear you. Give me a little time, abeg.':p.trait==='direct'?'I accept. Show me you mean it.':'I hear you. Just take it easy next time, abeg.';
     waterSale.hidden=!waterAvailable(p);
+  }else if(social.canHelp(p)){
+    line=social.help(p);
+  }else if(p.bond.state.hurt){
+    line=p.bond.reassure(save.minute);
   }else{
     const prior=p.bond.status;
     line=(save.minute<360||save.minute>=1200||p.bond.checkIn(save.minute))?smallTalk(p,save.minute):'We just caught up! Come find me later and we’ll talk some more.';
@@ -2519,7 +2540,8 @@ function talk() {
   get('speaker').textContent=person.name;
   get('dialogue').textContent=greeting(person,worldTime,save.minute,save.playerName);
   if(person.bond){
-    const line=recollection(person,save.playerName);
+    const line=person.bond.status==='Wary'||person.bond.state.hurt?recollection(person,save.playerName):
+      social.recall(person)??recollection(person,save.playerName);
     const shop=['vendor','hawker'].includes(person.role);
     if(line&&(person.bond.status==='Wary'||(!person.stall?.broken&&
       (!shop||onDuty(person,save.minute))&&person.mind.waryUntil<=worldTime&&!(person.mind.incident?.until+8>worldTime)))){
@@ -3609,6 +3631,8 @@ function simulation(dt,poseDT=dt) {
   crashes.update(dt,travel==='car'?vehicleFootprint(player.position.x,player.position.z,yaw,currentSpec().style):null,v,player.position.y);
   monitor.mark("physics");
   market?.update(dt,worldTime,save.minute,player.position,speech.hidden?null:talkingTo);
+  social.update(dt,worldTime,player.position,speech.hidden?null:talkingTo,
+    (x,z,r)=>blocked(x,z,r)||touchesCar(x,z,r)||touchesCycle(x,z,r));
   const updated=updateCrowd(crowd,worldTime,dt,(x,z,radius)=>blocked(x,z,radius)||touchesCar(x,z,radius)||touchesCycle(x,z,radius)||
     (travel==='foot'&&player.position.y<1.45&&touchesPlayer((px,pz)=>Math.hypot(px-x,pz-z)<radius+pedestrianRadius)),
   player.position,scanStreet(),groundHeight,save.minute,speech.hidden?null:talkingTo,software?87:150);

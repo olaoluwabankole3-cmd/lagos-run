@@ -83,12 +83,17 @@ function decide(person,cars,player,time,minute,talking){
   }
   const e=m.incident;
   if(e?.until>time){
-    if(e.panic&&distance(p,e)<10)return act('flee',heading(e,p),3.05);
+    const fear=person.trait==='reserved'?1.2:person.trait==='direct'?.94:1;
+    if(e.panic&&distance(p,e)<10*fear)return act('flee',heading(e,p),3.05*fear);
     return act('watch',heading(p,e),0);
   }
   if(!talking&&person.waiting&&distance(p,person.route[0])>.45)
     return act('returning',heading(p,person.route[0]),1.25);
   if(talking||person.waiting)return act(talking?'chat':'waiting',heading(p,player),0);
+  if(m.encounter){
+    const approach=distance(p,m.encounter)>1.83;
+    return act(approach?'approaching':'social',heading(p,m.encounter),approach?person.speed:0);
+  }
   if(m.horn?.until>time&&m.speed<.3)return act('looking',heading(p,m.horn),0);
   if(m.errand){
     const {goal,activity,look}=m.errand;
@@ -247,24 +252,35 @@ export function streetMemory(storage){
       try{old=JSON.parse(storage.getItem(key))}catch{}
       const count=k=>Number.isSafeInteger(old?.[k])&&old[k]>=0?old[k]:0;
       const record={visits:count('visits'),sales:count('sales'),shifts:count('shifts')&7,
+        hurt:incidents.includes(old?.hurt)?old.hurt:null,helped:old?.helped===true,
         incident:incidents.includes(old?.incident)?old.incident:null};
       const save=()=>{try{storage.setItem(key,JSON.stringify(record))}catch{}};
       records.set(key,{
         get state(){return {...record}},
         get status(){
           if(record.incident)return 'Wary';
+          if(record.hurt)return record.visits?'Met':'New face';
           if(record.sales>=2||[3,5,6,7].includes(record.shifts))return 'Trusted';
-          return record.shifts||record.sales?'Familiar':record.visits?'Met':'New face';
+          return record.shifts||record.sales||record.helped?'Familiar':record.visits?'Met':'New face';
         },
         meet(){record.visits++;save()},
         buy(){record.sales++;save()},
         remember(kind){
           if(!incidents.includes(kind)||kind===record.incident)return;
-          record.incident=kind;record.shifts=0;record.sales=0;save();
+          record.incident=kind;record.helped=false;record.hurt=null;record.shifts=0;record.sales=0;save();
         },
         apologise(){
           if(!record.incident)return false;
-          record.incident=null;save();return true;
+          record.hurt=record.incident;record.incident=null;save();return true;
+        },
+        support(){record.helped=true;save()},
+        reassure(minute){
+          if(!record.hurt||record.incident)return;
+          if(!this.checkIn(minute))return 'Let’s give it some time. Come back later.';
+          if(person.trait==='reserved'&&![3,5,6,7].includes(record.shifts))
+            return 'I’m still a little shaken. Thanks for checking on me.';
+          record.hurt=null;save();
+          return 'We’re okay. I appreciate you coming back to ask.';
         },
         checkIn(minute){
           const bit=minute<600?1:minute<900?2:4;
@@ -279,13 +295,18 @@ export function streetMemory(storage){
   return {connect};
 }
 export function recollection(person,name){
-  const {incident,visits,sales}=person.bond.state;
+  const {incident,visits,sales,hurt,helped}=person.bond.state;
   if(incident==='takeover')return 'I saw you pull that driver out. What happened there?';
   if(incident==='crash')return 'I remember that crash. I still look twice before I cross here.';
   if(incident==='alarm')return 'You had everybody running that day. I haven’t forgotten.';
+  if(hurt)return 'I know you apologised. '+(hurt==='crash'?'That crash still plays on my mind.':hurt==='takeover'?'I still wonder what happened to that driver.':'I still jump when I hear a loud noise.');
+  if(helped&&visits%2)return 'Thanks for listening, '+name+'. We’ve talked it through.';
   if(!visits)return;
   if(sales)return 'Welcome back, '+name+'. How was that last bottle? Cold enough?';
   if(person.bond.status==='Trusted')return 'Ah, '+name+'! Come, I’ve been meaning to catch up with you.';
+  if(person.trait==='reserved')return 'Oh, hi '+name+'. I remember you.';
+  if(person.trait==='direct')return name+', how far? I’ve only got a minute.';
+  if(person.trait==='caring')return 'Welcome back, '+name+'. Have you eaten?';
   return 'Good to see you again, '+name+'. How your side?';
 }
 export function smallTalk(person,minute){

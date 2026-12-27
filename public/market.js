@@ -95,14 +95,14 @@ const orders=[
   ['One bottle, abeg.','Ten naira. Safe journey, o.']
 ];
 
-function line(actor,listener,text,others=[]){
-  const motion=exchange(actor.avatar,listener.avatar,text,'','',others.map(p=>p.avatar));
+function line(actor,listener,text,others=[],tone=''){
+  const motion=exchange(actor.avatar,listener.avatar,text,tone,'',others.map(p=>p.avatar));
   actor.mind.line=text;
   return {tick(dt){motion.tick(dt);return motion.track.time>=motion.track.duration},
     stop(){if(actor.mind.line===text)actor.mind.line=null;motion.stop()}};
 }
 
-export function streetMarket(layout){
+export function streetMarket(layout,social){
   if(!layout?.vendor.person||layout.buyers.some(w=>!w.person))return null;
   const vendor=layout.vendor.person,people=layout.buyers.map(w=>w.person);
   const group=layout.friends.map(w=>w.person).filter(Boolean);
@@ -111,7 +111,7 @@ export function streetMarket(layout){
   vendor.managed=true;
   for(const p of group)p.socialId="broad-"+p.name;
   for(const p of people){p.vendor=vendor;p.socialId=p.name==='Nneka'?'customer':'customer-'+p.name}
-  let order,leaving,stage,sale,dialog,round,turn,pause,receipt,active;
+  let current,order,leaving,stage,sale,dialog,round,turn,pause,receipt,active;
   const members=[vendor,...people,...group];
   function cancelSale(){
     sale?.voice?.stop();
@@ -123,7 +123,7 @@ export function streetMarket(layout){
   }
   function reset(){
     cancelSale();dialog?.stop();dialog=null;
-    order=people.slice();leaving=null;stage=0;round=turn=receipt=0;pause=.7;active=false;
+    current=null;order=people.slice();leaving=null;stage=0;round=turn=receipt=0;pause=.7;active=false;
     for(const p of members){p.mind.errand=null;p.mind.purchase=null;p.mind.line=null}
     vendor.buyer=order[0];
   }
@@ -178,8 +178,15 @@ export function streetMarket(layout){
       }
     }
     if(group.length!==3)return;
-    const story=stories[round%stories.length];
-    const [text,index]=story[turn],who=group[index],to=group[(index+1)%3];
+    const fallback=stories[round%stories.length];
+    const story=social?.story(fallback)??fallback;
+    if(story!==current){
+      dialog?.stop();dialog=null;turn=0;current=story;
+    }
+    const [text,index,tone]=story[turn],who=group[index];
+    const next=story[(turn+1)%story.length][1];
+    const other=next===index?(index+1)%3:next;
+    const to=group[other];
     for(const p of group)direct(p,p,'social',pos(p===who?to:who));
     if(group.some(p=>!at(p,p)||!safe(p,time)||p===speaker)){
       dialog?.stop();dialog=null;pause=1.1;return;
@@ -187,9 +194,9 @@ export function streetMarket(layout){
     if(dialog){
       if(dialog.tick(dt)){
         dialog.stop();dialog=null;pause=.42;
-        if(++turn===story.length){turn=0;round++;pause=4+round%3}
+        if(++turn===story.length){social?.finish(story);turn=0;round++;pause=social?.canHelp(group[0])?24:5+round%3}
       }
-    }else if((pause-=dt)<=0)dialog=line(who,to,text,[group[(index+2)%3]]);
+    }else if((pause-=dt)<=0)dialog=line(who,to,text,[group[3-index-other]],tone);
   }
   return {update,reset,group,people,vendor,get sales(){return receipt}};
 }
