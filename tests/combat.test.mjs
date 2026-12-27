@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {begin,fighter,tickFight,impact,pose,facing} from '../public/combat.mjs';
+import {initiative,contactLoad,evasive,begin,fighter,tickFight,impact,pose,facing} from '../public/combat.mjs';
 
 function advance(f,n,guard=false,player=true){
   const events=[];
@@ -109,4 +109,35 @@ test('swept shoves stop at thin barriers and slide further on wet ground',async(
   assert.ok(run(4,1/120).x>run(5.1,1/120).x);
   const stopped=run(5.1,.3,true);
   assert.ok(stopped.x<=.55&&stopped.hit.contact==='metal'&&stopped.hit.speed>1);
+});
+
+test('a committed opponent owns the exchange and a fresh partner can rotate in',()=>{
+  const first={...fighter(),team:true,ready:25,distanceToLead:1,last:0,next:0};
+  const next={...first,distanceToLead:1.4};
+  assert.equal(initiative([first,next],5),first);
+  begin(first,'swing',first);
+  assert.equal(initiative([first,next],5),null);
+  advance(first,112,false,false);
+  assert.ok(first.ready>23);
+  first.last=5;
+  assert.equal(initiative([first,next],6),next);
+  next.exposed=7;
+  first.stun=.25;
+  assert.equal(initiative([first,next],6),null);
+});
+test('incoming momentum, stamina, injury and blocking affect the reaction',()=>{
+  const hard=contactLoad(true,false,1,3,.5);
+  const glancing=contactLoad(false,false,1,-3,0);
+  const protectedHit=contactLoad(true,true,1,3,.5);
+  assert.ok(hard.speed>glancing.speed&&hard.strain>glancing.strain);
+  assert.ok(protectedHit.blocked&&protectedHit.speed===0&&protectedHit.strain<hard.strain);
+  assert.equal(contactLoad(true,true,.01,3,.5).blocked,false);
+});
+test('backsteps have a limited timing window and disarms consume energy once',()=>{
+  const f=fighter();begin(f,'dodge',f);f.back=true;
+  assert.equal(evasive(f),false);advance(f,20);
+  assert.ok(evasive(f)&&pose(f).back>.9&&!pose(f).duck);
+  advance(f,30);assert.equal(evasive(f),false);
+  begin(f,'strip',f);assert.deepEqual(advance(f,65),['strip']);
+  assert.ok(Math.abs(f.energy-.82)<1e-6);
 });

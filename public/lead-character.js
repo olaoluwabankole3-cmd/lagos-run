@@ -1127,7 +1127,7 @@ function combatRig(actor){
         });
       }
     }
-    bend(torso,-.09-.17*reach-.28*Math.abs(duck)+.31*shock+.086*kick-.14*grip-.12*p.push-.18*p.low+.07*slip,turn,-.39*duck-.13*p.turn);
+    bend(torso,-.09-.17*reach-.28*Math.abs(duck)+.24*p.back+.31*shock+.086*kick-.14*grip-.12*p.push-.18*p.low+.07*slip,turn,-.39*duck-.13*p.turn);
     bend(head,.07+.12*shock,-turn*.63,.16*duck);
     for(const {sign,bones} of arms){
       const [upper,lower,wrist]=bones;
@@ -1138,6 +1138,7 @@ function combatRig(actor){
       let y=mix(1.33+.14*guard+(p.height-1.33)*ext-.08*load,1.425+.108*kick-reload*(sign<0?.46:.18),armed)-.17*Math.abs(duck);
       let z=mix(mix(-.32+.117*guard+.15*load+.053*sign,.285-p.distance,ext),-.57+.1*kick+.31*reload,armed);
       const arc=sign===hand?p.hook:0;
+      x-=sign*.17*p.strip;z-=.28*p.strip;y+=.076*p.strip;
       x+=sign*(.21*arc-.038*pressure+.033*slip);
       y+=(1-ext)*(.06*pressure+sign*.076*slip);
       z+=.09*arc-.04*slip;
