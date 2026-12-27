@@ -1,3 +1,4 @@
+import {condition,strike,integrateJoint} from './condition.mjs';
 import * as T from '/three.module.js';
 import {clamp,surfaces,launchVelocity} from '/impacts.mjs';
 import {circleTouches,moveWithCollision} from '/collision.js';
@@ -234,25 +235,35 @@ export function pedestrianPhysics(scene,blocked,ground,touchesCar,clearBodies){
     const kick=launchVelocity(speed,offset,side);
     const shadow=shadows.pop()??makeContactShadow(1.22,1.63,.67);
     scene.add(shadow);
+    const actor=person.rig??avatar;
+    const body=condition(actor);
+    if(!person.rig)body.controlled=false;
+    strike(body,speed,side,!kick.fall);
     const joints=[];
     for(const [name,angle,twist] of [
       ['spine03',-.48,.12],['neck01',.43,-.17],['upperarm01L',-.74,.81],
       ['upperarm01R',.68,-.97],['lowerarm01L',.47,-.41],['lowerarm01R',.9,.67],
-      ['upperleg01L',.34,-.24],['upperleg01R',-.32,.18]
+      ['upperleg01L',.34,-.24],['upperleg01R',-.32,.18],
+      ['lowerleg01L',.32,.16],['lowerleg01R',.28,-.21]
     ]){
-      const bone=avatar.getObjectByName(name);
+      const bone=actor.getObjectByName(name);
       if(bone){
         const long=/arm|leg/.test(name),factor=long?1:.43;
         const gait=avatar.userData.stride??0;
         const phase=Math.sin(gait*Math.PI*2+(name.endsWith('L')?Math.PI:0));
-        joints.push({bone,base:new T.Quaternion(),angle,twist,bend:0,
+        const parent=name.startsWith('lower')?joints.find(j=>j.bone.name===name.replace('lower','upper')):joints[0];
+        joints.push({bone,parent,limit:long?.58:.23,base:new T.Quaternion(),angle,twist,bend:0,
           rate:factor*(angle+phase*.4)*Math.min(speed,20)*.48,
           spring:long?76:145,damping:long?8:15});
       }
     }
-    const state={joints,shadow,t:0,heading,side,up:kick.up,lift:0,floor:pos.y,stage:'flight',
+    // Keep the contact patch under the actual spine during the prone
+    // transition, including when the actor is facing across the impact.
+    const torso=actor.getObjectByName('spine01');
+    const lift=person.air??0,up=kick.up+Math.max(0,person.vertical??0)*.5;
+    const state={joints,torso,actor,body,shadow,t:0,heading,side,up,lift,floor:pos.y-lift,stage:'flight',
       vx:dx*kick.forward-dz*kick.side,vz:dz*kick.forward+dx*kick.side,fall:kick.fall,
-      duration:Math.max(.26,2*kick.up/9.81),speed,start:pos.clone(),yaw:avatar.rotation.y,groundTime:0};
+      duration:Math.max(.26,(up+Math.sqrt(up*up+19.62*lift))/9.81),speed,start:pos.clone(),yaw:avatar.rotation.y,groundTime:0};
     active.set(person,state);
     person.reacting=true;avatar.visible=true;
     avatar.rotation.order='YXZ';
@@ -266,9 +277,11 @@ export function pedestrianPhysics(scene,blocked,ground,touchesCar,clearBodies){
     clearOffsets(s);
     const a=person.avatar;
     if(reset)a.position.copy(s.start);
-    a.rotation.set(0,reset?s.yaw:s.heading,0);
+    a.rotation.set(0,reset||!s.fall?s.yaw:s.heading,0);
     if(person.speed!==undefined) person.yaw=a.rotation.y;
-    a.userData.react?.(0,0,0,'Idle',0,true);
+    if(person.mind){person.mind.speed=0;person.mind.think=0;}
+    if(person.rig)a.rotation.y=s.yaw;
+    s.actor.userData.react?.(0,0,0,'Idle',0,true);
     s.shadow.removeFromParent();shadows.push(s.shadow);
     person.reacting=false;active.delete(person);
   }
@@ -277,21 +290,21 @@ export function pedestrianPhysics(scene,blocked,ground,touchesCar,clearBodies){
       const a=p.avatar,pos=a.position;
       clearOffsets(s);
       s.t+=dt;
-      const animate=a.userData.react??a.userData.animate;
+      const animate=s.actor.userData.react??s.actor.userData.animate;
       const escaping=touchesCar(pos.x,pos.z,.38);
       if(s.stage==='flight'){
         const hit=moveWithCollision(pos,s.vx*dt,s.vz*dt,(x,z)=>!blocked(x,z,.24));
-        for(const j of s.joints){
-          if(hit.hitX||hit.hitZ)j.rate+=clamp((hit.hitX?s.vx:s.vz)*j.twist*.21,-4,4);
-          j.rate-=(j.spring*j.bend+j.damping*j.rate)*dt;
-          j.bend=clamp(j.bend+j.rate*dt,-.42,.42);
-        }
+        const shock=clamp((hit.hitX?s.vx:hit.hitZ?s.vz:0)*.42,-6,6);
         if(hit.hitX)s.vx*=-.18;
         if(hit.hitZ)s.vz*=-.18;
-        s.floor=ground(pos.x,pos.z);
+        const floor=ground(pos.x,pos.z,s.floor);
+        s.lift+=s.floor-floor;
+        s.floor=floor;
         s.up-=9.81*dt;
         s.lift=Math.max(0,s.lift+s.up*dt);
         const onGround=s.lift<=0;
+        const contact=onGround&&s.up<-.5?Math.min(6,-s.up):0;
+        for(const j of s.joints)integrateJoint(j,dt,shock+contact,j.parent?.bend??0,onGround);
         if(onGround){
           if(s.up<-3.6&&!s.bounced){s.up*=-.17;s.bounced=true;}
           else s.up=0;
@@ -305,7 +318,9 @@ export function pedestrianPhysics(scene,blocked,ground,touchesCar,clearBodies){
         const spin=s.fall?Math.sin(u*Math.PI):0;
         const scale=clamp(s.speed/13);
         const pitch=scale*spin*(u*1.5-.69),bank=s.side*spin*scale*.88;
-        a.rotation.set(pitch,s.heading+s.side*.57*spin,bank,'YXZ');
+        const delta=Math.atan2(Math.sin(s.heading-s.yaw),Math.cos(s.heading-s.yaw));
+        const turn=p.rig||!s.fall?0:T.MathUtils.smoothstep(u,0,.82);
+        a.rotation.set(pitch,s.yaw+delta*turn+s.side*.57*spin,bank,'YXZ');
         pos.y=s.floor+s.lift+spin*scale*.13;
         if(s.fall) {
           if(u<.52)animate(time,0,dt,'Jump',0,false,.22+.57*u);
@@ -313,15 +328,16 @@ export function pedestrianPhysics(scene,blocked,ground,touchesCar,clearBodies){
           // Follow-through is strongest during flight and decays before
           // contact so the support forearms can settle onto the floor.
           const swing=scale*spin*(1-T.MathUtils.smoothstep(u,.54,.95));
-          if(swing>0){
+          const settle=Math.exp(-9*s.groundTime);
+          if(swing>0||settle>.01){
             for(const joint of s.joints){
               joint.base.copy(joint.bone.quaternion);
-              joint.bone.rotateX((joint.angle*swing+joint.bend*spin)*s.side);
+              joint.bone.rotateX((joint.angle*swing+joint.bend*settle)*s.side);
               joint.bone.rotateZ(joint.twist*swing);
             }
             s.posed=true;
           }
-        }else animate(time,0,dt,'Pivot',s.side);
+        }else animate(time,Math.min(1.75,Math.hypot(s.vx,s.vz)),dt,'Walk',s.side*.38);
       }else{
         pos.y=s.floor;
         if(escaping){
@@ -330,27 +346,37 @@ export function pedestrianPhysics(scene,blocked,ground,touchesCar,clearBodies){
           const advance=(x,z)=>!blocked(x,z,.26);
           const r=moveWithCollision(pos,vx*dt*1.6,vz*dt*1.6,advance);
           if(r.hitX||r.hitZ)s.side*=-1;
-          s.floor=ground(pos.x,pos.z);
+          s.floor=ground(pos.x,pos.z,s.floor);
         }
         s.rest=(s.rest??0)+dt;
-        if(s.stage==='rest'&&!escaping&&s.rest>(s.fall?.62+clamp(s.speed/24):.12)){
+        if(s.stage==='rest'&&!escaping&&s.rest>(s.fall?.48+clamp(s.speed/24)+s.body.hurt*.57:.12)){
           s.stage='recover';s.rest=0;
         }
         if(!s.fall){
           animate(time,0,dt,'Idle');
           if(s.stage==='recover')release(p,s,false);
         }else if(s.stage==='rest')animate(time,0,dt,'Prone');
-        else if(s.rest<.72)animate(time,0,dt,'GoProne',0,false,1-s.rest/.72);
-        else if(s.rest<.92)animate(time,0,dt,'Crouch');
-        else if(s.rest<1.25)animate(time,0,dt,'Idle');
-        else if(!escaping)release(p,s,false);
+        else{
+          // Push up, pause on one knee, then transfer weight onto the feet.
+          if(escaping){s.stage='rest';s.rest=0;continue}
+          const t=s.rest/(1+.56*s.body.hurt);
+          if(t<.74)animate(time,0,dt,'GoProne',0,false,1-T.MathUtils.smoothstep(t,0,.74));
+          else if(t<1.03)animate(time,0,dt,'Crouch');
+          else if(t<1.44)animate(time,0,dt,'Idle');
+          else release(p,s,false);
+        }
       }
       if(s.lift<1.47)clearBodies(pos,s);
-      s.shadow.position.set(pos.x,s.floor+.029,pos.z);
-      s.shadow.rotation.y=s.heading;
-      s.shadow.scale.z=s.fall?2.39:1.6;
-      s.shadow.material.opacity=.68/(1+s.lift);
+      if(!p.reacting)continue;
+      const patch=s.shadow.position;
+      if(s.torso)s.torso.getWorldPosition(patch);else patch.copy(pos);
+      const flat=s.fall?1-T.MathUtils.smoothstep(patch.y-s.floor,.31,.94):0;
+      patch.lerp(pos,.35+.65*(1-flat));
+      patch.y=s.floor+(s.floor===0?.095:.04);
+      s.shadow.rotation.y=a.rotation.y;
+      s.shadow.scale.set(1.17*a.scale.x,1,(1.29+1.23*flat)*a.scale.x);
+      s.shadow.material.opacity=(.61+.31*flat)/(1+s.lift);
     }
   }
-  return {launch,update,active,reset(){for(const [p,s] of active)release(p,s,true);}};
+  return {launch,update,active,cancel(p){if(active.has(p))release(p,active.get(p),false)},reset(){for(const [p,s] of active)release(p,s,true);}};
 }

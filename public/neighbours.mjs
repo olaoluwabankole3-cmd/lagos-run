@@ -1,3 +1,4 @@
+import {condition,advanceBody,mobility} from './condition.mjs';
 // All clocks except the opening hours use simulation seconds, so pausing freezes memories.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const lunchStart=person=>700+Math.floor(person.phase*29)%95;
@@ -153,6 +154,10 @@ function decide(person,cars,player,time,minute,talking){
 }
 export function walkNeighbour(person,crowd,cars,player,time,dt,minute,talking,blocked,ground){
   const m=person.mind,p=person.avatar.position;
+  // Off-screen walkers still recover while pose updates are culled.
+  const body=condition(person.avatar);
+  body.controlled=true;
+  advanceBody(body,dt,m.speed??0);
   if(time>=m.think){
     decide(person,cars,player,time,minute,talking);
     m.think=time+.11+(person.phase%1)*.05;
@@ -179,7 +184,7 @@ export function walkNeighbour(person,crowd,cars,player,time,dt,minute,talking,bl
   const delta=turn(person.yaw,m.yaw+(urgent||!m.target?0:m.steer)),maxTurn=dt*(urgent?16:5.8);
   person.yaw+=Math.max(-maxTurn,Math.min(maxTurn,delta));
   person.avatar.rotation.y=person.yaw;
-  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target*pace*(m.hurry&&!urgent?1.55:1):0;
+  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target*pace*mobility(body)*(m.hurry&&!urgent?1.55:1):0;
   m.speed+=(target-m.speed)*(1-Math.exp(-dt*(urgent?18:9)));
   if(m.speed<.05)return 0;
   const step=m.speed*dt;

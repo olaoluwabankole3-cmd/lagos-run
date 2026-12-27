@@ -103,6 +103,7 @@ const files = new Map([
   ['/anton.ttf', ['public/anton.ttf', 'font/ttf']],
   ['/portrait.js', ['public/portrait.js', 'text/javascript']],
   ['/camera-rig.mjs', ['public/camera-rig.mjs', 'text/javascript']],
+  ['/condition.mjs', ['public/condition.mjs', 'text/javascript']],
   ['/waterfront.js', ['public/waterfront.js', 'text/javascript']],
   ['/boot.js', ['public/boot.js', 'text/javascript']],
   ['/game.js', ['public/game.js', 'text/javascript']],
@@ -176,6 +177,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/engine-preview.mp3','dist/engine-preview.mp3');
   await copyFile('docs/city-sound.mp3','dist/city-sound.mp3');
   await copyFile('docs/environment.mp4','dist/environment.mp4');
+  await copyFile('docs/recovery-motion.mp4','dist/recovery-motion.mp4');
   await cp("docs/light","dist/light",{recursive:true});
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');

@@ -1,3 +1,4 @@
+import {condition,advanceBody,stumble} from './condition.mjs';
 import {flutter} from './breeze.mjs';
 import {dailyRig} from '/daily.js';
 import {facialRig,socialCue} from '/face.mjs';
@@ -561,6 +562,8 @@ function animateCharacter(scene,animations,name) {
     }
     passing=MathUtils.clamp(angle*.57,-.47,.47);
   };
+  const shoulders=['upperarm01L','upperarm01R'].map(n=>scene.getObjectByName(n));
+  const shoulderBase=shoulders.map(b=>b?.quaternion.clone());
   let hasOffset=false,gestures,daily;
   let bank=0, lean=0, breath=0, previousSpeed=0;
   let current='Idle',blendDuration=.18,anticipation=0;
@@ -635,6 +638,7 @@ function animateCharacter(scene,animations,name) {
     gestures?.restore();
     daily?.restore();
     if(hasOffset) {
+      shoulders.forEach((b,i)=>b?.quaternion.copy(shoulderBase[i]));
       chest.quaternion.copy(chestBase);
       head.quaternion.copy(headBase);
       hasOffset=false;
@@ -649,6 +653,8 @@ function animateCharacter(scene,animations,name) {
       const support=contact ? .078+(p-.025)*.419/(contact-.025) : p;
       legs[i](support,(contact||name==='Walk')&&!snap?mix:0,lift);
     }
+    const body=condition(scene);
+    if(!body.controlled)advanceBody(body,dt,speed);
     const grounded=name==='Idle'||name==='Crouch'||name==='Pivot'||(name!=='Crawl'&&Boolean(gaitSpeed[name]));
     const accelerating=dt>0?(speed-previousSpeed)/dt:0;
     previousSpeed=speed;
@@ -666,18 +672,35 @@ function animateCharacter(scene,animations,name) {
       const glanceTarget=passing!=null&&name==='Walk'?passing:name==='Idle'?(passing??target):0;
       glanceYaw=MathUtils.damp(glanceYaw,engaged?0:glanceTarget,7,dt);
     }
+    if(chest&&head&&name==='Prone'){
+      chestBase.copy(chest.quaternion);headBase.copy(head.quaternion);
+      shoulders.forEach((b,i)=>b&&shoulderBase[i].copy(b.quaternion));
+      hasOffset=true;
+      const heave=(body.air-.45)*(.018+.037*body.effort);
+      chest.rotateX(heave);head.rotateX(-heave*.74);
+    }
     if(chest&&head&&grounded) {
       // Restore the original pose on the next tick even when a track is constant.
+      const brace=stumble(body);
+      const limp=body.hurt*(stride==null?.26:.56+.44*Math.sin(stride*2*Math.PI)*body.side);
+      const air=(body.air-.45)*(.042*breath+.094*body.effort);
+      shoulders.forEach((b,i)=>{
+        if(!b)return;
+        shoulderBase[i].copy(b.quaternion);
+        const sign=i?-1:1;
+        b.rotateZ(sign*(brace*.46+air*.46));
+        b.rotateX(brace*sign*body.side*.34+(sign===body.side?limp*.24:0));
+      });
       chestBase.copy(chest.quaternion);
       headBase.copy(head.quaternion);
       hasOffset=true;
       const load=movingBrace?Math.sin(Math.PI*phase)**2*(requested==='Land'?.155:.085):0;
-      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+breath*.026*Math.sin(clock*2.44)));
+      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+air-.24*brace-.11*body.effort-.13*limp));
       chest.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.39));
       head.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.61+glanceYaw));
-      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+breath*.014*Math.sin(clock*1.61)));
+      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+body.side*(.12*limp+.16*brace)+breath*.009*Math.sin(clock*1.61)));
       head.quaternion.multiply(offset.setFromAxisAngle(forward,-bank*.38));
-      head.quaternion.multiply(offset.setFromAxisAngle(across,breath*.021*Math.cos(clock*1.25)));
+      head.quaternion.multiply(offset.setFromAxisAngle(across,-.45*air+.11*brace+.05*body.effort));
       if(face?.nod)head.quaternion.multiply(offset.setFromAxisAngle(across,face.nod));
       const lineTime=face?.track?.sample?null:face?.track?.time;
       if(lineTime!=null){

@@ -1,3 +1,4 @@
+import {condition,advanceBody,mobility,strike,clearCondition} from '/condition.mjs';
 import {cameraRig,overhead} from '/camera-rig.mjs';
 import {setBreeze} from '/breeze.mjs';
 import {lagoonDrift} from '/flotsam.js';
@@ -526,7 +527,8 @@ let crouching=false, lastStep=null, soleNoise=null;
 const kneelDuration=.23,downDuration=kneelDuration+proneDuration;
 let prone=false,downTime=0,queuedMove='',clearanceHint=0,loadTime=0,loadDuration=0,leaping=false;
 const onFloor=()=>prone||downTime>0;
-const changingPose=()=>lift>0||loadTime>0||rollTime<rollDuration||landTime<landDuration;
+const leadFall={avatar:player,reacting:false};
+const changingPose=()=>leadFall.reacting||lift>0||loadTime>0||rollTime<rollDuration||landTime<landDuration;
 function setCrouch(low) {
   prone=false;
   queuedMove='';
@@ -1028,14 +1030,15 @@ function moveTraffic(record,dt) {
   }
   const box=vehicleFootprint(pose.x,pose.z,pose.yaw,record.style);
   const velocity={x:-box.s*pace,z:-box.c*pace};
-  if(!carSpaceIsFree(box,record.car,0,!!dt))return halt();
+  const roadY=groundHeight(box.x,box.z);
+  if(!carSpaceIsFree(box,record.car,roadY,!!dt,!!dt&&pace>.45))return halt();
   if(dt){
     if(panelNearby(box.x,box.z)&&streetContact(box,velocity)?.panel)return halt();
-    strikePeople(box,velocity,record.style,0,record.car);
+    strikePeople(box,velocity,record.style,roadY,record.car);
     record.actualSpeed=Math.hypot(velocity.x,velocity.z);
   }
   if(!rejoining)record.travel=next;
-  record.car.position.set(pose.x,groundHeight(pose.x,pose.z),pose.z);
+  record.car.position.set(pose.x,roadY,pose.z);
   record.car.rotation.y=pose.yaw;
   record.car.visible=true;
   record.car.userData.driveArt(dt,pace,0,pace<old||pace<.1?1:0);
@@ -1068,13 +1071,13 @@ function touchesCar(x,z,radius) {
 function touchesPeople(box,height=0) {
   return people().some(({avatar:person,reacting})=>!reacting&&Math.abs(person.position.y-height)<1.5&&circleTouches(box,person.position.x,person.position.z,person.scale.x*pedestrianRadius));
 }
-function carSpaceIsFree(box,model,height=0,ignorePeople=false) {
+function carSpaceIsFree(box,model,height=0,ignorePeople=false,live=false) {
   if(!ignorePeople&&touchesPeople(box,height)) return false;
   if(cycles.some(record=>{
     const target=record===cycle?player:record.model;
     return target!==model&&carNear(target,box.x,box.z,box.w+box.l)&&Math.abs(target.position.y-height)<1.5&&footprintsOverlap(box,carAt(target,record.style));
   })) return false;
-  if(travel==='foot'&&Math.abs(player.position.y-height)<1.5&&touchesPlayer((px,pz)=>circleTouches(box,px,pz,pedestrianRadius))) return false;
+  if((!live||boarding||crossing)&&travel==='foot'&&Math.abs(player.position.y-height)<1.5&&touchesPlayer((px,pz)=>circleTouches(box,px,pz,pedestrianRadius))) return false;
   if(model!==player&&travel==='car'&&Math.abs(player.position.y-height)<1.5&&footprintsOverlap(box,carAt(player,currentSpec().style))) return false;
   if(parked.visible&&footprintsOverlap(box,carAt(parked,garage[carIndex].style))) return false;
   return !traffic.some(record=>record.car!==model&&record.car.visible&&carNear(record.car,box.x,box.z,box.w+box.l)&&footprintsOverlap(box,carAt(record.car,record.style)))&&
@@ -1125,7 +1128,7 @@ function hullCanMove(record,x,z,heading) {
 }
 function carCanMove(model,style,x,z,heading,ignorePeople=false) {
   const body=vehicleFootprint(x,z,heading,style);
-  return !streetContact(body,{x:0,z:0})&&!crashes.propContact(body,{x:0,z:0})&&!cycling?.pierContact(body)&&footprintProbes(body,(px,pz)=>!blocked(px,pz,.08))&&carSpaceIsFree(body,model,0,ignorePeople);
+  return !streetContact(body,{x:0,z:0})&&!crashes.propContact(body,{x:0,z:0})&&!cycling?.pierContact(body)&&footprintProbes(body,(px,pz)=>!blocked(px,pz,.08))&&carSpaceIsFree(body,model,0,ignorePeople,ignorePeople&&style==='police');
 }
 let nextScan=0;
 const movingVehicles=[];
@@ -1216,7 +1219,7 @@ function shoreNear({x,z},time){
   return shoreFactor;
 }
 const crashes=createCrashEffects(scene,blenderCity?.city,cycling?.route,()=>audioContext,()=>audioRoad?.exterior,drift.splash);
-const reactions=pedestrianPhysics(scene,blocked,groundHeight,touchesCar,separateBody);
+const reactions=pedestrianPhysics(scene,blocked,supportedHeight,touchesCar,separateBody);
 function separateBody(pos,s){
   function push(model,style){
     if(!model.visible||Math.abs(pos.x-model.position.x)>5||Math.abs(pos.z-model.position.z)>5)return;
@@ -1245,6 +1248,7 @@ let spin=0,lastCrash=-10;
 function resetCrashes(){
   drift.reset();shoreTime=-1;
   settleCar();
+  for(const rig of [tomi,tare,avatar,...people().map(p=>p.avatar)])if(rig)clearCondition(rig);
   crashes.reset();reactions.reset();coasting.clear();streetProps.restore?.();
   for(const panel of panels){
     if(panel.work)panel.deform?.(null,0);
@@ -1262,7 +1266,9 @@ function resetCrashes(){
 
 function strikePeople(box,velocity,style,floor,model) {
   if(Math.hypot(velocity.x,velocity.z)<.06)return;
-  for(const person of people()){
+  const targets=people();
+  const exposed=travel==='foot'&&!boarding&&!crossing&&Math.abs(player.position.x-box.x)<6&&Math.abs(player.position.z-box.z)<6;
+  for(const person of exposed?[leadFall,...targets]:targets){
     const a=person.avatar,p=a.position;
     const radius=pedestrianRadius*a.scale.x,extent=box.l+box.w+radius;
     if(person.reacting||Math.abs(p.y-floor)>1.44||Math.abs(p.x-box.x)>extent||Math.abs(p.z-box.z)>extent)continue;
@@ -1273,12 +1279,22 @@ function strikePeople(box,velocity,style,floor,model) {
     const nx=length>.001?(contact.x-p.x)/length:-velocity.x/speed;
     const nz=length>.001?(contact.z-p.z)/length:-velocity.z/speed;
     const hit={...contact,nx,nz,kind:'person',mass:74*a.scale.x**2};
-    const result=resolveImpact(velocity,massOf(style),hit);
+    const result=resolveImpact(velocity,massOf(style),hit,person===leadFall?v:undefined);
     if(result.closing<.05)continue;
     if(model===carModel&&travel==='car'&&result.closing>2)life.reputation(driverId(),-Math.min(12,Math.ceil(result.closing/2)));
     if(result.closing>2){
       if(model===carModel)streetIncident(p,'crash',result.closing>10?2:1,false,person);
       else witness(crowd,p,worldTime,'crash');
+    }
+    if(person===leadFall){
+      if(result.closing<.45)continue;
+      leadFall.rig=avatar;
+      leadFall.air=lift;leadFall.vertical=speedUp;
+      resetFootMotion();lift=speedUp=0;v.set(0,0,0);
+      speech.hidden=true;
+      tracking.contact(0,true);
+      const stamina=life.profile(driverId());
+      stamina.energy=Math.max(0,stamina.energy-Math.min(.38,result.closing*.021));
     }
     reactions.launch(person,box,velocity,result.closing);
     velocity.x+=result.dx;velocity.z+=result.dz;
@@ -1350,7 +1366,7 @@ function tickCoasting(dt){
     for(let i=0;i<steps;i++){
       const x=pos.x+s.v.x*dt/steps,z=pos.z+s.v.z*dt/steps;
       const hull=vehicleFootprint(x,z,body.rotation.y,s.style);
-      if(travel==='foot'&&touchesPlayer((px,pz)=>circleTouches(hull,px,pz,pedestrianRadius))){
+      if((boarding||crossing)&&travel==='foot'&&touchesPlayer((px,pz)=>circleTouches(hull,px,pz,pedestrianRadius))){
         s.v.x=s.v.z=0;break;
       }
       const hit=sceneryHit(hull,s.v)??otherBody(hull,body,pos.y);
@@ -1402,6 +1418,8 @@ function driveSweep(dt,style,isBoat){
           get('progress').style.width=(event.fractured?100:100*hit.panel.work/surfaces[hit.panel.kind].breakKJ)+'%';
         }
         lastCrash=worldTime;
+        const deltaSpeed=Math.hypot(event.dx,event.dz);
+        if(deltaSpeed>7)strike(condition(avatar),deltaSpeed*.62,hit.nx*box.c-hit.nz*box.s,false);
         if(event.closing>3.5){
           // A deliberate strike on the isolated material test wall isn't a street incident.
           const trialStrike=impactTrial&&hit.panel===panels[0];
@@ -3180,7 +3198,26 @@ function drive(dt,gas,brake,input,hand,poseDT=dt) {
     crashes.trails(carModel,pos,yaw,speed,lateral,hand,weather.wetness,dt);
   }
 }
-// Use the two foot plants in the baked gait rather than a wall-clock timer.
+let lastBreath=0;
+function breathing(body){
+  const previous=lastBreath;
+  lastBreath=body.phase;
+  const inhale=previous>body.phase;
+  if(!inhale&&!(previous<.39&&body.phase>=.39))return;
+  if(body.effort<.39||!audioContext||audioContext.state!=='running'||!soleNoise)return;
+  const ctx=audioContext,at=ctx.currentTime;
+  const length=(inhale?.32:.49)/(.24+.52*body.effort);
+  const noise=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+  noise.buffer=soleNoise;noise.loop=true;noise.playbackRate.value=.86+body.effort*.25;
+  filter.type='bandpass';filter.Q.value=.82;
+  filter.frequency.setValueAtTime(inhale?1080:760,at);
+  filter.frequency.exponentialRampToValueAtTime(inhale?1560:410,at+length);
+  gain.gain.setValueAtTime(.00001,at);
+  gain.gain.linearRampToValueAtTime((body.effort-.38)*(inhale?.066:.097),at+length*.23);
+  gain.gain.exponentialRampToValueAtTime(.00001,at+length);
+  noise.connect(filter).connect(gain).connect(ctx.destination);noise.start(at);noise.stop(at+length);
+}
+// Use foot plants from the baked gait.
 function footContact(speed,landing=false) {
   tracking.contact(speed,landing);
   if(!audioContext||audioContext.state!=='running') return;
@@ -3208,6 +3245,7 @@ function footContact(speed,landing=false) {
   }
 }
 function resetFootMotion() {
+  if(leadFall.reacting)reactions.cancel(leadFall);
   setCrouch(false);
   downTime=clearanceHint=loadTime=loadDuration=0;
   leaping=false;
@@ -3222,14 +3260,18 @@ function resetFootMotion() {
 }
 function walk(dt,gas,brake,input,hand,poseDT=dt) {
   const pos=player.position;
+  if(leadFall.reacting){requestedJump=requestedRoll=false;return}
+  const health=condition(avatar);
+  const lastSpeed=v.length();
   const analog=stick.amount;
-  const sprint=(heldKey('ShiftLeft')||heldKey('ShiftRight')||analog>.83&&!crouching&&!onFloor())&&!winded;
+  const sprint=(heldKey('ShiftLeft')||heldKey('ShiftRight')||analog>.83&&!crouching&&!onFloor())&&!winded&&health.trip<=0;
   const rollDown=heldKey('KeyC');
   let jump=requestedJump||(hand&&!handWasDown);
   let roll=requestedRoll||(rollDown&&!rollWasDown);
   requestedJump=requestedRoll=false;
   handWasDown=Boolean(hand);
   rollWasDown=rollDown;
+  if(health.trip>0)jump=roll=false;
   if(onFloor()&&(jump||roll||sprint)) {
     if(prone) setCrouch(false);
     if(jump||roll) queuedMove=roll?'Roll':'Jump';
@@ -3294,7 +3336,10 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
     const stickPace=crouching||crawling?pace*Math.min(1,analog*2):
       analog<.45?footPace.walk*analog/.45:analog<.83?T.MathUtils.lerp(footPace.walk,footPace.run,(analog-.45)/.38):
       T.MathUtils.lerp(footPace.run,winded?footPace.run:footPace.sprint,(analog-.83)/.17);
-    const target=changing?0:analog?stickPace*Math.max(0,Math.cos(bearing)):gas*pace-brake*(crouching||crawling?pace:footPace.walk);
+    const desired=changing?0:analog?stickPace*Math.max(0,Math.cos(bearing)):gas*pace-brake*(crouching||crawling?pace:footPace.walk);
+    const target=desired*mobility(health);
+    if(!lift&&!changing&&!crawling&&walkSpeed>3.7&&desired<0&&weather.wetness>.55&&health.energy<.35&&health.lock<=0)
+      strike(health,2.1,walkTurn);
     const walking=Math.abs(walkSpeed)<=footPace.walk+.01&&Math.abs(target)<=footPace.walk;
     // Retain launch momentum in the air. Pulling back can trim the landing.
     const response=changing?24:lift>0?(brake?1.85:.48):target===0?(walking?11:16):9;
@@ -3306,6 +3351,13 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
     (x,z)=>onFloor()?crawlClear(x,z,floor,yaw):footSpaceIsFree(x,z,floor),!rolling&&!onFloor());
   v.set((pos.x-oldX)/dt,0,(pos.z-oldZ)/dt);
   if(rolling&&(hit.hitX||hit.hitZ)) rollLength=0;
+  if(!rolling&&!onFloor()&&!lift&&health.lock<=0&&(hit.hitX||hit.hitZ)){
+    const stopped=lastSpeed-v.length();
+    if(stopped>3.9){
+      strike(health,stopped*.81,hit.hitX?Math.sin(yaw):Math.cos(yaw));
+      walkSpeed*=.12;tracking.contact(0,true);
+    }
+  }
 
   if(jump&&!rolling&&!loadTime&&lift===0&&landTime>.1) {
     leaping=v.length()>2.25;
@@ -3323,12 +3375,18 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
     lift=Math.max(0,lift+speedUp*dt-.5*gravity*dt**2);
     if(lift>0) speedUp-=gravity*dt;
     else {
+      if(speedUp<-5.6)strike(health,(-speedUp-4)*1.45,walkTurn);
       speedUp=0;
       landTime=0;
       footContact(0,true);
     }
   }
-  pos.y=lift+supportedHeight(pos.x,pos.z,floor);
+  const support=supportedHeight(pos.x,pos.z,floor);
+  if(floor-support>.34&&!onFloor()&&!rolling){
+    lift+=floor-support;
+    landTime=landDuration;
+  }
+  pos.y=lift+support;
   player.rotation.set(0,yaw,0);
   const speed=v.length();
   const landing=!rolling&&!loadTime&&lift===0&&landTime<landDuration;
@@ -3671,6 +3729,10 @@ function simulation(dt,poseDT=dt) {
   life.activity(driverId(),travel,crossing?0:v.length(),dt);
   const energy=life.profile(driverId()).energy;
   winded=energy<=.001||winded&&energy<.24;
+  const health=condition(avatar);
+  health.controlled=true;health.energy=energy;
+  advanceBody(health,dt,travel==='foot'&&!crossing?v.length():0);
+  if(travel==='foot'&&!crossing&&!boarding)breathing(health);
   monitor.mark("otherSimulation");
   tickCoasting(dt);
   reactions.update(dt,worldTime);
@@ -4444,8 +4506,12 @@ function hud() {
   get('touchTalk').hidden=!servicing&&!fueling&&!canTalk&&!canCollect&&speech.hidden;
   const onFoot=travel==='foot';
   const energy=life.profile(driverId()).energy;
-  get('energy').hidden=!onFoot||energy>=.995;
-  if(onFoot)get('energy').textContent=(winded?'Catching breath':'Stamina')+'  '+Math.round(100*energy)+'%';
+  const health=condition(avatar);
+  const state=reactions.active.get(leadFall);
+  const bodyLabel=state?(state.stage==='recover'?'Getting up':state.fall?'Down':'Off balance'):
+    health.trip>0?'Stumbling':health.hurt>.045?'Injured':winded||health.effort>.6&&v.length()<2?'Catching breath':'Stamina';
+  get('energy').hidden=!onFoot||energy>=.995&&bodyLabel==='Stamina';
+  if(onFoot)get('energy').textContent=(bodyLabel==='Stamina'?'':bodyLabel+' · ')+'Stamina '+Math.round(100*energy)+'%';
   touchFootActions.hidden=!onFoot;
   pad.style.visibility=crossing||boarding?'hidden':'';
   pad.classList.toggle('driving',!onFoot);
@@ -4612,6 +4678,10 @@ function followTargets() {
     cameraOffset.y-=crouching?Math.max(.38,drop):drop;
     aim.y-=crouching?Math.max(.35,drop):drop;
   }
+  if(leadFall.reacting){
+    const hit=reactions.active.get(leadFall);
+    if(hit?.fall){aim.y-=.63;cameraAnchor.y-=.54;cameraOffset.y-=hit.lift*.6}
+  }
   if(close) {
     cameraOffset.y-=lift*.52;
     aim.y-=lift*.27;
@@ -4719,7 +4789,7 @@ function runFrame(time) {
   for(const group of [traffic,police])for(const r of group){
     if(r.occupied&&r.driver&&boarding?.record!==r)r.driver.visible=r.car.visible&&r.car.position.distanceToSquared(player.position)<(compact?22:software?27:53)**2;
   }
-  footShadow.visible=travel==='foot'&&!boarding&&!crossing?.flight&&!crossing?.shuttle;
+  footShadow.visible=travel==='foot'&&!leadFall.reacting&&!boarding&&!crossing?.flight&&!crossing?.shuttle;
   if(footShadow.visible) {
     footShadow.position.copy(player.position).y+=.044-lift;
     footShadow.rotation.y=yaw;

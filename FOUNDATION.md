@@ -549,3 +549,11 @@ The follow camera eases its aim toward the direction of movement. Steering and c
 On enhanced graphics a 5 by 5 luminance sample of the rendered world drives gradual exposure changes. Compact profiles use room and overhead cover checks, including the harbour cycle deck, workshop and fuel canopy. The system responds to dark passages where they exist. This phase adds no tunnel geometry. Blur uses camera and tracked vehicle motion, so independently moving objects have no per-object velocity buffer.
 
 Run npm test, then serve dist on port 3033 and run node tests/optics-browser.mjs and node tests/cinematic-browser.mjs. The first checks pixel brightness and edge contrast on a controlled scene. The second exercises the settings, a moving car and reduced motion in the actual game.
+
+## Phase 12.16 — Exertion, impacts and recovery
+
+Sprint on Broad Street, ease down to a walk and watch the chest and shoulders settle. Exertion builds more quickly than it clears. The player hears filtered breath sounds tied to the same inhale and release cycle. The stamina bar now distinguishes fatigue, stumbling, injury, knockdown and getting up. Each character has a separate short-term condition. Rest is more effective than continuing to run. Restart clears short-term injuries. The existing save still holds stamina.
+
+Moving traffic can knock a lead off balance. Closing speed and the side of contact affect the reaction. A heavy knock launches the body, transfers impulses through ten limited spring joints and blends into a prone animation on contact. The actor waits for clearance before pushing up, kneeling and standing. This is a hybrid of animation and physics with a shared body collider. Individual limbs do not have independent rigid-body collisions. Road impacts, sudden braking on foot on a slippery surface when tired, and hard landings also affect movement.
+
+Serve dist on port 3033. Run npm test and node tests/recovery-motion-browser.mjs. The latter applies a vehicle contact to Tare at 1.8, 8 and 12 metres per second, holds a car across the recovery path in the middle test, and verifies movement and reset afterwards. CAPTURE can point to an existing directory for 12 fps frames of the last reaction. The silent review clip starts at the impulse, with the striking vehicle hidden so the motion is visible. It stays outside the offline download.
