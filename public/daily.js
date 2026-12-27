@@ -39,8 +39,16 @@ function prop(kind){
 // Activity time advances with simulation time, never with the render rate.
 export function streetBreak(p,time,speed,interacting){
   const m=p.mind;
-  if(!m||interacting||p.reacting||p.riding||speed>.18||p.young)return null;
+  if(!m||interacting||p.reacting||p.riding)return null;
+  if(['dodge','flee','watch'].includes(m.activity)){
+    const start=m.activity==='dodge'?m.startled:m.incident?.at;
+    if(start!=null&&time-start<1.6)return {kind:'brace',start:start+p.phase% .23,watch:m.activity==='watch',side:p.phase%2<1?-1:1,guard:Math.floor(p.phase*11)%3};
+    return null;
+  }
   if(m.activity==='reporting')return {kind:'phone',urgent:true,start:time,end:m.reporting};
+  if(m.offer)return {...m.offer,start:time-m.offer.elapsed};
+  if(m.purchase?.end>time)return m.purchase;
+  if(speed>.18||p.young)return null;
   if(!['waiting','lunch','off duty','resting'].includes(m.activity)||p.waiting)return null;
   if(m.activity==='waiting'&&(!m.rest||m.rest-time<.1))return null;
   const lunch=m.activity==='lunch';
@@ -126,6 +134,13 @@ export function dailyRig(actor,reach){
   const world=p=>actor.localToWorld(p);
   const local=b=>actor.worldToLocal(b.getWorldPosition(v()));
   const face=actor.userData.face;
+  function bottle(p){
+    if(!items.has('drink')){
+      const obj=prop('drink');actor.add(obj);items.set('drink',obj);
+    }
+    held=items.get('drink');held.visible=true;heldProps.set(actor,held);
+    held.position.copy(p);held.rotation.set(0,0,0);held.scale.setScalar(1);
+  }
   return {
     restore(){
       if(!applied)return;
@@ -143,6 +158,47 @@ export function dailyRig(actor,reach){
       const rotation=actor.getWorldQuaternion(new T.Quaternion());
       const direction=p=>p.applyQuaternion(rotation);
       const rise=plan.rise??0;
+      const {kind,elapsed:t}=plan;
+      if(kind==='brace'){
+        const blend=smooth(t,0,.15)*(1-smooth(t,plan.watch?.62:.38,1.46));
+        spine.rotateX(-blend*(plan.watch?.08:.29));
+        spine.rotateZ(plan.side*blend*.115);
+        head.rotateX(-blend*.15);
+        for(const [i,[,,,upper,lower,hand]] of limbs.entries()){
+          const side=i?1:-1;
+          const guard=plan.side===side&&plan.guard!==0;
+          const aim=guard?v(side*.17,plan.watch?1.25:plan.guard===1?1.36:1.54,-.31):v(side*.38,1.12,-.19);
+          const rest=[upper,lower,hand].map(b=>b.quaternion.clone());
+          reach(upper,lower,hand,world(aim),direction(v(side*.65,-1,.4)));
+          if(guard)hand.rotateX(-.84);
+          for(const [j,b] of [upper,lower,hand].entries())b.quaternion.slerp(rest[j],1-blend*(guard?.85:.23));
+        }
+        return;
+      }
+      if(kind==='carry'||kind==='offer'||kind==='receive'){
+        const [,,,upper,lower,hand]=limbs[1];
+        const giving=kind==='offer',carrying=kind==='carry';
+        const out=carrying?0:smooth(t,.07,.66)*(1-smooth(t,.87,1.47));
+        const grip=carrying?1:giving?1-smooth(t,.84,1.45):smooth(t,.1,.66);
+        const wrist=local(hand);
+        const target=v(.25,1.10,-.24);
+        if(!carrying){
+          const midpoint=actor.worldToLocal(plan.peer.clone()).multiplyScalar(.5);
+          midpoint.y=(giving?1.19:1.09)/actor.scale.y;
+          midpoint.z+=.083;midpoint.x+=.046;
+          target.lerp(midpoint,out);
+        }
+        const palm=hand.getWorldQuaternion(new T.Quaternion());
+        reach(upper,lower,hand,world(wrist.lerp(target,grip)),direction(v(.47,-1,.16)));
+        const bend=new T.Quaternion().setFromAxisAngle(direction(v(1,0,0)),1.87*grip);
+        hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(bend).multiply(palm));
+        if(carrying||giving===(t<.76)){
+          bottle(local(hand).add(v(-.046,giving?-.05:.05,-.083)));
+          if(carrying)held.scale.setScalar(1-smooth(t,7.48,8));
+          if(giving)held.scale.setScalar(smooth(t,0,.18));
+        }
+        return;
+      }
       if(plan.seated){
         const mid=local(limbs[0][0]).lerp(local(limbs[1][0]),.5);
         const weightShift=smooth(rise,0,.78);
@@ -159,8 +215,7 @@ export function dailyRig(actor,reach){
           hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(turn).multiply(pose));
         }
       }
-      const {kind,elapsed:t}=plan;
-      if(!kind||face?.track||face?.listening)return;
+      if(!kind||(!plan.paid&&(face?.track||face?.listening)))return;
       const call=kind==='phone',drink=kind==='drink';
       const pulse=(a,b,c,d)=>smooth(t,a,b)*(1-smooth(t,c,d));
       const lift=call?smooth(t,0,.67):pulse(.36,1.12,1.65,2.32)+pulse(3,3.76,4.26,4.98);

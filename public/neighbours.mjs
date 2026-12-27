@@ -31,7 +31,7 @@ export function witness(crowd,point,time,kind,byPlayer=false){
     if(!mind)continue;
     const panic=d<radius*.63||kind==='alarm'||person.young;
     if(mind.incident?.until>time&&mind.incident.panic&&!panic)continue;
-    mind.incident={x:point.x,z:point.z,kind,panic,until:time+(panic?2.3:1.6)+person.phase%1};
+    mind.incident={at:time,x:point.x,z:point.z,kind,panic,until:time+(panic?2.3:1.6)+person.phase%1};
     mind.think=0;
     if(byPlayer){
       mind.waryUntil=time+32;
@@ -66,13 +66,14 @@ export function resetMind(person){
   person.mind={activity:'idle',stop:0,think:0,speed:0,yaw:person.yaw,rest:0,waryUntil:0,evade:0,visits:0};
 }
 export function onDuty(person,minute){
-  return working(minute)&&!person.stall?.broken&&person.atStop!==false;
+  return working(minute)&&!person.stall?.broken&&!person.vendor?.stall?.broken&&person.atStop!==false;
 }
 function decide(person,cars,player,time,minute,talking){
   const m=person.mind,p=person.avatar.position;
   function act(activity,yaw,speed){m.activity=activity;m.yaw=yaw;m.target=speed}
   const risk=vehicleRisk(p,cars);
   if(risk){
+    if(m.evade<=time)m.startled=time;
     m.evade=time+.48;m.escape=risk.yaw;
     if(risk.source.player&&risk.eta<.76)m.waryUntil=time+16;
   }
@@ -88,6 +89,13 @@ function decide(person,cars,player,time,minute,talking){
   if(!talking&&person.waiting&&distance(p,person.route[0])>.45)
     return act('returning',heading(p,person.route[0]),1.25);
   if(talking||person.waiting)return act(talking?'chat':'waiting',heading(p,player),0);
+  if(m.horn?.until>time&&m.speed<.3)return act('looking',heading(p,m.horn),0);
+  if(m.errand){
+    const {goal,activity,look}=m.errand;
+    const gap=distance(p,goal);
+    if(gap>.16)return act('approaching',heading(p,goal),Math.min(person.speed,.34+gap*1.7));
+    return act(activity,heading(p,look),0);
+  }
   const home=person.route[0],active=onDuty(person,minute);
   const worker=['vendor','conductor'].includes(person.role);
   const night=minute>=1260||minute<330;
@@ -145,10 +153,28 @@ export function walkNeighbour(person,crowd,cars,player,time,dt,minute,talking,bl
     m.think=time+.11+(person.phase%1)*.05;
   }
   const urgent=m.activity==='dodge'||m.activity==='flee';
-  const delta=turn(person.yaw,m.yaw),maxTurn=dt*(urgent?16:5.8);
+  // Steer early when paths converge. Stay on the right in a head-on
+  // encounter, and slow behind a walker instead of shoving through them.
+  let avoid=0,pace=1;
+  if(!urgent&&m.target>0){
+    const sx=Math.sin(m.yaw),cz=Math.cos(m.yaw);
+    for(const other of crowd){
+      if(other===person||other.riding)continue;
+      const q=other.avatar.position,dx=q.x-p.x,dz=q.z-p.z;
+      if(Math.abs(dx)>2.6||Math.abs(dz)>2.6||Math.abs(q.y-p.y)>1.3)continue;
+      const ahead=-dx*sx-dz*cz,side=dx*cz-dz*sx;
+      if(ahead<.05||ahead>2.2||Math.abs(side)>.86)continue;
+      const parallel=Math.cos(other.yaw-m.yaw)>.65;
+      if(parallel&&other.mind?.speed>.3)pace=Math.min(pace,Math.max(.32,(ahead-.59)/1.2));
+      const strength=(1-ahead/2.2)*(1-Math.abs(side)/.86);
+      avoid+=(side>.13?1:-1)*strength*(parallel?.62:1.24);
+    }
+  }
+  m.steer=((m.steer||0)+(Math.max(-.78,Math.min(.78,avoid))-(m.steer||0))*(1-Math.exp(-dt*9)));
+  const delta=turn(person.yaw,m.yaw+(urgent||!m.target?0:m.steer)),maxTurn=dt*(urgent?16:5.8);
   person.yaw+=Math.max(-maxTurn,Math.min(maxTurn,delta));
   person.avatar.rotation.y=person.yaw;
-  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target:0;
+  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target*pace:0;
   m.speed+=(target-m.speed)*(1-Math.exp(-dt*(urgent?18:9)));
   if(m.speed<.05)return 0;
   const step=m.speed*dt;
@@ -184,6 +210,8 @@ export function greeting(person,time,minute,name){
     return again?'Welcome back, '+name+'. Another cold water?':'Cold water, ₦10. One bottle and you’ll have your breath back.';
   }
   if(m.activity==='shopping')return 'Let me finish buying something first. I’ve been walking all afternoon.';
+  if(m.errand?.activity==='queue')return 'I’m next after her. The queue starts back there.';
+  if(m.errand?.activity==='social')return 'We’re trying to decide how to get to the jetty. How far?';
   if(again)return minute>=1260||minute<330?'It’s late, '+name+'. Get home safely.':'Good to see you again, '+name+'. How your side?';
   return person.line
 }
@@ -192,6 +220,7 @@ export function greeting(person,time,minute,name){
 export function streetLine(person){
   const m=person.mind;
   if(!m||person.reacting||person.riding)return;
+  if(m.line&&!['reporting','flee','watch','dodge'].includes(m.activity))return m.line;
   switch(m.activity){
     case 'reporting':return 'I’m calling the police!';
     case 'recognising':return 'Ah, my friend! How far?';
@@ -201,8 +230,8 @@ export function streetLine(person){
     case 'watch':return 'Everybody okay?';
     case 'hawking':return 'Ice cold water! ₦10!';
     case 'calling':return 'CMS! Marina! Enter with your change!';
-    case 'shopping':return 'Aunty, how much for this one?';
-    case 'selling':return person.buyer?.mind.activity==='shopping'?'For you, ten naira.':'Cold water dey here!';
+    case 'shopping':return person.vendor?.managed?undefined:'Aunty, how much for this one?';
+    case 'selling':return person.managed&&person.buyer?.mind.activity==='shopping'?undefined:person.buyer?.mind.activity==='shopping'?'For you, ten naira.':'Cold water dey here!';
   }
 }
 

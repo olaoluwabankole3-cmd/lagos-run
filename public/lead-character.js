@@ -691,13 +691,13 @@ function animateCharacter(scene,animations,name) {
       part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
     }
     const plan=scene.userData.daily;
-    if(plan&&name==='Idle'&&!snap){
+    if(plan&&!snap&&(name==='Idle'||(name==='Walk'||name==='Run'||name==='Sprint')&&['carry','brace'].includes(plan.kind))){
       daily??=dailyRig(scene,reachLimb);
       daily?.pose(plan);
     }
-    const cue=engaged?socialCue(scene):null;
+    const cue=engaged&&!plan?.paid&&plan?.kind!=='receive'&&plan?.kind!=='offer'?socialCue(scene):null;
     if(cue&&!gestures)gestures=conversationPose(scene);
-    gestures?.pose(cue,dt,name==='Idle'&&!snap);
+    gestures?.pose(cue,dt,name==='Idle'&&!snap&&(!plan||plan.seated));
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };

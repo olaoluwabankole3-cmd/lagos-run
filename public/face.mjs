@@ -94,7 +94,7 @@ function sampleKeys(list,time,out){
 // Keep live actor references out of cloneable Three.js userData.
 const partners=new WeakMap();
 export const socialCue=actor=>partners.get(actor);
-export function exchange(actor,listener,text,tone='',action=''){
+export function exchange(actor,listener,text,tone='',action='',audience=[]){
   const face=actor?.userData.face,other=listener?.userData.face;
   const track=subtitleTrack(text,tone);
   const recording=action==='recording'?face?.track:null;
@@ -112,6 +112,11 @@ export function exchange(actor,listener,text,tone='',action=''){
     partners.set(actor,{peer:listener,track,speaking:true});
     partners.set(listener,{peer:actor,track,speaking:false});
   }
+  for(const witness of audience){
+    if(!witness.userData.face)continue;
+    witness.userData.face.listening=track;
+    partners.set(witness,{peer:actor,track,speaking:false});
+  }
   let stopped=false;
   return {track,tick(dt){
     if(stopped)return;
@@ -121,7 +126,10 @@ export function exchange(actor,listener,text,tone='',action=''){
     stopped=true;
     if(face?.track===track){face.track=null;face.mouth.value.fill(0)}
     if(other?.listening===track)other.listening=null;
-    for(const who of [actor,listener])if(partners.get(who)?.track===track)partners.delete(who);
+    for(const witness of audience){
+      if(witness.userData.face?.listening===track)witness.userData.face.listening=null;
+    }
+    for(const who of [actor,listener,...audience])if(partners.get(who)?.track===track)partners.delete(who);
   }};
 }
 export function performance(actor){

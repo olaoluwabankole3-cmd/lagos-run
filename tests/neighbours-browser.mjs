@@ -29,6 +29,7 @@ try{
    talk();const speaker=get('speaker').textContent;
    waterSale.click();waterSale.click();
    const after=life.cash,energy=life.profile(driverId()).energy;
+   step(Math.round(1.8/fixedStep));const sip=!!avatar.getObjectByName("daily-drink")?.visible;
    speech.hidden=true;
    let faced=false;const history=new Set();
    for(let i=0;i<36;i++){step(Math.round(.5/fixedStep));history.add(customer.mind.activity);
@@ -38,13 +39,14 @@ try{
     }
    }
    const states=[vendor.mind.activity,driver.mind.activity];
+   const marketCheck={sales:market.sales,group:market.group.length,activity:market.people.map(p=>p.mind.activity)};
    witness(crowd,{x:x+1,y:0,z},worldTime,'crash',true);
    step(5);const panic=vendor.mind.activity;
    save.minute=1260;step(Math.round(5/fixedStep));
-   return {faced,speaker,before,after,energy,history:[...history],states,panic,closed:onDuty(vendor,save.minute),current:vendor.mind.activity};
+   return {marketCheck,sip,faced,speaker,before,after,energy,history:[...history],states,panic,closed:onDuty(vendor,save.minute),current:vendor.mind.activity};
  };
  `}));
- await page.goto('http://localhost:3000/');await startGame(page);
+ await page.goto(process.env.LAGOS_TEST_URL??'http://localhost:3000/');await startGame(page);
  await page.evaluate(()=>window.findVendor());
  await page.keyboard.press('e');
  await page.waitForSelector('#waterSale:visible',{timeout:5000});
@@ -53,7 +55,7 @@ try{
  await page.locator('#waterSale').click();
  assert.equal(await page.locator('#waterSale').isVisible(),false);
  const result=await page.evaluate(()=>window.streetCheck());
- console.log(result);assert.ok(result.faced);assert.equal(result.speaker,'Iya Bola');assert.equal(result.after,result.before-10);assert.equal(result.energy,1);
+ console.log(result);assert.equal(result.marketCheck.group,3);assert.ok(result.marketCheck.sales>=1);assert.ok(result.sip);assert.ok(result.faced);assert.equal(result.speaker,'Iya Bola');assert.equal(result.after,result.before-10);assert.equal(result.energy,1);
  assert.deepEqual(result.states,['selling','calling']);assert.ok(result.history.includes('shopping'));
  assert.equal(result.panic,'flee');assert.equal(result.closed,false);assert.deepEqual(errors,[]);
 }finally{await browser.close()}

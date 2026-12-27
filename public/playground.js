@@ -286,7 +286,7 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
     if(!step)continue;
     updated++;
     const speed=walkNeighbour(person,crowd,vehicles,player,time,step,minute,speaker===person,blocked,groundHeight);
-    if(person.buyer){
+    if(person.buyer&&!person.managed){
       const buyer=person.buyer;
       const together=distance<24**2&&speaker!==person&&speaker!==buyer&&!buyer.reacting&&
         buyer.mind?.activity==='shopping'&&person.mind.activity==='selling'&&
@@ -296,7 +296,8 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
     }
     const interval=distance<22**2 ? 1/48 : 1/18;
     if(avatar.visible&&person.poseTime>=interval) {
-      setTask(avatar,distance<22**2?streetBreak(person,time,speed,person===speaker):null,time);
+      const sale=person===speaker&&avatar.userData.sale;
+      setTask(avatar,sale|| (distance<22**2?streetBreak(person,time,speed,person===speaker):null),time);
       const busy=person===speaker||['flee','dodge'].includes(person.mind.activity);
       avatar.userData.notice?.(busy||distance>12?null:player,time);
       avatar.userData.animate(time+person.phase,speed,Math.min(person.poseTime,.15));

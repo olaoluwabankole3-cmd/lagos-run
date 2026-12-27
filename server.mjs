@@ -32,6 +32,7 @@ const files = new Map([
   ['/supra.js',['public/supra.js','text/javascript']],
   ['/cars/supra.png',['public/cars/supra.png','image/png']],
   ['/cast',['public/visuals/cast.html','text/html; charset=utf-8']],
+  ['/market.js',['public/market.js','text/javascript']],
   ['/daily.js',['public/daily.js','text/javascript']],
   ['/face.mjs',['public/face.mjs','text/javascript']],
   ['/tare-race.mp3',['public/tare-race.mp3','audio/mpeg']],
@@ -158,6 +159,7 @@ if(process.argv.includes('--static')){
   // Standalone review clip. Keep it outside the offline game manifest.
   await copyFile('docs/greeting.mp4','dist/greeting.mp4');
   await copyFile('docs/daily-life.mp4','dist/daily-life.mp4');
+  await copyFile('docs/market.mp4','dist/market.mp4');
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');

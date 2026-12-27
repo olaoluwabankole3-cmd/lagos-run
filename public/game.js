@@ -1,3 +1,5 @@
+import {setTask} from '/daily.js';
+import {marketLayout,streetMarket} from '/market.js';
 import {exchange} from '/face.mjs';
 import {progress,controllerLink} from '/recovery.mjs';
 import {createMonitor,deviceTest} from './monitor.mjs';
@@ -350,11 +352,13 @@ const waterfrontLocals=[
   ['Dami',-470,526,'Computer Village sells a pass that pays extra on airport trips.']
 ];
 for(const [name,x,z,line] of waterfrontLocals)workplaces.push({name,x:linkX+x,z,yaw:x<0?Math.PI:0,line});
+const layout=marketLayout(workplaces,freeWork);
 const crowd=makeCrowd(scene,spawn,blocked,options=>{
   const streetCast=[1,0,6,4,5,null,7,9,8,1,null,4,5,0,6];
-  const template=options.index>=19?cast[(options.index-19)%6]??resident??tomi:options.young?tomi??resident:cast[streetCast[options.index]??[2,5,3][options.index-16]]??resident??tomi;
+  const template=options.index>=19?cast[workplaces[options.index-16]?.castId??(options.index-19)%6]??resident??tomi:options.young?tomi??resident:cast[streetCast[options.index]??[2,5,3][options.index-16]]??resident??tomi;
   return template?.userData.civilian?.(options);
 },workplaces);
+const market=streetMarket(layout);
 const customer=workplaces.find(w=>w.role==='customer')?.person;
 if(customer){
   customer.vendor=workplaces.find(w=>w.role==='vendor').person;
@@ -627,6 +631,11 @@ function honk(record){
   const distance=record.car.position.distanceTo(player.position);
   if(distance>32)return;
   lastHorn=worldTime;
+  for(const p of crowd){
+    if(p.mind&&!p.reacting&&!p.riding&&p.avatar.position.distanceToSquared(record.car.position)<100){
+      p.mind.horn={x:record.car.position.x,z:record.car.position.z,until:worldTime+.65+p.phase% .54};
+    }
+  }
   const ctx=audioContext,t=ctx.currentTime;
   for(const freq of record.style==='bus'?[315,398]:[405,510]){
     const tone=ctx.createOscillator(),gain=ctx.createGain();
@@ -1197,6 +1206,7 @@ function resetCrashes(){
   for(const panel of panels){
     panel.group.visible=true;panel.broken=false;panel.work=0;
   }
+  market?.reset();
   nextScan=0;talkingTo=null;currentCall=null;nextCall=0;
   for(const person of crowd){
     resetMind(person);
@@ -2400,18 +2410,18 @@ function streetChatter(muted){
     let best=Infinity;
     for(const person of crowd){
       const line=streetLine(person);
-      if(!line||person.mind.quietUntil>worldTime||!inView(person))continue;
+      if(!line||(!person.mind.line&&person.mind.quietUntil>worldTime)||!inView(person))continue;
       const score=person.avatar.position.distanceToSquared(player.position)-
-        (['flee','watch','dodge'].includes(person.mind.activity)?250:0);
+        (['flee','watch','dodge'].includes(person.mind.activity)?500:person.mind.line?235:0);
       if(score>=best)continue;
-      best=score;currentCall={person,line,until:worldTime+2.35};
+      best=score;currentCall={person,line,until:worldTime+(person.mind.line?5:2.35)};
     }
     if(!currentCall)return;
     const {person,line}=currentCall;
     person.mind.quietUntil=worldTime+14;
     callout.firstElementChild.textContent=person.name;
     callout.lastElementChild.textContent=line;
-    nextCall=worldTime+4.7;
+    nextCall=worldTime+(person.mind.line?.25:4.7);
   }
   const {person,line,until}=currentCall;
   if(worldTime>until||line!==streetLine(person)||!inView(person)){currentCall=null;return}
@@ -2474,6 +2484,7 @@ waterSale.onclick=()=>{
   get('dialogue').textContent=paid?'Here you go. Stamina restored · ₦'+life.cash+' left'+
     (!regular&&bond?.status==='Trusted'?' · Next bottle ₦5':''):
     life.profile(driverId()).energy>=.99?'You’re already rested. Keep your money.':'It’s ₦'+(regular?5:10)+'. Come back when you have the change.';
+  if(paid)updateConversation(0,'water');
 };
 function talk() {
   if(boarding||crossing||district.dialog.open)return;
@@ -3511,12 +3522,17 @@ const subtitle=get('dialogue');
 function updateConversation(dt,action=''){
   const actor=speech.hidden?null:talkingTo?.avatar;
   if(conversation&&(action||!actor||actor!==conversation.actor||conversation.line!==subtitle.textContent||conversation.listener!==avatar)){
+    if(conversation.water){
+      setTask(conversation.listener,null,worldTime);
+      conversation.actor.userData.sale=null;
+    }
     conversation.motion.stop();
     conversation=null;
   }
   if(actor&&!conversation){
     const line=subtitle.textContent;
-    conversation={actor,line,listener:avatar,motion:exchange(actor,avatar,line,talkingTo.bond?.status,action)};
+    conversation={actor,line,listener:avatar,water:action==='water',elapsed:0,
+      motion:exchange(actor,avatar,action==='water'?'Here you go.':line,talkingTo.bond?.status,action)};
   }
   const track=conversation?.motion.track;
   if(track?.greeting&&track.time<1.84){
@@ -3525,6 +3541,24 @@ function updateConversation(dt,action=''){
       !crowd.some(n=>n!==talkingTo&&n.avatar.visible&&Math.hypot(n.avatar.position.x-x,n.avatar.position.z-z)<.38)&&
       !talkingTo.young&&!talkingTo.reacting&&v.length()<.18&&travel==='foot';
     if(track.contact&&(!track.clear||track.meet.distanceTo(p)>.57||track.meet.distanceTo(q)>.57))conversation.motion.stop();
+  }
+  if(conversation?.water){
+    const t=(conversation.elapsed+=dt)-.58;
+    const p=player.position,q=actor.position,x=(p.x+q.x)/2,z=(p.z+q.z)/2;
+    if(t>=0&&conversation.pass==null){
+      const d=p.distanceTo(q);
+      conversation.pass=d>.76&&d<1.12&&Math.abs(p.y-q.y)<.14&&
+        !blocked(x,z,.1)&&!touchesCar(x,z,.13)&&!touchesCycle(x,z,.13);
+    }
+    if(t>=0){
+      const pass=conversation.pass&&t<1.45;
+      actor.userData.sale=pass?{kind:'offer',peer:p,start:worldTime-t}:null;
+      const sip=t-(conversation.pass?1.45:0);
+      const plan=pass?{kind:'receive',peer:q,start:worldTime-t}:
+        sip<2.8?{kind:'drink',paid:true,start:worldTime-sip,end:worldTime-sip+2.8}:null;
+      setTask(avatar,plan,worldTime);
+      if(!plan)conversation.water=false;
+    }
   }
   conversation?.motion.tick(dt);
 }
@@ -3574,6 +3608,7 @@ function simulation(dt,poseDT=dt) {
   reactions.update(dt,worldTime);
   crashes.update(dt,travel==='car'?vehicleFootprint(player.position.x,player.position.z,yaw,currentSpec().style):null,v,player.position.y);
   monitor.mark("physics");
+  market?.update(dt,worldTime,save.minute,player.position,speech.hidden?null:talkingTo);
   const updated=updateCrowd(crowd,worldTime,dt,(x,z,radius)=>blocked(x,z,radius)||touchesCar(x,z,radius)||touchesCycle(x,z,radius)||
     (travel==='foot'&&player.position.y<1.45&&touchesPlayer((px,pz)=>Math.hypot(px-x,pz-z)<radius+pedestrianRadius)),
   player.position,scanStreet(),groundHeight,save.minute,speech.hidden?null:talkingTo,software?87:150);
