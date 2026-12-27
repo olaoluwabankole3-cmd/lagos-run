@@ -1,3 +1,4 @@
+import {fitGlazing} from '/glazing.js';
 import {roadModel} from '/fleet.js';
 import {sportsCoupe} from '/supra.js';
 import {coast} from '/daylight.js';
@@ -303,6 +304,9 @@ function cabin(group,paint,bus,gtd){
 }
 
 export function makeCar(color, style='car') {
+  return fitGlazing(buildVehicle(color,style),style);
+}
+function buildVehicle(color,style){
   const recovered=roadModel(style,{makeContactShadow,skyCoat,batchParts,plateTexture});
   if(recovered)return recovered;
   if(style==='supra')return sportsCoupe(color,{component,batchParts,skyCoat,plateTexture,makeContactShadow});
@@ -317,6 +321,7 @@ export function makeCar(color, style='car') {
   const stopLamp=tail.clone();
   const lens=new T.MeshPhysicalMaterial({color:0xf0ecdc,roughness:.20,clearcoat:1,emissive:0xffd8a0,emissiveIntensity:.45});
 
+  lens.name='Running lamps';
   component(group,tire,0,.46,0,1.82,.22,baseLength-.12);
   cabin(group,paint,bus,gtd);
   if(!bus) {
@@ -331,12 +336,12 @@ export function makeCar(color, style='car') {
     plate.material.fog=true;
   }
   for (const side of [-1,1]) {
-    if(bus) component(group,lamp,side*.655,.783,-baseLength*.5,.39,.123,.057);
+    if(bus) component(group,lens,side*.655,.783,-baseLength*.5,.39,.123,.057);
     else {
       const front=component(group,darkMetal,side*.663,.814,-2.203,.455,.117,.105);
       front.rotation.y=-side*.21;
       component(group,lens,side*.666,.826,-2.257,.34,.036,.079).rotation.y=-side*.21;
-      component(group,lamp,side*.594,.802,-2.267,.118,.057,.027).rotation.y=-side*.16;
+      component(group,lens,side*.594,.802,-2.267,.118,.057,.027).rotation.y=-side*.16;
       component(group,darkMetal,side*.657,.806,2.206,.44,.127,.067).rotation.y=side*.16;
     }
     component(group,stopLamp,side*.647,.811,baseLength*.498,.35,.078,.064);

@@ -486,3 +486,10 @@ Open World clock and select Rain or Local showers. Visit Iya Bola while the mark
 Road wetness changes the area of puddles. Fresh drops create rings, while streetlamp reflections track the active lights through dusk. The rain field masks the marina office and up to six nearby open umbrellas. This is local visual coverage, without a citywide roof simulation or physical canopy collisions. The [silent review clip](docs/rain.mp4) uses a staged camera, accelerated dusk and supplemental lighting on the gameplay rigs. It stays outside the offline pack.
 
 Run npm test and set LAGOS_TEST_URL for node tests/rain-browser.mjs. This Chromium test uses a landscape phone viewport and checks the market during rain, emergency response, lamp activation and drying.
+
+## Phase 12.9 — Driving in rain
+Choose Rain or Local showers in World clock. Drive at dusk and orbit the camera toward the windscreen. Automatic wipers run on the player’s car and nearby powered traffic. Parked glass collects rain. The glass shader draws the blades and their clearing arcs directly on the pane using measured profiles for each body. Wipers have no separate physical collision shape. Wipe intervals respond to rainfall and speed, and blades return to their parked position after showers.
+
+The player’s beams turn with steering and body pitch. Nearby vehicles use emissive lenses. The reduced lighting path uses a single beam. Spray uses a bounded particle pool on the player’s wheels. Four samples of road height and a small procedural surface variation feed sprung body motion and hub travel, including the existing damage offsets. This is an approximation of suspension over the height field.
+
+The [silent review clip](docs/motoring.mp4) shows the Range Rover on a staged wet test strip with supplemental lighting and scripted acceleration. It stays outside the offline download. Run npm test, then serve the static build on port 3033 and run node tests/motoring-browser.mjs with and without MOBILE=1 to exercise seven styles with the desktop and compact render paths.

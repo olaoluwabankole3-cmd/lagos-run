@@ -69,58 +69,67 @@ function rainField(software,office) {
 }
 
 function tireSpray(software) {
-  const count=software?40:92;
+  const count=software?100:240;
   const state=Array.from({length:count},()=>({age:1,life:1,x:0,y:0,z:0,dx:0,dy:0,dz:0}));
   const geometry=new T.BufferGeometry();
   const positions=new Float32Array(count*3),opacity=new Float32Array(count);
   geometry.setAttribute('position',new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage));
+  const size=new Float32Array(count);
+  geometry.setAttribute('mistSize',new T.BufferAttribute(size,1).setUsage(T.DynamicDrawUsage));
   geometry.setAttribute('opacity',new T.BufferAttribute(opacity,1).setUsage(T.DynamicDrawUsage));
   const material=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     uniforms:{pixelRatio:{value:1}},
     vertexShader:`
       uniform float pixelRatio;
-      attribute float opacity;
-      varying float alpha;
+      attribute float mistSize,opacity;
+      varying float alpha,mist;
       void main(){
-        alpha=opacity;
+        alpha=opacity;mist=step(65.,mistSize);
         vec4 view=viewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*view;
-        gl_PointSize=clamp(34./max(2.5,-view.z),1.,8.)*pixelRatio;
+        gl_PointSize=clamp(mistSize/max(2.5,-view.z),1.,56.)*pixelRatio;
       }`,
     fragmentShader:`
-      varying float alpha;
+      varying float alpha,mist;
       void main(){
         float r=length(gl_PointCoord-.5)*2.;
-        gl_FragColor=vec4(.74,.81,.84,alpha*(1.-smoothstep(.15,1.,r)));
+        gl_FragColor=vec4(.74,.81,.84,alpha*mix(1.-smoothstep(.15,1.,r),exp(-4.8*r*r),mist));
       }`,
   });
   const mesh=new T.Points(geometry,material);
   mesh.frustumCulled=false;
+  mesh.name='Tyre spray';
   mesh.renderOrder=16;
   mesh.visible=false;
   let cursor=0,emissions=0;
 
-  function update(dt,car,yaw,speed,wetness,pixelRatio) {
+  function update(dt,car,yaw,speed,wetness,pixelRatio,drive) {
     const intensity=car?Math.min(1,Math.max(0,(speed-2.4)/13))*wetness:0;
-    emissions+=intensity*82*dt;
+    const slip=Math.min(1,Math.abs(drive?.slip??0)/6);
+    emissions+=intensity*((software?170:360)+57*slip)*dt;
     const countToEmit=Math.floor(emissions);
     emissions-=countToEmit;
     const c=Math.cos(yaw),s=Math.sin(yaw);
     for(let i=0;i<countToEmit;i++) {
-      const edge=(cursor%2?1:-1)*(.73+Math.random()*.17);
+      const wheel=drive?.axles?.[cursor%4];
+      const sign=Math.sign(drive?.speed||1);
+      const edge=(wheel?.x??(cursor%2?.81:-.81))+(Math.random()-.5)*.13;
       const drop=state[cursor++%count];
-      const rear=1.58+Math.random()*.32;
+      const rear=(wheel?.z??1.45)+sign*(.18+Math.random()*.21);
       drop.x=car.x+s*rear+c*edge;
-      drop.y=car.y+.05+Math.random()*.07;
+      drop.y=car.y+.10+Math.random()*.054;
       drop.z=car.z+c*rear-s*edge;
-      const trail=1.5+speed*.14+Math.random()*2;
-      const outward=edge*(.4+Math.random()*.8);
+      const trail=sign*(1.1+speed*.091+Math.random()*1.9);
+      const outward=Math.sign(edge)*(.46+Math.random()*(.85+slip))+(drive?.slip??0)*.27;
       drop.dx=s*trail+c*outward;
       drop.dz=c*trail-s*outward;
-      drop.dy=.45+Math.random()*(.43+speed*.055);
-      drop.age=0;
-      drop.life=.28+Math.random()*.36;
+      drop.dy=.65+Math.random()*(.6+intensity*1.68);
+      drop.life=drop.dy/4.905;
+      drop.mist=cursor%3===0;
+      drop.age=-dt*Math.random();
+      drop.power=intensity;
+      drop.size=drop.mist?100+Math.random()*62:14+Math.random()*18;
     }
     let visible=false;
     for(let i=0;i<count;i++) {
@@ -132,15 +141,18 @@ function tireSpray(software) {
       }
       visible=true;
       positions[i*3]=drop.x+drop.dx*drop.age;
-      positions[i*3+1]=drop.y+Math.max(.02,drop.dy*drop.age-1.9*drop.age**2);
+      positions[i*3+1]=drop.y+Math.max(.02,drop.dy*drop.age-4.905*drop.age**2);
       positions[i*3+2]=drop.z+drop.dz*drop.age;
-      opacity[i]=(.28+intensity*.3)*(1-drop.age/drop.life);
+      const age=drop.age/drop.life;
+      size[i]=drop.size*(drop.mist?1+age*1.65:1);
+      opacity[i]=(drop.mist?.06+.125*drop.power:.36+.37*drop.power)*(1-age);
     }
     mesh.visible=visible;
     if(visible) {
       material.uniforms.pixelRatio.value=pixelRatio;
       geometry.attributes.position.needsUpdate=true;
       geometry.attributes.opacity.needsUpdate=true;
+      geometry.attributes.mistSize.needsUpdate=true;
     }
   }
   return {mesh,update};
@@ -281,7 +293,7 @@ export function createWeatherEffects(scene,{software,office}) {
       roadGain=filter('bandpass',870);
       source.start();
     },
-    update(dt,time,weather,camera,player,yaw,car,speed,indoors,daylight,pixelRatio,audio,active,crowd=[]) {
+    update(dt,time,weather,camera,player,yaw,car,speed,indoors,daylight,pixelRatio,audio,active,crowd=[],drive=null) {
       wet.value=weather.wetness;
       rain.value=weather.rain;
       const covers=drops.material.uniforms.canopies.value;
@@ -303,7 +315,7 @@ export function createWeatherEffects(scene,{software,office}) {
       const anchor=drops.material.uniforms.anchor.value;
       // Pin the emitter to the ground grid instead of sticking droplets to the camera.
       anchor.set(camera.position.x,Math.round(player.y/5)*5,camera.position.z);
-      spray.update(dt,car?player:null,yaw,speed,weather.wetness,pixelRatio);
+      spray.update(dt,car?player:null,yaw,speed,weather.wetness,pixelRatio,drive);
       if(overcastGain&&audio&&active) {
         const volume=weather.rain*(indoors?.031:car?.067:.112);
         overcastGain.gain.setTargetAtTime(volume,audio.currentTime,.09);

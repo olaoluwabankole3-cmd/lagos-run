@@ -141,6 +141,9 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
   const headlight=new T.SpotLight(0xffebcb,0,44,.39,.66,1.4);
   headlight.name='Player vehicle headlight';
   scene.add(headlight,headlight.target);
+  const second=software?null:headlight.clone();
+  if(second){second.name='Passenger side headlight';scene.add(second,second.target)}
+  const beams=second?[headlight,second]:[headlight];
   const forward=new T.Vector3();
 
   return {
@@ -169,7 +172,7 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         scene.environmentRotation.y=.12;
       }
     },
-    update(minute,player,camera,vehicle,yaw,rain=0,showers=false) {
+    update(minute,player,camera,vehicle,yaw,rain=0,showers=false,car=null) {
       uniforms.showerField.value.set(player.x,player.z,minute*Math.PI/60,showers?1:0);
       const period=daylight(minute);
       const day=period.daylight;
@@ -231,14 +234,29 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         halo.material.opacity=lamps*proximity*(.53+.32*rain);
         coast.lamps.value[index].set(light.position.x,light.position.y,light.position.z,lamps*proximity);
       }
-      headlight.visible=vehicle&&(lamps>.04||rain>.44);
-      if(headlight.visible) {
-        forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
-        headlight.position.copy(player).addScaledVector(forward,1.7);
-        headlight.position.y+=.87;
-        headlight.target.position.copy(player).addScaledVector(forward,16);
-        headlight.target.position.y+=.15;
-        headlight.intensity=90*Math.max(lamps,rain*.63);
+      const tall=['range','g63','bus'].includes(car?.style);
+      const pace=Math.min(1,(car?.speed??0)/30);
+      const bend=(car?.steer??0)*(.19-.10*pace);
+      const tilt=T.MathUtils.clamp(car?.pitch??0,-.046,.034);
+      forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
+      for(const [i,beamLight] of beams.entries()){
+        const power=Math.max(lamps,rain*.76);
+        beamLight.visible=vehicle&&power>.015&&(car||i===0);
+        if(!beamLight.visible)continue;
+        const side=car&&second?(i?1:-1):0;
+        const height=tall?1.03:car?.style==='supra'?.64:.88;
+        beamLight.position.copy(player).addScaledVector(forward,car?2.34:1.36);
+        beamLight.position.x+=side*.64*Math.cos(yaw);
+        beamLight.position.z-=side*.64*Math.sin(yaw);
+        beamLight.position.y+=height+tilt*2;
+        const reach=15+pace*9;
+        beamLight.target.position.copy(beamLight.position).addScaledVector(forward,reach);
+        beamLight.target.position.x+=Math.cos(yaw)*(bend+.048*side)*reach;
+        beamLight.target.position.z-=Math.sin(yaw)*(bend+.048*side)*reach;
+        beamLight.target.position.y+=(tilt*.68-.052)*reach;
+        beamLight.distance=37+pace*17;
+        beamLight.angle=.36-.08*pace;
+        beamLight.intensity=(car&&second?65:108)*power*(1+.31*pace);
       }
       return day;
     },

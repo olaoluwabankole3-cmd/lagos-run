@@ -10,18 +10,18 @@ const dims={
  danfo:[.916,-1.96,-.76,.77,1.206,.927,-1.14,.371],
  camry:[.811,-1.01,.18,.26,.958,.487,-.022,.37],
 };
-// Trace the lamp across the curved tail panel once per vehicle type.
+// Trace the lamp across the curved body panels once per vehicle type.
 const lenses=new Map();
-function tailLens(source,id,side,x,y){
- const key=id+side;
+function traceLens(source,id,side,x,y,front=false){
+ const key=id+side+(front?"front":"back");
  if(!lenses.has(key)){
   const skin=source.getObjectByName('body'),points=[];
   skin.updateMatrixWorld(true);
-  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,0,-1));
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,0,front?1:-1));
   for(let j=-4;j<=4;j++){
-   ray.ray.origin.set(side*(x+.025*j),y,3);
+   ray.ray.origin.set(side*(x+.025*j),y,front?-3:3);
    const hit=ray.intersectObject(skin,false)[0];
-   if(hit)points.push(hit.point.add(new T.Vector3(0,0,.006)));
+   if(hit)points.push(hit.point.add(new T.Vector3(0,0,front?-.012:.006)));
   }
   if(points.length<2)return null;
   lenses.set(key,new T.TubeGeometry(new T.CatmullRomCurve3(points),12,.014,6));
@@ -116,6 +116,9 @@ export function roadModel(style,{makeContactShadow,skyCoat,batchParts,plateTextu
  part(cab,dark,0,sill+base-.018,z,cabinWidth*2,.058,1.68);
  part(cab,fabric,0,hip+.12,z+.56,cabinWidth*2,.14,.25);
  part(cab,dark,0,hip,z-.16,.166,.21,.66);
+ const led=new T.MeshStandardMaterial({color:0xdee9ef,emissive:id==='danfo'?0xffca80:0xf5faff});
+ led.name='Running lamps';
+ const height={range:1.015,g63:.98,camry:.815,danfo:.728}[id];
  const rear={range:[.655,1.211],camry:[.605,.96],g63:[.718,.747],danfo:[.664,.64]}[id];
  for(const side of [-1,1]){
   const tag=side<0?'left':'right',pivot=new T.Group(),door=mesh('door-'+tag),window=mesh('window-'+tag);
@@ -136,7 +139,9 @@ export function roadModel(style,{makeContactShadow,skyCoat,batchParts,plateTextu
    if(id!=='camry')part(mount,dark,-side*.105,0,0,.116,radius*.921,radius*.921,tyre);
    wheels.push({mount,wheel,front});
   }
-  const lens=tailLens(source,id,side,rear[0],rear[1]);
+  const strip=traceLens(source,id,side,.64,height,true);
+  if(strip)part(cab,led,0,base,0,1,1,1,strip);
+  const lens=traceLens(source,id,side,rear[0],rear[1]);
   if(lens)part(cab,brake,0,base,0,1,1,1,lens);
  }
  batchParts(cab);batchParts(rim);

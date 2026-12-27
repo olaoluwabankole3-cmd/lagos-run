@@ -346,12 +346,13 @@ export function createCrashEffects(scene,city,route,context){
       src.connect(filter).connect(gain).connect(ctx.destination);src.start();src.stop(t+.67);
     }
   }
-  function poseHubs(model,state,pitch=0,roll=0){
+  function poseHubs(model,state,pitch=0,roll=0,lift=null){
     for(const w of model.userData.axles??[]){
       const wear=state?.tyres?.[w.index]??0;
       const flat=clamp((wear-.42)/.58);
       // Take up body travel at each corner and lower a deflated wheel.
-      w.hub.position.y=w.y+w.z*pitch-w.x*roll-w.radius*flat*.24;
+      w.hub.position.y=w.y+w.z*pitch-w.x*roll-w.radius*flat*.24+
+        (lift==null?0:(w.travel??0)-lift);
       w.hub.scale.y=1-flat*.24;
       w.hub.rotation.z=-roll+Math.sign(w.x)*wear*.145;
     }

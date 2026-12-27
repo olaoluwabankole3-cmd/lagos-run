@@ -10,6 +10,7 @@ export function sportsCoupe(color,{component:part,batchParts:batch,skyCoat,plate
  const trim=material(0x11151b,.24,.34),rubber=material(0x18191c,.01,.78),alloy=material(0x9aa0a8,.75,.27),black=material(0x050608,0,.89),gun=material(0x414650,.7,.32);
  skyCoat(alloy,.43);skyCoat(gun,.27);
  const red=material(0x8d060b,.33,.26),brake=material(0xba0712),led=material(0xf6fcff),amber=material(0xf68c21);
+ led.name="Running lamps";
  brake.emissive.set(0xff0510);led.emissive.set(0xd9f1ff);led.emissiveIntensity=1.2;
  const sphere=new T.SphereGeometry(1,20,12);
  const oval=(g,m,x,y,z,w,h,d)=>part(g,m,x,y,z,w,h,d,sphere);

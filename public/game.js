@@ -1,3 +1,4 @@
+import {rideStep} from '/motoring.mjs';
 import {friendships} from '/friendships.mjs';
 import {setTask} from '/daily.js';
 import {marketLayout,streetMarket} from '/market.js';
@@ -3045,8 +3046,10 @@ const engineFailed=wear=>wear?.engine>=1||wear?.damage>=1;
 function roadPower(wear){
   return wear?Math.max(.1,1-.72*wear.engine-.18*(wear.drag??0)):1;
 }
-const springs={pitch:0,roll:0,dp:0,dr:0};
+const springs={pitch:0,roll:0,dp:0,dr:0,lift:0,dy:0,grade:0,bank:0};
 function settleCar(){
+  if(travel==='car')player.position.y=groundHeight(player.position.x,player.position.z);
+  springs.lift=springs.dy=springs.grade=springs.bank=0;
   springs.pitch=springs.roll=springs.dp=springs.dr=0;
   crashes.poseHubs(carModel,crashes.state(carModel));
   if(travel==='car')player.rotation.set(0,yaw,0,'YXZ');
@@ -3132,10 +3135,13 @@ function drive(dt,gas,brake,input,hand,poseDT=dt) {
     player.rotation.set(swell.pitch,yaw,swell.roll-steer*Math.min(Math.abs(longitudinal)*.003,.11),'YXZ');
   }else{
     const speed=v.dot(forward);
-    if(dt>0)suspensionStep(springs,dt,(speed-initial)/dt,-initial*normalize(yaw-initialYaw)/dt,
-      ['range','g63','bus'].includes(spec.style));
-    player.rotation.set(springs.pitch,yaw,springs.roll,'YXZ');
-    crashes.poseHubs(carModel,crashes.state(carModel),springs.pitch,springs.roll);
+    const tall=['range','g63','bus'].includes(spec.style);
+    if(dt>0)suspensionStep(springs,dt,(speed-initial)/dt,-initial*normalize(yaw-initialYaw)/dt,tall);
+    rideStep(springs,dt,carModel.userData.axles,pos,yaw,groundHeight,tall);
+    pos.y+=springs.lift;
+    const pitch=springs.pitch+springs.grade,roll=springs.roll+springs.bank;
+    player.rotation.set(pitch,yaw,roll,'YXZ');
+    crashes.poseHubs(carModel,damage,pitch,roll,springs.lift);
     crashes.trails(carModel,pos,yaw,speed,lateral,hand,weather.wetness,dt);
   }
 }
@@ -4727,10 +4733,20 @@ function runFrame(time) {
   for(const {car} of baseTraffic){
     car.userData.distant?.(car.parent===scene&&car.position.distanceToSquared(camera.position)>(compact?(tier===3?16:23):tier?36:48)**2);
   }
-  const day=lighting.update(save.minute,player.position,camera,travel==='car'||travel==='motorbike',yaw,weather.rain,weather.mode==='showers');
+  const day=lighting.update(save.minute,player.position,camera,travel==='car'||travel==='motorbike',yaw,weather.rain,weather.mode==='showers',travel==='car'?{steer,pitch:player.rotation.x,speed:v.length(),style:currentSpec().style}:null);
+  const artStep=paused?0:dt,lamps=Math.max(1-day,weather.rain*.76);
+  if(travel==='car')carModel.userData.weatherArt?.(artStep,worldTime,weather.rain,v.length(),true,lamps);
+  if(parked.visible&&homeCar.parent===parked)
+    homeCar.userData.weatherArt?.(artStep,worldTime,weather.rain,0,false,0);
+  for(const list of [traffic,police])for(const record of list){
+    const car=record.car;
+    if(car?.visible&&car.parent===scene&&car.position.distanceToSquared(camera.position)<(compact?19:35)**2)
+      car.userData.weatherArt?.(artStep,worldTime,weather.rain,record.actualSpeed||0,!record.stationary,lamps);
+  }
   renderer.toneMappingExposure*=graphics.exposure??1;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
-    indoors,day,renderer.getPixelRatio(),audioContext,active,crowd);
+    indoors,day,renderer.getPixelRatio(),audioContext,active,crowd,
+    travel==='car'?{axles:carModel.userData.axles,speed:-v.x*Math.sin(yaw)-v.z*Math.cos(yaw),slip:v.x*Math.cos(yaw)-v.z*Math.sin(yaw)}:null);
   const condition=weatherLabel(weather);
   const badge=get('roadWeather');
   badge.hidden=condition==='Dry';
