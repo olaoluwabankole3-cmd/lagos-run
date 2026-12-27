@@ -301,7 +301,7 @@ panels.push(...streetProps);
 
 const weatherFx=createWeatherEffects(scene,{software,office:office?officeLayout:null});
 // Preserve the story contacts' existing headgear and keep each shopkeeper distinct.
-const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,57:1,58:0};
+const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,54:1,57:1,58:0,59:4,60:6,61:8,62:2};
 const quay=makeQuay(scene,index=>(cast[quayCast[index]]??(index%3?tomi??resident:resident??tomi))?.userData.civilian?.({index})??makePerson({}));
 panels.push(...quay.shops.props);
 const panelNearby=panelLookup(panels);
@@ -1261,7 +1261,7 @@ function resetCrashes(){
     if(panel.work||panel.wear)panel.deform?.(null,0);
     panel.group.visible=true;panel.broken=false;panel.work=panel.wear=0;
   }
-  quay.shops.reset();
+  quay.shops.reset();quay.commerce.reset();
   social.reset();market?.reset();
   nextScan=0;talkingTo=null;currentCall=null;nextCall=0;
   for(const person of crowd){
@@ -2095,6 +2095,7 @@ function dispatchNotice(copy,seconds){
 }
 const reportNames={crash:'Collision',takeover:'Vehicle taken',alarm:'Disturbance'};
 function streetIncident(point,kind,amount=1,direct=false,injured=null){
+  if(quayDeck(point.x,point.z))quay.commerce.alert(point,amount);
   witness(crowd,point,worldTime,kind,true);
   if(mode==='caught'||crossing||!amount)return;
   const officer=direct||police.some(u=>u.car.visible&&u.disabled<=0&&u.occupied&&
@@ -2358,6 +2359,7 @@ function strikeProp(hit,force){
   else p.deform?.(hit,Math.min(.9,load));
   crashes.contactEffect(hit,load,fractured);
   if(fractured)streetIncident(hit.point,'alarm');
+  else if(p.indoor&&load>.36)quay.commerce.alert(hit.point);
   return fractured;
 }
 function shotBlocked(x,z,r,shot){
@@ -2662,6 +2664,7 @@ function fightStep(dt,poseDT){
   if(event==='fire'){
     for(const p of defenders.keys())disengage(p);
     streetIncident(a,'alarm');
+    if(quayDeck(a.x,a.z))quay.commerce.alert(a,2);
     makeShot(scene,a,yaw+(Math.random()-.5)*(.006+.012*v.length()+.12*(hands.kick-1)),shots);
     soundHit(4600,.57,.28);
   }

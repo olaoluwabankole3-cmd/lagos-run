@@ -1,3 +1,4 @@
+import {shopLife} from './shop-life.js';
 import {fitShops} from './interiors.js';
 import {crossingSpan} from './soundscape.mjs';
 import {tableRoutine,setTask} from '/daily.js';
@@ -648,7 +649,10 @@ export function makeQuay(scene,character){
             shape(drum,x,y+.2,t,.205,.34,.205,j%2?0x933040:0x77aecc);
             shape(drum,x,y+.39,t,.14,.07,.14,cream);
             shape(drum,x,y+.19,t,.212,.11,.212,j%2?gold:navy);
-          }else block(x,y+.2,t,.29,.34,.25,j%2?0xaa5431:0xe3ae54);
+          }else if(!(j===2&&((z===43&&k===0)||(z===46&&k===-1)))){
+            // Two shelf slots are stocked by the moving packages.
+            block(x,y+.2,t,.29,.34,.25,j%2?0xaa5431:0xe3ae54);
+          }
         }
       }
     }
@@ -842,15 +846,6 @@ export function makeQuay(scene,character){
     worker.shop=v;
   }
   resident(54,mx,49.5,'Bisi','Welcome to Quay Fresh.').shop=mart;
-  // Keep the centre aisle clear for players. Customers pause to browse and pay.
-  function customer(index,name,shop,route){
-    const p=resident(index,...route[0],name,'');
-    const parcel=new T.Mesh(new T.BoxGeometry(.32,.38,.25),new T.MeshStandardMaterial({color:shop===mart?0xb8884f:cream}));
-    parcel.position.set(.36,.69,-.09);parcel.visible=false;p.avatar.add(parcel);
-    Object.assign(p,{shop,parcel,stages:route,next:1,wait:0,purchases:0,contact:true});
-  }
-  customer(55,'Yemi',mart,[[mx+.72,40.7],[mx+2.26,43,3,'browse'],[mx+1.68,47,3,'pay'],[mx+.85,42],[mx+.72,40.7,2,'leave']]);
-  customer(56,'Titi',venues[0],[[-1.32,20.6],[-1.94,25.1,3,'pay'],[-2.98,23,6,'table'],[-1.32,20.6,2,'leave']]);
   // Use the two existing seats across the window table. Their solid bases
   // already participate in shop collision and the aisle remains clear.
   const diners=[resident(57,4.72,21.7,'Lara',''),resident(58,4.72,23.7,'Femi','')];
@@ -858,22 +853,9 @@ export function makeQuay(scene,character){
     p.diner=true;p.shop=venues[0];p.avatar.rotation.y=i?0:Math.PI;
   }
   const meal=tableRoutine(...diners.map(p=>p.avatar));
-  function shopStep(p,step,player){
-    const a=p.avatar,h=a.position,[x,z,pause,action]=p.stages[p.next];
-    if(p.wait>0){p.wait-=step;return 0;}
-    const dx=centerX+x-h.x,dz=shoreZ+z-h.z,d=Math.hypot(dx,dz);
-    if(d<.1){
-      if(action==='pay'){p.parcel.visible=true;p.purchases++;}
-      if(action==='leave')p.parcel.visible=false;
-      a.rotation.y=action==='table'?Math.PI/2:action==='browse'?-Math.PI/2:Math.PI;
-      p.wait=pause||0;p.next=p.next===p.stages.length-1?1:p.next+1;return 0;
-    }
-    const t=Math.min(1,step*1.14/d),nx=h.x+dx*t,nz=h.z+dz*t;
-    if(Math.hypot(player.x-nx,player.z-nz)<.79||blocked(nx,nz,.33))return 0;
-    a.rotation.y=Math.atan2(-dx,-dz);h.set(nx,deck,nz);return 1.14;
-  }
   const dami=resident(36,rx,49.6,'Dami','I saved you a copy of Lagoon Sessions.');
   dami.shop=records;
+  const commerce=shopLife(scene,resident,locals,blocked);
   const kunle=resident(35,8,2.33,'Kunle','Sade takes the first catch every morning.');
   kunle.avatar.rotation.y=Math.PI;
   const contacts={fola:resident(52,-25.6,30.75,'Fola',''),efe:resident(51,25.6,30.75,'Efe','')};
@@ -947,6 +929,7 @@ export function makeQuay(scene,character){
     ferry.visible=player.z>20&&Math.abs(player.x-centerX)<460;
     if(!root.visible&&!ferry.visible){
       for(const p of locals)p.avatar.visible=false;
+      commerce.hide();
       return;
     }
     for(const entry of entries){
@@ -960,7 +943,8 @@ export function makeQuay(scene,character){
     const step=Math.min(.12,elapsed);elapsed=0;
     if(ferry.visible)pilot.userData.animate(time,0,step);
     const dining=near&&openAt(venues[0],minute)&&diners[0].avatar.position.distanceToSquared(player)<(compact?20:34)**2;
-    meal(step,dining);
+    meal(step,dining&&!commerce.stores.get(venues[0]).duration);
+    commerce.update(step,minute,player,near);
     for(const p of locals){
       const a=p.avatar,here=a.position;
       if(p.diner){
@@ -972,12 +956,12 @@ export function makeQuay(scene,character){
       if(!a.visible)continue;
       const d=here.distanceTo(player);
       // Take short calls between customers, giving the counter priority.
-      if(p===dami||p===kunle){
+      if(p===kunle||p===dami&&!commerce.stores.get(records).line.length&&!commerce.stores.get(records).duration){
         const cycle=(time+p.phase*5)%49;
         setTask(a,d>2.8&&d<19&&minute>=420&&minute<1200&&cycle<7.5?
           {kind:'phone',start:0,end:7.5}:null,cycle);
       }
-      let speed=p.stages?shopStep(p,step,player):0;
+      let speed=p.shop?p.speed||0:0;
       if(p.route){
         const evening=minute>=1080||minute<360;
         p.line=evening?p.late:p.early;
@@ -998,18 +982,19 @@ export function makeQuay(scene,character){
           }else here.set(nx,deck,nz);
         }
       }
-      if(d<1.7){
+      if(d<1.7&&!p.customer&&!a.userData.daily){
         const delta=Math.atan2(here.x-player.x,here.z-player.z)-a.rotation.y;
         a.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-8*step));
       }
-      a.userData.notice?.(d<3.5?player:null,time);
+      a.userData.notice?.(!a.userData.daily&&d<3.5?player:null,time);
       // Keep walking schedules and collisions live offscreen. The cached
       // camera test skips just the skeleton solve until the actor returns.
       if(!compact||d<4||!a.userData.outOfView||step===0)a.userData.animate(time+p.phase,speed,step);
     }
+    commerce.display();
   }
   const tmp=new T.Vector3();
-  return {shops,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
+  return {commerce,shops,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
     moveFerry(seconds){
       const s=sailing(seconds);
       boat.z=s.z;ferry.position.set(boatX,deck,s.z);

@@ -821,7 +821,7 @@ function animateCharacter(scene,animations,name) {
       part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
     }
     const plan=scene.userData.daily;
-    if(plan&&!snap&&(name==='Idle'||(name==='Walk'||name==='Run'||name==='Sprint')&&['carry','brace','umbrella','shield'].includes(plan.kind))){
+    if(plan&&!snap&&(name==='Idle'||(name==='Walk'||name==='Run'||name==='Sprint')&&['shop','carry','brace','umbrella','shield'].includes(plan.kind))){
       daily??=dailyRig(scene,reachLimb);
       daily?.pose(plan);
     }

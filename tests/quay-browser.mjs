@@ -83,7 +83,7 @@ try{
   await startGame(page);
   const residents=await page.evaluate(()=>window.castState());
   console.log(residents);
-  assert.deepEqual(residents.quay,[0,0,1,1,2,3,4,5,6,7,7,8,9]); // The kitchen diners use cast 0 and 1.
+  assert.deepEqual(residents.quay,[0,0,1,1,1,2,2,3,4,4,5,6,6,7,7,8,8,9]); // The kitchen diners use cast 0 and 1.
   assert.ok(residents.street>0);
   for(const part of ['kitchen','cash','outfit','ferry','return','saved']){
     if(part==='saved'){

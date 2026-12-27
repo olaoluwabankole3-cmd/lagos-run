@@ -277,6 +277,33 @@ export function dailyRig(actor,reach){
           hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(turn).multiply(pose));
         }
       }
+      if(kind==='shop'){
+        const shock=plan.flinch||0,scan=plan.inspect||0,carry=plan.carry||0;
+        const transfer=plan.pay||plan.receive||0;
+        head.rotateY(shock*T.MathUtils.clamp(plan.look??0,-.86,.86)+(plan.wait?.11*Math.sin(t*1.6):0));
+        head.rotateX(-.24*scan-.17*transfer-.22*shock);
+        spine.rotateX(-.13*(plan.pick||0)-.19*transfer-.22*shock);
+        spine.rotateZ(shock*.11*(plan.side||1));
+        for(const [i,[,,,upper,lower,hand]] of limbs.entries()){
+          const side=i?1:-1;
+          const weight=Math.max(i?carry:transfer,shock);
+          if(!weight)continue;
+          const aim=v(.26*side,(i?1.152:1.01)/actor.scale.y,-.29);
+          if(i&&carry){
+            aim.lerp(v(.094,1.35,-.42),scan);
+            if(plan.pick)aim.lerp(actor.worldToLocal(plan.shelf.clone()).add(v(.033,-.018,.102)),plan.pick);
+          }else if(!i&&transfer){
+            aim.lerp(actor.worldToLocal(plan.till.clone()).add(v(0,.018,.096)),transfer);
+          }
+          if(shock)aim.lerp(v(side*.195,(plan.seated?1.06:1.52)-(i&&carry?.33:0),-.28),shock);
+          const palm=hand.getWorldQuaternion(new T.Quaternion());
+          reach(upper,lower,hand,world(local(hand).lerp(aim,weight)),direction(v(side*.67,-1,.26)));
+          const axis=direction(v(1,0,0));
+          const turn=new T.Quaternion().setFromAxisAngle(axis,weight*(1.59+shock*.48+scan*.4));
+          hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(turn).multiply(palm));
+        }
+        return;
+      }
       if(!kind||(!plan.paid&&(face?.track||face?.listening)))return;
       const call=kind==='phone',drink=kind==='drink';
       const pulse=(a,b,c,d)=>smooth(t,a,b)*(1-smooth(t,c,d));

@@ -50,8 +50,8 @@ window.foodTest=()=>{
  walkTo(27.3,38);customers();save.minute=1350;quay.update(0,worldTime,1350,player.position,true);
  check(quay.blocked(stops.mart.x,shoreZ+40,.34),'closed');talk();choose('wait');
  check(!quay.blocked(stops.mart.x,shoreZ+40,.34),'open');
- const sales=quay.locals.filter(p=>p.stages).map(p=>[p.name,p.purchases,p.next,p.avatar.position]);
- check(sales.length===2&&sales.every(a=>a[1]>0),'customers '+JSON.stringify(sales));
+ const sales=quay.locals.filter(p=>p.stages).map(p=>[p.name,p.purchases,p.state,p.avatar.position]);
+ check(sales.length===6&&sales.every(a=>a[1]>0),'customers '+JSON.stringify(sales));
  persist();return {route,sales,...window.readFood()};
 };
 `}));
