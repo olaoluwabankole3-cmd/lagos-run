@@ -551,3 +551,14 @@ body[data-solo] #pair,body[data-solo] [data-open="pair"]{display:none!important}
 #touchGrab{bottom:calc(var(--bottom) + 7px)}
 #touchStyle{bottom:calc(var(--bottom) + var(--action)*1.15 + 17px);width:calc(var(--action)*1.4);border-radius:24px;color:#ffda90}
 #touchSpar,#touchRob{bottom:calc(var(--bottom) + 7px);right:calc(var(--right) + var(--action)*4.74 + 46px)}
+
+body.inCustody > :not(#stage,#booking,dialog){display:none!important}
+body.inCustody #stage{pointer-events:none}
+#booking:not([hidden]){position:fixed;z-index:90;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;gap:14px;width:min(720px,88vw);padding:14px 20px;background:#101f23ed;border-left:4px solid #ffcb76;box-shadow:0 5px 32px #0005;color:#fff7e6;pointer-events:auto}
+#booking div{display:grid;gap:4px}
+#division{color:#ffcb76;letter-spacing:.16em;font-weight:800;text-transform:uppercase;font-size:11px}
+#custodyStatus{font-size:clamp(16px,2.4vw,24px)}
+#receipt{color:#ced8d3;font-size:12px}
+#postBail{background:#ffcb76;color:#152322;font-weight:800;border:0;min-height:44px;padding:10px 14px;border-radius:5px;cursor:pointer}
+#postBail:disabled{opacity:.62;cursor:default}
+@media(max-height:450px){#booking:not([hidden]){padding:8px 12px;bottom:max(6px,env(safe-area-inset-bottom))}#receipt{font-size:10px}}

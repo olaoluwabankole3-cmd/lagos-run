@@ -914,6 +914,7 @@ const actors=new Set([tomi,tare].filter(Boolean));
 scene.traverse(obj=>{if(obj.name==='Civilian')actors.add(obj);});
 const detailActors=actorDetail(mobile?actors:[...actors].filter(a=>a.userData.citizen!=null),indices);
 function resetFleet(){
+  for(const u of police)recallOfficer(u);
   if(boarding){
     boarding.model.userData.door?.(boarding.side,0);
     boarding.frame.removeFromParent();
@@ -1107,6 +1108,7 @@ function groundPassable(x,z,height,radius=.22,useLanding=false) {
 }
 const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
+  if(police.some(u=>u.detail&&u.driver.parent===scene&&Math.hypot(x-u.driver.position.x,z-u.driver.position.z)<.62))return false;
   if(quayOfficer?.visible&&Math.hypot(x-quayOfficer.position.x,z-quayOfficer.position.z)<.66)return false;
   if(quay.locals.some(({avatar:a})=>a.visible&&Math.hypot(x-a.position.x,z-a.position.z)<.67))return false;
   if(!allowOwnBike&&touchesCycle(x,z,pedestrianRadius,height)) return false;
@@ -1460,6 +1462,7 @@ function driveSweep(dt,style,isBoat){
 
 
 if(!document.body.hasAttribute('data-solo'))controllerLink('/input?role=game',message=>{
+  if(custodyView)return;
   if(message.type==='input'&&controlsPaused())return;
   if (message.type==='input') {
     phone=message;
@@ -1692,12 +1695,12 @@ function stopChase() {
   desk.clear();notice.hidden=true;noticeUntil=0;
   resumePatrol=worldTime+(mode==='chase'?5:0);
   for(const unit of police){
-    unit.beat=null;unit.disabled=0;unit.actualSpeed=0;
+    unit.beat=null;unit.disabled=0;unit.actualSpeed=0;unit.braking=0;
   }
   mode='free';
   heat=0;
   blockade=bulletin=null;
-  for(const u of police){u.sight=false;u.sector=null;}
+  for(const u of police){recallOfficer(u);u.sight=false;u.sector=null;}
   wanted.reset();inSight=false;sightTimer=0;
   for(const unit of police) if(boarding?.record!==unit)unit.car.visible=false;
   helicopter.visible=false;
@@ -2184,6 +2187,10 @@ function updateRegister(dt){
 function makeQuayOfficer(){
   const a=(cast[4]??tomi??resident)?.userData.civilian?.({index:43})??makePerson({shirt:0x132541});
   const shadow=makeContactShadow(.94,1.22,.53);shadow.position.y=.026;a.add(shadow);
+  uniform(a);
+  scene.add(a);return a;
+}
+function uniform(a){
   const patch=document.createElement('canvas');patch.width=256;patch.height=80;
   const ctx=patch.getContext('2d');ctx.fillStyle='#142034';ctx.fillRect(0,0,256,80);
   ctx.fillStyle='#fff';ctx.font='bold 58px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',128,61);
@@ -2194,7 +2201,7 @@ function makeQuayOfficer(){
     const label=new T.Mesh(new T.PlaneGeometry(.34,.106),mat);
     label.position.set(0,.065,sign*.162);label.rotation.y=sign<0?Math.PI:0;vest.add(label);
   }
-  scene.add(a);return a;
+  a.userData.patrolVest=vest;
 }
 function footResponse(dt,pos){
   const e=robbery;
@@ -2958,6 +2965,7 @@ function nearbyVessel() {
 function vehicleAtHand(){
   const here=player.position,options=[];
   function add(type,model,body,radius,record=null){
+    if(record?.detail)return;
     const d=here.distanceTo(body.position);
     if(d<radius&&Math.abs(here.y-body.position.y)<1.58)
       options.push({type,model,body,d,record});
@@ -3574,7 +3582,8 @@ function enterCity(){
   changeOutfit(life.profile(driverId()).outfit);
   applyGraphics();
   quay.setSuite(life.district.suite);
-  if(life.incident){
+  if(life.custody)reset(true);
+  else if(life.incident){
     visitStop(true);
     const s=[...quay.commerce.stores.values()].find(s=>s.site.id===life.incident.id);
     player.position.set(centerX+s.site.x,quayHeight,shoreZ+(s.till<30?18.5:38.5));
@@ -3587,6 +3596,7 @@ function enterCity(){
   persist();
   intro.close();active=true;
   hud();audioOn();
+  if(life.custody)showCustody(true);
 }
 get('welcome').onsubmit=e=>{e.preventDefault();enterCity();};
 function visitStop(market,home=false){
@@ -3695,6 +3705,10 @@ const movesByKey={Digit5:'spar',KeyN:'grab',Digit4:'style',KeyK:'jab',KeyO:'dodg
 const driveKeys = new Set(['Digit6','KeyU',...Object.keys(movesByKey),'KeyH','KeyJ','KeyM','KeyG','KeyF','KeyE','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
 if(impactTrial)driveKeys.add('KeyN');
 addEventListener('keydown',e=>{
+  if(custodyView){
+    if(e.code==='KeyB'&&!e.repeat)discharge(true);
+    return;
+  }
   if(intro.open||!active||controls.open||controlsPaused())return;
   if(crossing?.flight){
     e.preventDefault();
@@ -3808,6 +3822,7 @@ const modalWatch=new MutationObserver(changes=>{
 for(const dialog of document.querySelectorAll('dialog'))modalWatch.observe(dialog,{attributes:true,attributeFilter:['open']});
 
 function retryCheckpoint(){
+  if(custodyView)return;
   if(desk.pending&&mode!=='chase')return boardingHint('Police report in progress');
   if(mode==='chase')return endPursuit(true);
   if(!boarding&&(courseRide||courseResult==='missed'||player.position.y>5&&cycling?.surface(player.position.x,player.position.z)!=null))openLookout();
@@ -3902,7 +3917,8 @@ function advancePatrol(unit,dt,goal) {
   const cruising=Math.min(18+heat*2,10+distance*.29)*roadPower(wear);
   const cornerSpeed=1-.80*Math.min(1,Math.abs(difference)/1.7);
   const stopping=unit===blockade?.unit?1.2:2.55;
-  const speed=cruising*cornerSpeed*(unit.route.length?1:T.MathUtils.clamp((distance-stopping)*.37,0,1));
+  const desiredSpeed=cruising*cornerSpeed*(unit.route.length?1:T.MathUtils.clamp((distance-stopping)*.37,0,1));
+  const speed=unit.braking?Math.min(desiredSpeed,Math.max(0,(unit.actualSpeed||0)-13*dt)):desiredSpeed;
   const old=pos.clone();
   moveWithCollision(pos,-Math.sin(unit.yaw)*speed*dt,-Math.cos(unit.yaw)*speed*dt,canMove);
   const velocity={x:(pos.x-old.x)/dt,z:(pos.z-old.z)/dt};
@@ -4321,15 +4337,239 @@ function rideCycle(dt,gas,brake,input,hand,poseDT=dt) {
   cycle.model.userData.update(poseDT,v.length(),gas>0&&brake===0&&(!courseRide||courseRide.grounded));
   riderPose(avatar,cycle.style,1,-1,cycle.model,steer);
 }
+// An officer is the original driver. Only one actor owns the seat at a time.
+function recallOfficer(u){
+  if(!u.detail)return;
+  const a=u.driver;
+  u.car.userData.door?.(-1,0);
+  u.car.add(a);releaseRider(a);
+  a.userData.patrolVest.visible=false;
+  riderPose(a,'police',1,-1,u.car);
+  a.visible=false;u.occupied=true;u.detail=null;u.sight=false;
+}
+function stepOfficer(u,dt,pos,scan,actual){
+  const d=u.detail,a=u.driver,car=u.car;
+  d.time+=dt;
+  if(d.time<1.36){
+    const door=ease(d.time,0,.38)*(1-ease(d.time,.97,1.36));
+    car.userData.door?.(-1,door);
+    riderPose(a,'police',1-ease(d.time,.27,1.08),-1,car,0,door);
+    return Infinity;
+  }
+  if(a.parent===car){
+    car.userData.door?.(-1,0);
+    scene.add(a);releaseRider(a);
+    a.position.copy(d.exit);a.rotation.y=u.yaw-1.37;
+    a.userData.patrolVest.visible=true;
+    soundHit(280,.17,.16);
+  }
+  const p=a.position,gap=p.distanceTo(pos);
+  if(scan){
+    d.seen=gap<34&&Math.abs(p.y-pos.y)<2&&identified(bulletin,actual,wanted.s.unseen,gap)&&clearLine(p,pos);
+  }
+  const goal=d.seen?pos:lastSeen;
+  const dx=goal.x-p.x,dz=goal.z-p.z,dist=Math.hypot(dx,dz);
+  const angle=Math.atan2(-dx,-dz);
+  const facing=normalize(angle-a.rotation.y);
+  a.rotation.y+=facing*(1-Math.exp(-10*dt));
+  const stop=travel==='car'?2.25:1.02;
+  const target=Math.min(5.15,Math.max(0,(dist-stop)*3.6))*(Math.abs(facing)>1.5?.23:1);
+  d.speed=T.MathUtils.damp(d.speed,target,7,dt);
+  let speed=0;
+  if(target>0){
+    for(const side of [0,.65,-.65,1.32,-1.32,1.67,-1.67]){
+      const turn=angle+side*d.side;
+      const x=p.x-Math.sin(turn)*dt*d.speed,z=p.z-Math.cos(turn)*dt*d.speed;
+      const y=groundHeight(x,z);
+      if(Math.abs(y-p.y)>.44||!groundPassable(x,z,y,.27,true)||touchesCar(x,z,.28)||
+         police.some(o=>o!==u&&o.detail&&Math.hypot(o.driver.position.x-x,o.driver.position.z-z)<.61))continue;
+      p.set(x,y,z);speed=d.speed;
+      if(side)a.rotation.y+=normalize(turn-a.rotation.y)*dt*5;
+      break;
+    }
+  }
+  d.pose+=dt;
+  if(d.pose>=1/45){
+    a.userData.animate(worldTime,speed,d.pose,speed>2.35?'Run':speed>.12?'Walk':'Idle');
+    d.pose=0;
+  }
+  return d.seen?gap:Infinity;
+}
+function dismount(u){
+  const exit=u.car.localToWorld(boardingSpot('police',-1));
+  exit.y=groundHeight(exit.x,exit.z);
+  if(!footSpaceIsFree(exit.x,exit.z,exit.y)||exit.distanceTo(player.position)<.8)return false;
+  const swing=u.car.localToWorld(boardingSpot('police',-1));
+  swing.z-=Math.cos(u.yaw)*.77;swing.x-=Math.sin(u.yaw)*.77;
+  if(!footSpaceIsFree(swing.x,swing.z,exit.y))return false;
+  u.detail={time:0,exit,seen:false,speed:0,pose:0,side:police.indexOf(u)%2?1:-1};
+  u.actualSpeed=0;u.sight=false;u.occupied=false;
+  u.driver.visible=true;
+  if(!u.driver.userData.patrolVest)uniform(u.driver);
+  u.driver.userData.patrolVest.visible=false;
+  u.car.userData.driveArt(0,0,0,1);
+  soundHit(610,.09,.19);
+  dispatchNotice('Officer on foot · “Stop there!”',1.5);
+  return true;
+}
+// Shared booking-room set, loaded only when an arrest reaches custody.
+const divisions=['Broad Street','Old Marina'];
+let bookingRoom=null,custodyView=null;
+function buildBookingRoom(){
+  const room=new T.Scene(),lens=new T.PerspectiveCamera(44,1,.035,35);
+  room.background=new T.Color(0x273537);
+  room.add(new T.HemisphereLight(0xfff9ec,0x808a98,1.54));
+  const bulb=new T.PointLight(0xffe2ae,24,8);
+  bulb.position.set(1.4,2.85,1.33);room.add(bulb);
+  const windowLight=new T.DirectionalLight(0xc8e9ff,1.65);
+  windowLight.position.set(-4,2,-1);room.add(windowLight);
+  const cube=new T.BoxGeometry(),mats=new Map();
+  function box(x,y,z,w,h,d,c,parent=room){
+    if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c,roughness:.71}));
+    const mesh=new T.Mesh(cube,mats.get(c));
+    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);return mesh;
+  }
+  const rail=0x213039,wood=0x75462d,wall=0xccc7ad;
+  box(0,-.06,0,12,.12,12,0x827c71);
+  for(let i=-5;i<6;i++){
+    box(i,.001,0,.009,.004,12,0x524f48);
+    box(0,.001,i,12,.004,.009,0x524f48);
+  }
+  box(0,1.95,-2.5,12,4,.15,wall);
+  const stripe=box(0,.62,-2.4,12,1.24,.1,0x20483e);
+  box(0,1.29,-2.4,12,.05,.1,rail);
+  for(const x of [-4,4])box(x,1.9,0,.15,4,9,wall);
+  box(0,3.54,0,10,.15,9,wall);
+  box(0,3.41,.5,2.3,.09,.4,0xfffdeb);
+  box(-2.52,2,-2.35,1.88,1.14,.08,0xb8dcde);
+  for(let i=0;i<10;i++)box(-3.37+i*.19,2,-2.28,.032,1.23,.06,rail);
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=216;
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  const sign=new T.Mesh(new T.PlaneGeometry(3.36,.71),new T.MeshBasicMaterial({map}));
+  sign.position.set(.25,2.34,-2.37);room.add(sign);
+  function division(id){
+    const ctx=canvas.getContext('2d');
+    const tint=id?'#173f58':'#144536';
+    stripe.material.color.set(tint);
+    ctx.fillStyle=tint;ctx.fillRect(0,0,1024,216);
+    ctx.fillStyle='#ffd183';ctx.textAlign='center';ctx.font='bold 43px sans-serif';
+    ctx.fillText('L A G O S    /    P O L I C E',512,69);
+    ctx.fillStyle='#fff';ctx.font='bold 76px sans-serif';
+    ctx.fillText(divisions[id].toUpperCase()+' DIVISION',512,164);map.needsUpdate=true;
+  }
+  // Charge desk, register, terminal and files.
+  box(2.54,.49,-.78,2.38,.98,.92,wood);box(2.54,1,-.78,2.5,.07,1.04,0x392b22);
+  box(2.86,1.29,-.81,.74,.48,.07,rail);box(2.86,1.06,-.81,.14,.17,.13,rail);
+  for(let i=0;i<5;i++)box(1.77+i*.015,1.056+i*.039,-.71,.52,.037,.33,i%2?0x927452:0xd6c699);
+  const bench=new T.Group(),gate=new T.Group();
+  room.add(bench,gate);
+  box(0,.441,-.12,2.34,.092,.56,wood,bench);
+  for(const x of [-.94,.94])box(x,.22,-.12,.08,.44,.47,rail,bench);
+  for(let i=0;i<3;i++)box(0,.69+i*.16,-.4,2.33,.13,.064,wood,bench);
+  for(let i=0;i<9;i++)box(-.78+.195*i,1.4,0,.038,2.8,.038,rail,gate);
+  for(const y of [.08,1.16,2.73])box(0,y,0,1.68,.07,.065,rail,gate);
+  box(.74,1.16,0,.16,.24,.09,rail,gate);
+  gate.position.z=1.45;
+  const officer=makeQuayOfficer();room.add(officer);
+  const steel=new T.MeshStandardMaterial({color:0xb1c2ce,metalness:.48,roughness:.26});
+  const rings=[-1,1].map(()=>{
+    const ring=new T.Mesh(new T.TorusGeometry(.052,.011,10,26),steel);
+    room.add(ring);return ring;
+  });
+  const chain=new T.Mesh(new T.CylinderGeometry(.009,.009,1,8),steel);room.add(chain);
+  const shadow=makeContactShadow(.96,1.18,.58);shadow.position.y=.014;room.add(shadow);
+  return {room,lens,division,bench,gate,officer,rings,chain};
+}
+function showCustody(resumed=false){
+  const record=life.custody;
+  mode='caught';releaseControls();accumulator=0;
+  cockpit?.close();driverCamera=false;
+  const set=bookingRoom??=buildBookingRoom();
+  set.division(record.station);
+  const officer=set.officer;
+  set.room.add(avatar);releaseRider(avatar);
+  avatar.visible=true;avatar.userData.fight=null;avatar.rotation.y=Math.PI;
+  custodyView={record,t:resumed?4:0,exit:0,clicks:resumed?2:0,
+    wrists:['L','R'].map(s=>avatar.getObjectByName('wrist'+s)),targets:[new T.Vector3(),new T.Vector3()]};
+  officer.visible=true;officer.rotation.y=Math.PI;
+  document.body.classList.add('inCustody');
+  get('booking').hidden=false;
+  get('division').textContent=divisions[record.station]+' Division';
+  get('receipt').textContent=(record.surrender?'Surrendered':'Arrested')+' · Fine ₦'+record.fine+
+    (record.seized?' · Recovered ₦'+record.seized:'')+' · −2 reputation';
+  get('postBail').hidden=true;
+  radio.play(audioContext,false);audioRoad?.update(null,false,false);
+  if(engineGain)engineGain.gain.setTargetAtTime(0,audioContext.currentTime,.05);
+}
+function discharge(early){
+  const c=custodyView;
+  if(!c||c.t<4||c.exit||!life.discharge(early))return;
+  c.exit=.001;
+  get('postBail').hidden=true;
+  soundHit(1300,.145,.36);persist();
+}
+get('postBail').onclick=()=>discharge(true);
+function custodyFrame(dt){
+  const c=custodyView,{room,lens,bench,gate,officer,rings,chain}=bookingRoom;
+  const t=c.t+=dt,waiting=t>=4;
+  if(waiting&&!c.exit&&!life.remaining)discharge(false);
+  if(c.exit)c.exit+=dt;
+  if(c.exit>1.75){
+    setTask(avatar,null,0);setTask(officer,null,0);
+    avatar.removeFromParent();custodyView=null;
+    releaseControls();
+    document.body.classList.remove('inCustody');get('booking').hidden=true;
+    reset(true);
+    const base=c.record.station?marina:spawn;
+    const target=nearestLanding(new T.Vector3(base.x,0,base.z));
+    if(target)player.position.copy(target);
+    yaw=base.yaw;player.rotation.y=yaw;
+    followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+    dispatchNotice('Released · '+divisions[c.record.station],3);persist();return;
+  }
+  const bail=get('postBail');
+  write(get('custodyStatus'),c.exit?'Released':waiting?'Detention · '+life.remaining+'s to release':t<2.6?'Being handcuffed':'Booking');
+  if(waiting&&!c.exit){
+    bail.hidden=false;bail.disabled=life.cash<life.bail;
+    write(bail,(touchDevice.matches?'':'B · ')+'Post bail ₦'+life.bail+'  ·  Wallet ₦'+life.cash);
+  }
+  bench.visible=gate.visible=waiting;
+  gate.position.x=1.77*ease(c.exit,0,.83);
+  avatar.position.set(0,0,Math.max(0,c.exit-1)*1.42);
+  officer.position.set(waiting?2.34:.045,0,waiting?-1.64:-.76);
+  const rise=Math.max(1-ease(t,4,5.08),ease(c.exit,0,.96));
+  setTask(avatar,waiting?{seated:true,rise,start:0}:{kind:'restrain',start:0},t);
+  avatar.userData.animate(t,c.exit>1?1.42:0,dt,c.exit>1?'Walk':'Idle');
+  for(let i=0;i<2;i++){
+    const point=c.targets[i],ring=rings[i];
+    if(c.wrists[i])c.wrists[i].getWorldPosition(point);
+    else point.set(i?.08:-.08,1,-.27);
+    ring.visible=!waiting&&t>=1.84+i*.46&&!!c.wrists[i];
+    ring.position.copy(point);ring.rotation.x=1.15;
+    if(ring.visible&&c.clicks===i){soundHit(3700,.18,.11);c.clicks++;}
+  }
+  chain.visible=rings.every(r=>r.visible);
+  if(chain.visible){
+    const [a,b]=c.targets,dir=b.clone().sub(a);
+    chain.position.copy(a).lerp(b,.5);chain.scale.y=dir.length();
+    chain.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir.normalize());
+  }
+  setTask(officer,waiting?{kind:'shop',wait:true,start:0}:{kind:'cuff',targets:c.targets,start:0},t);
+  officer.userData.animate(t,0,dt,'Idle');
+  lens.aspect=innerWidth/innerHeight;lens.updateProjectionMatrix();
+  const u=ease(t,0,3.5);
+  if(waiting){
+    lens.position.set(1.22+Math.sin(t*.26)*.11,1.39,3.68);lens.lookAt(.54,.97,0);
+  }else{
+    lens.position.set(2.87-u*.82,1.54-u*.26,-1.22+u*.63);lens.lookAt(0,1.21,-.3);
+  }
+  renderer.setRenderTarget(null);renderer.clear();renderer.render(room,lens);
+}
 function endPursuit(surrender){
   if(mode!=='chase')return;
-  const seized=closeReport(true);
-  const fine=life.penalty(driverId(),heat*(surrender?25:50));
-  stopChase();
-  mode='caught';
-  get('phase').textContent=surrender?'SURRENDERED':'BUSTED';
-  get('objective').textContent=(seized?'₦'+seized+' recovered · ':'')+'Fine ₦'+fine+'  ·  −2 reputation';
-  get('detail').textContent=touchDevice.matches?'Pause → Return to checkpoint':'Press R to return to your checkpoint';
+  const p=player.position,dist=b=>Math.hypot(p.x-b.x,p.z-b.z);
+  life.book(driverId(),heat,surrender,Number(dist(marina)<dist(spawn)),closeReport(true));
+  stopChase();persist();showCustody();
 }
 function pursuit(dt,pos) {
   const state=wanted.s;
@@ -4356,9 +4596,18 @@ function pursuit(dt,pos) {
     }
   }
   let distance=Infinity,arrest=false;
+  let deployed=police.filter(u=>u.detail).length;
   for(const [i,unit] of police.entries()){
     if(!unit.car.visible||boarding?.record===unit)continue;
     if(unit.disabled>0){unit.disabled-=dt;unit.sight=false;continue;}
+    if(unit.detail){
+      const range=stepOfficer(unit,dt,pos,scan,actual);
+      if(Number.isFinite(range)){
+        inSight=true;distance=Math.min(distance,range);
+        if(range<(travel==='car'?3.34:1.68)&&Math.abs(unit.driver.position.y-pos.y)<1.25)arrest=true;
+      }
+      continue;
+    }
     if(!available(unit)){
       unit.sight=false;
       if(engineFailed(crashes.state(unit.car)))unit.actualSpeed=0;
@@ -4371,7 +4620,18 @@ function pursuit(dt,pos) {
       if(unit.sight)inSight=true;
     }
     if(unit.sight)distance=Math.min(distance,gap);
-    if(canDetain(gap,unit.sight,unit.actualSpeed||0,at.y-pos.y))arrest=true;
+    const approaching=unit.sight&&unit!==blockade?.unit&&deployed<2&&
+      (travel==='foot'||v.length()<1.2)&&gap<(travel==='foot'?13:9)&&Math.abs(at.y-pos.y)<1.4;
+    if(approaching){
+      unit.braking=(unit.braking||0)+dt;
+      if(unit.actualSpeed>.12&&gap>4){
+        advancePatrol(unit,dt,lastSeen);continue;
+      }
+      if(unit.braking>=.38&&dismount(unit)){deployed++;unit.braking=0;continue;}
+      if(unit.braking<.72)continue;
+      unit.braking=0;
+    }else unit.braking=0;
+    if(travel!=='foot'&&!deployed&&canDetain(gap,unit.sight,unit.actualSpeed||0,at.y-pos.y))arrest=true;
     patrolGoal.copy(lastSeen);
     if(unit===blockade?.unit){
       if(holdBlock(unit,dt))continue;
@@ -4427,7 +4687,9 @@ function pursuit(dt,pos) {
     heat=state.level;
     if(heat<3)helicopter.visible=false;
     for(const unit of police.slice(heat+1)){
-      if(unit.car.position.distanceTo(pos)>55&&unit!==boarding?.record)unit.car.visible=false;
+      if(unit.car.position.distanceTo(pos)>55&&unit!==boarding?.record){
+        recallOfficer(unit);unit.car.visible=false;
+      }
     }
   }
   if(!scan)return;
@@ -5374,6 +5636,7 @@ function hud() {
   for(const {car} of police) if(car.visible) dot(car.position.x,car.position.z,mode==='chase'?'#ff775c':'#72caff',3.1);
   if(mode==='chase'&&wanted.s.stage==='search')dot(lastSeen.x,lastSeen.z,'#ffcf68',4);
   if(blockade)dot(blockade.x,blockade.z,blockade.ready?'#ff3434':'#f7bd48',5);
+  for(const u of police)if(u.detail&&u.driver.parent===scene)dot(u.driver.position.x,u.driver.position.z,'#ff995b',2.6);
   if(quayOfficer?.visible)dot(quayOfficer.position.x,quayOfficer.position.z,'#ff775c',3);
   if(helicopter.visible) dot(helicopter.position.x,helicopter.position.z,'#ffb68a',4.1);
   get('airSupport').hidden=!helicopter.visible;
@@ -5698,6 +5961,7 @@ function runFrame(time) {
     trialDevice.update(time,playing);
   }
   if(stopped){resolution.reset();accumulator=0;requestAnimationFrame(frame);return;}
+  if(custodyView){custodyFrame(dt);requestAnimationFrame(frame);return;}
   if(active&&!controls.open&&!district.dialog.open&&!photoMode&&!clockDialog.open&&!pairing.open&&!streetMap.open&&!garageDialog.open) {
     save.minute=dayMinute(save.minute+dt*timeScale/60);
     saveInterval+=dt;
@@ -5713,6 +5977,7 @@ function runFrame(time) {
     while (accumulator>=tick) {
       poseTime+=tick;
       simulation(tick,mobile?(accumulator<2*tick?poseTime:0):tick);
+      if(custodyView){requestAnimationFrame(frame);return;}
       accumulator-=tick;
     }
   } else if (mode==='caught' || mode==='won') {

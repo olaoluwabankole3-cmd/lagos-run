@@ -46,6 +46,16 @@ export function islandLife(storage,otherIncome=()=>0){
   data.story=readQuayStory(stored?.story,data.district.orders);
   data.air=readAir(stored?.air,data.story.stage==='done');
   if(data.district.suite.spawn)data.air.spawn=false;
+  const booking=stored?.custody;
+  const holdSeconds=(level,surrender)=>(surrender?12:18)+level*6;
+  data.custody=null;
+  if(booking&&Number.isInteger(booking.level)&&booking.level>=1&&booking.level<=5&&Number.isSafeInteger(booking.until)){
+    const level=booking.level,surrender=booking.surrender===true;
+    const money=n=>Number.isSafeInteger(n)&&n>0?Math.min(500,n):0;
+    data.custody={level,surrender,station:booking.station===1?1:0,
+      until:Math.min(Date.now()+1000*holdSeconds(level,surrender),booking.until),
+      fine:money(booking.fine),seized:money(booking.seized)};
+  }
   let run=null;
   let duty=null,dirty=false;
   function save(){
@@ -57,6 +67,26 @@ export function islandLife(storage,otherIncome=()=>0){
     data.balance-=price;dirty=true;save();return true;
   }
   return {
+    get custody(){return data.custody;},
+    book(driver,level,surrender,station,seized=0){
+      if(data.custody)return data.custody;
+      level=Math.max(1,Math.min(5,Math.round(level)||1));
+      const fine=Math.min(Math.max(0,this.cash),level*(surrender?25:50));
+      this.reputation(driver,-2);
+      data.balance-=fine;
+      data.custody={level,surrender,station,fine,seized,until:Date.now()+1000*holdSeconds(level,surrender)};
+      dirty=true;save();return data.custody;
+    },
+    get bail(){return data.custody?data.custody.level*35+40:0;},
+    get remaining(){return data.custody?Math.max(0,Math.ceil((data.custody.until-Date.now())/1000)):0;},
+    discharge(early=false){
+      if(!data.custody)return false;
+      if(this.remaining){
+        if(!early||this.cash<this.bail)return false;
+        data.balance-=this.bail;
+      }
+      data.custody=null;dirty=true;save();return true;
+    },
     get incident(){return record.active;},
     shopHistory(id){return record.shops[id];},
     reportShop(id,driver,witness){

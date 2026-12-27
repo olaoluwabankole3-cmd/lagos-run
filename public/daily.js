@@ -197,6 +197,19 @@ export function dailyRig(actor,reach){
       const direction=p=>p.applyQuaternion(rotation);
       const rise=plan.rise??0;
       const {kind,elapsed:t}=plan;
+      if(kind==='restrain'||kind==='cuff'){
+        const held=kind==='restrain',blend=smooth(t,0,.48),back=smooth(t,.58,1.58);
+        head.rotateX(-.26*blend);
+        spine.rotateX(-(held?.14:.2)*back);
+        for(const [i,[,,,upper,lower,hand]] of limbs.entries()){
+          const side=i?1:-1;
+          const goal=held?world(v(.37*side,1.66,-.22).lerp(v(.082*side,1.02,.27),back)):
+            plan.targets[i].clone();
+          const weight=held?blend:smooth(t,1.05+i*.18,1.7+i*.18)*(1-smooth(t,2.52,3.1));
+          reach(upper,lower,hand,goal,direction(v(side*.8,-.64,.35)),weight);
+        }
+        return;
+      }
       if(kind==='umbrella'||kind==='shield'){
         const [,,,upper,lower,hand]=limbs[1];
         const shield=kind==='shield',blend=shield?1:smooth(plan.open,0,.48);
