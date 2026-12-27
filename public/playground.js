@@ -1,3 +1,4 @@
+import {streetBreak,setTask,smallTalk} from '/daily.js';
 import {scheduledStep,walkerStride} from '/traffic.mjs';
 import {giveRoutine,walkNeighbour} from '/neighbours.mjs';
 import {lagoonModel} from '/fleet.js';
@@ -270,6 +271,8 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
   for(let i=0;i<crowd.length;i++) {
     const person=crowd[i];
     if(person.reacting||person.riding){
+      setTask(person.avatar,null,time);
+      person.chat?.(0,false);
       if(person.mind)person.mind.pendingTime=0;
       continue;
     }
@@ -283,8 +286,17 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
     if(!step)continue;
     updated++;
     const speed=walkNeighbour(person,crowd,vehicles,player,time,step,minute,speaker===person,blocked,groundHeight);
+    if(person.buyer){
+      const buyer=person.buyer;
+      const together=distance<24**2&&speaker!==person&&speaker!==buyer&&!buyer.reacting&&
+        buyer.mind?.activity==='shopping'&&person.mind.activity==='selling'&&
+        buyer.avatar.position.distanceToSquared(avatar.position)<4;
+      if(together)person.chat??=smallTalk(buyer.avatar,avatar,['Aunty, how much for this one?','For you, ten naira.']);
+      person.chat?.(step,together);
+    }
     const interval=distance<22**2 ? 1/48 : 1/18;
     if(avatar.visible&&person.poseTime>=interval) {
+      setTask(avatar,distance<22**2?streetBreak(person,time,speed,person===speaker):null,time);
       const busy=person===speaker||['flee','dodge'].includes(person.mind.activity);
       avatar.userData.notice?.(busy||distance>12?null:player,time);
       avatar.userData.animate(time+person.phase,speed,Math.min(person.poseTime,.15));

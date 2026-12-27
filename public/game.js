@@ -287,7 +287,7 @@ panels.push(...streetProps);
 const panelNearby=panelLookup(panels);
 const weatherFx=createWeatherEffects(scene,{software,office:office?officeLayout:null});
 // Preserve the story contacts' existing headgear and keep each shopkeeper distinct.
-const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7};
+const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,57:1,58:0};
 const quay=makeQuay(scene,index=>(cast[quayCast[index]]??(index%3?tomi??resident:resident??tomi))?.userData.civilian?.({index})??makePerson({}));
 let ferrySeconds=0,crossing=null;
 quay.moveFerry(0);

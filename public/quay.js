@@ -1,3 +1,4 @@
+import {tableRoutine,setTask} from '/daily.js';
 import {clipInstances} from './render-budget.js';
 import {ahead,gap} from './world-stream.mjs';
 import {terminalScenery} from './terminal.js';
@@ -299,7 +300,10 @@ export function makeQuay(scene,character){
       }
     }else if(v.id==='kitchen'){
       for(const side of [-1,1])for(const z of [22.7,26.1]){
-        solid(X+side*4.72,.45,z,1.7,.84,1.04,timber);
+        const cx=X+side*4.72;
+        solid(cx,.825,z,1.7,.09,1.04,timber);
+        for(const dx of [-.72,.72])for(const dz of [-.39,.39])
+          block(cx+dx,.39,z+dz,.075,.78,.075,timber);
         for(const dz of [-1,1]){
           solid(X+side*4.72,.22,z+dz,.62,.45,.57,C);
           block(X+side*4.72,.64,z+dz*1.22,.63,.58,.09,C);
@@ -818,6 +822,13 @@ export function makeQuay(scene,character){
   }
   customer(55,'Yemi',mart,[[mx+.72,40.7],[mx+2.26,43,3,'browse'],[mx+1.68,47,3,'pay'],[mx+.85,42],[mx+.72,40.7,2,'leave']]);
   customer(56,'Titi',venues[0],[[-1.32,20.6],[-1.94,25.1,3,'pay'],[-2.98,23,6,'table'],[-1.32,20.6,2,'leave']]);
+  // Use the two existing seats across the window table. Their solid bases
+  // already participate in shop collision and the aisle remains clear.
+  const diners=[resident(57,4.72,21.7,'Lara',''),resident(58,4.72,23.7,'Femi','')];
+  for(const [i,p] of diners.entries()){
+    p.diner=true;p.shop=venues[0];p.avatar.rotation.y=i?0:Math.PI;
+  }
+  const meal=tableRoutine(...diners.map(p=>p.avatar));
   function shopStep(p,step,player){
     const a=p.avatar,h=a.position,[x,z,pause,action]=p.stages[p.next];
     if(p.wait>0){p.wait-=step;return 0;}
@@ -918,11 +929,24 @@ export function makeQuay(scene,character){
     if(elapsed<1/30&&dt>0)return;
     const step=Math.min(.12,elapsed);elapsed=0;
     if(ferry.visible)pilot.userData.animate(time,0,step);
+    const dining=near&&openAt(venues[0],minute)&&diners[0].avatar.position.distanceToSquared(player)<(compact?20:34)**2;
+    meal(step,dining);
     for(const p of locals){
       const a=p.avatar,here=a.position;
+      if(p.diner){
+        a.visible=dining;
+        if(dining)a.userData.animate(time+p.phase,0,step);
+        continue;
+      }
       a.visible=near&&(!p.contact||here.distanceToSquared(player)<(compact?28:60)**2)&&(!p.shop||openAt(p.shop,minute));
       if(!a.visible)continue;
       const d=here.distanceTo(player);
+      // Take short calls between customers, giving the counter priority.
+      if(p===dami||p===kunle){
+        const cycle=(time+p.phase*5)%49;
+        setTask(a,d>2.8&&d<19&&minute>=420&&minute<1200&&cycle<7.5?
+          {kind:'phone',start:0,end:7.5}:null,cycle);
+      }
       let speed=p.stages?shopStep(p,step,player):0;
       if(p.route){
         const evening=minute>=1080||minute<360;

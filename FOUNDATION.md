@@ -457,3 +457,11 @@ Street speakers and listeners use the same partner-aware idle overlay as Dead Ai
 On foot, ask a familiar or trusted adult how their day is going. A greeting can become a right-handed handshake after both partners turn, with about 0.77–1.06 m between their origins on level ground. A midpoint clearance check rejects blocked reaches. Otherwise they acknowledge each other from a distance. The wrists use a shared contact target with two-bone inverse kinematics. Finger placement uses existing hand shapes and can overlap. The [silent review clip](docs/greeting.mp4) uses the game rigs under controlled lighting and stays outside the offline bundle.
 
 Build and serve as for 12.2. Run `node tests/gestures-browser.mjs` and repeat with MOBILE=1. The tests pair Tare with each of the 12 other base models, verify wrist separation during contact, test a blocked and a distant exchange, then check release. Test street check-ins and story dialogue using the 12.3 browser checks.
+
+### Phase 12.5 — Daily life
+
+During opening hours at Sade’s Kitchen (06:00–23:00), the window table at Àjàlá Quay seats two diners. Their 82-second routine advances when the player is nearby. They alternate food and drink, chat in turns and take turns getting up to answer a phone. The occupied chairs and table use the existing shop collision bounds. The stand transition moves the hips over planted feet and blends back onto the seat.
+
+Street residents take short breaks during suitable stops and longer ones at lunchtime. A witness reporting an incident lifts a phone. Dami and Kunle take daytime calls between customers. The street water vendor and customer exchange lines when they meet. Ambient conversations yield to player dialogue. Speech is animated without new voice recordings. The hand props share geometry and materials. Fixed finger poses can clip into a prop.
+
+Serve the static build on port 3033 and run `node tests/daily-browser.mjs` with and without MOBILE=1. The test checks seated positions, food and phone handling, the standing transition, alternating speakers and interruption. The [silent clip](docs/daily-life.mp4) shows selected moments with the kitchen and gameplay rigs under review lighting, including a staged phone close-up. It is excluded from the offline download.

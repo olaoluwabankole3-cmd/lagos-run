@@ -1,3 +1,4 @@
+import {dailyRig} from '/daily.js';
 import {facialRig,socialCue} from '/face.mjs';
 import { AnimationMixer, LoopOnce, Color, MathUtils, Quaternion, Vector3 } from '/three.module.js';
 import { GLTFLoader } from '/loaders/GLTFLoader.js';
@@ -546,7 +547,7 @@ function animateCharacter(scene,animations,name) {
     }
     passing=MathUtils.clamp(angle*.57,-.47,.47);
   };
-  let hasOffset=false,gestures;
+  let hasOffset=false,gestures,daily;
   let bank=0, lean=0, breath=0, previousSpeed=0;
   let current='Idle',blendDuration=.18,anticipation=0;
   let leadFoot=0,finishingFoot=-1;
@@ -618,6 +619,7 @@ function animateCharacter(scene,animations,name) {
       }
     }
     gestures?.restore();
+    daily?.restore();
     if(hasOffset) {
       chest.quaternion.copy(chestBase);
       head.quaternion.copy(headBase);
@@ -687,6 +689,11 @@ function animateCharacter(scene,animations,name) {
       const relaxed=part.material.userData.briggs&&(name==='Ride'||scene.userData.canRide(name))?.66:name==='Sprint'?.8:name==='Run'?.64:grounded?.88+.065*Math.sin(_time*3.3):0;
       const value=part.morphTargetInfluences[grip];
       part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
+    }
+    const plan=scene.userData.daily;
+    if(plan&&name==='Idle'&&!snap){
+      daily??=dailyRig(scene,reachLimb);
+      daily?.pose(plan);
     }
     const cue=engaged?socialCue(scene):null;
     if(cue&&!gestures)gestures=conversationPose(scene);
@@ -946,7 +953,7 @@ function conversationPose(actor){
       const address=blend*(1-ease(.55,1.45,Math.abs(angle)));
       const forward=wary?-.065:speaking?.025+.043*accent:.016+.033*accent;
       twist=MathUtils.damp(twist,blend*MathUtils.clamp(angle,-.91,.91),13,dt);
-      tilt=MathUtils.damp(tilt,blend*MathUtils.clamp(Math.atan2(local.y-1.67,Math.max(.5,d)),-.32,.28),8,dt);
+      tilt=MathUtils.damp(tilt,blend*MathUtils.clamp(Math.atan2(local.y-(actor.userData.daily?.seated?1.27:1.67),Math.max(.5,d)),-.32,.28),8,dt);
       lean=MathUtils.damp(lean,address*(forward-.09*close),8,dt);
       roll=MathUtils.damp(roll,address*side*(.018*Math.sin(time*1.9)+.025*accent),6,dt);
       rotate(spine,-lean,twist*.32+roll,roll);
@@ -982,7 +989,7 @@ function conversationPose(actor){
           const phrase=window(.03,.38,Math.max(.4,track.duration-.54),track.duration);
           weight=address*phrase*(primary?.37+.55*accent:question?.24+.4*accent:.13*accent);
           weight=Math.max(weight,address*emphasis);
-          actor.localToWorld(point.set(sign*(.26+.07*accent+.24*emphasis),1.19+.14*accent+(wary?.09:0),
+          actor.localToWorld(point.set(sign*(.26+.07*accent+.24*emphasis),1.19+.14*accent+(wary?.09:0)-(actor.userData.daily?.seated?.34:0),
             -.37-.07*accent+.13*close+(wary?.055:0)));
         }
         arm.weight=shake?weight:MathUtils.damp(arm.weight,weight,13,dt);
