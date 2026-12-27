@@ -493,3 +493,11 @@ Choose Rain or Local showers in World clock. Drive at dusk and orbit the camera 
 The player’s beams turn with steering and body pitch. Nearby vehicles use emissive lenses. The reduced lighting path uses a single beam. Spray uses a bounded particle pool on the player’s wheels. Four samples of road height and a small procedural surface variation feed sprung body motion and hub travel, including the existing damage offsets. This is an approximation of suspension over the height field.
 
 The [silent review clip](docs/motoring.mp4) shows the Range Rover on a staged wet test strip with supplemental lighting and scripted acceleration. It stays outside the offline download. Run npm test, then serve the static build on port 3033 and run node tests/motoring-browser.mjs with and without MOBILE=1 to exercise seven styles with the desktop and compact render paths.
+
+## Phase 12.10 – Driver view
+
+Press V while driving a road vehicle or choose Driver view from the phone pause menu. Repeat to return to chase view. The camera follows the steering column with a small shift under steering and braking. Boarding, exiting and photography suspend it. Both wrists target the rotating rim through the existing arm solver. Finger curls are fixed.
+
+The seven vehicle styles share a dashboard layout with individual instrument themes. Speed uses longitudinal velocity, the clock follows city time and fuel appears for owned vehicles. The tachometer and gear display estimate an automatic transmission from speed. The live centre mirror renders a reversed 384 × 112 view up to 100 m behind the car, capped at about 13 updates per second or 7 on compact and software renderers. Side mirrors are cosmetic.
+
+Serve the static build on port 3033 and run node tests/cockpit-browser.mjs with and without PHONE=1. The [silent driving clip](docs/cockpit.mp4) uses scripted inputs with the in-game renderer and excludes the HTML overlays. It stays outside the offline download.

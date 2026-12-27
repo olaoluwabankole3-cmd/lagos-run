@@ -172,6 +172,7 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         scene.environmentRotation.y=.12;
       }
     },
+    get headlightsOn(){return beams[0].visible},
     update(minute,player,camera,vehicle,yaw,rain=0,showers=false,car=null) {
       uniforms.showerField.value.set(player.x,player.z,minute*Math.PI/60,showers?1:0);
       const period=daylight(minute);

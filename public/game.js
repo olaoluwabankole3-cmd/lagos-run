@@ -1,3 +1,4 @@
+import {createCockpit} from '/cockpit.js';
 import {rideStep} from '/motoring.mjs';
 import {friendships} from '/friendships.mjs';
 import {setTask} from '/daily.js';
@@ -1162,6 +1163,12 @@ const cameraAim = new T.Vector3();
 const cameraOffset = new T.Vector3();
 const cameraAnchor = new T.Vector3();
 const xAxis = new T.Vector3(1,0,0);
+let driverCamera=false,cockpit=null;
+const canDriveView=()=>travel==='car'&&!boarding&&!passengerExit&&!crossing&&!photoMode;
+function changeView(){
+  lookYaw=lookPitch=0;zoom=1;
+  if(canDriveView())driverCamera=!driverCamera;
+}
 let lookYaw=0, lookPitch=0, zoom=1, orbitDrag=null;
 const isCameraSolid=(x,y,z)=>{
   const deck=cycling?.surface(x,z);
@@ -2657,6 +2664,9 @@ stage.addEventListener('pointermove',event=>{
   orbitDrag.distance+=Math.hypot(orbitDrag.x-event.clientX,orbitDrag.y-event.clientY);
   lookYaw=normalize(lookYaw+(orbitDrag.x-event.clientX)*(event.pointerType==='touch'?.008:.0054));
   lookPitch=T.MathUtils.clamp(lookPitch+(orbitDrag.y-event.clientY)*.005,-.77,.32);
+  if(driverCamera&&canDriveView()){
+    lookYaw=T.MathUtils.clamp(lookYaw,-1.17,1.17);lookPitch=T.MathUtils.clamp(lookPitch,-.44,.45);
+  }
   orbitDrag.x=event.clientX;
   orbitDrag.y=event.clientY;
 });
@@ -2874,7 +2884,7 @@ addEventListener('keydown',e=>{
   if (!driveKeys.has(e.code) || intro.open || pairing.open || clockDialog.open) return;
   if(e.code==='KeyJ'&&!e.repeat){switchRadio();return;}
   if(e.code==='KeyT'&&!e.repeat) { clockButton.click(); return; }
-  if(e.code==='KeyV') { lookYaw=lookPitch=0; zoom=1; return; }
+  if(e.code==='KeyV'){if(!e.repeat)changeView();return;}
   if(e.code==='KeyG' && !e.repeat) {
     openGarage();
     return;
@@ -2957,12 +2967,15 @@ get('touchPause').onclick=()=>{
   }
   get('touchRetry').textContent=mode==='chase'?'Surrender · ₦'+Math.min(life.cash,25*heat):'Return to checkpoint';
   get('touchFull').textContent=document.fullscreenElement?'Exit full screen':'Full screen';
+  get('touchCockpit').hidden=!canDriveView();
+  get('touchCockpit').textContent=driverCamera?'Chase view':'Driver view';
   touchMenu.showModal();
 };
 get('closePause').onclick=()=>touchMenu.close();
 for(const button of touchMenu.querySelectorAll('[data-open]')){
   button.onclick=()=>{touchMenu.close();get(button.dataset.open).click();};
 }
+get('touchCockpit').onclick=()=>{changeView();touchMenu.close()};
 get('touchCenter').onclick=()=>{lookYaw=lookPitch=0;zoom=1;touchMenu.close();};
 get('touchRadio').onclick=()=>{touchMenu.close();switchRadio();};
 get('touchRetry').onclick=()=>{touchMenu.close();retryCheckpoint();};
@@ -4706,15 +4719,25 @@ function runFrame(time) {
   camera.position.copy(cameraPosition);
   const fastView=graphics.lens!==false&&travel==='foot'&&v.length()>4.75&&rollTime>=rollDuration;
   const roadFov=travel==='car'&&!boarding&&graphics.lens!==false?9*T.MathUtils.smoothstep(v.length(),5,41):0;
-  const targetFov=photoMode?(closePortrait?31:47):helicopter.visible?70:fastView?64:59+roadFov;
-  const fov=photoMode?targetFov:T.MathUtils.damp(camera.fov,targetFov,8,dt);
-  if(Math.abs(fov-camera.fov)>.025) {
+  const drivingView=driverCamera&&canDriveView();
+  const targetFov=drivingView?T.MathUtils.clamp(78-5*(camera.aspect-1.75),68,83):photoMode?(closePortrait?31:47):helicopter.visible?70:fastView?64:59+roadFov;
+  const fov=(drivingView||photoMode)?targetFov:T.MathUtils.damp(camera.fov,targetFov,8,dt);
+  const near=drivingView?(currentSpec().style==='supra'?.148:.193):.14;
+  if(camera.near!==near||Math.abs(fov-camera.fov)>.025) {
+    camera.near=near;
     camera.fov=fov;
     camera.updateProjectionMatrix();
   }
   cameraAim.lerp(aim,photoMode?1:1-Math.exp(-dt*7));
   if(!photoMode)crashes.shake(camera);
   camera.lookAt(cameraAim);
+  if(drivingView){
+    cockpit??=createCockpit();
+    cockpit.view(camera,carModel,{style:currentSpec().style,time:worldTime,speed:-v.x*Math.sin(yaw)-v.z*Math.cos(yaw),
+      top:currentSpec().top,minute:save.minute,fuel:borrowed?null:life.car(carIndex).fuel,
+      failed:engineFailed(crashes.state(carModel)),brake:heldKey('Space')||heldKey('KeyS')||heldKey('ArrowDown'),
+      lights:lighting.headlightsOn,steer,inertia,yaw:lookYaw,pitch:lookPitch});
+  }else cockpit?.close();
   streetChatter(paused||indoors||crossing);
   district.sceneFrame(camera,dt);
   waterClock.value=worldTime;
@@ -4789,6 +4812,7 @@ function runFrame(time) {
   }else coast.carPoint.value.y=-100;
   monitor.beforeRender();
   try{
+    if(drivingView)cockpit.reflect(renderer,scene,player,worldTime,compact||software);
     facadeRuns?.clip(sceneryView);
     if(!photoMode){
       const threshold=compact?8:15;

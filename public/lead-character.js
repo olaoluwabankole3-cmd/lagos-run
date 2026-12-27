@@ -888,6 +888,12 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
     const hand=vec(target.x+sign*bar,
       (cycle?1.19:motor?1.13:jet?.92:boat?(lagoon?1.013:.90):seat?seat.bar:bus?1.29:style==='supra'?.825+lift:.956)+(wheel?steer*sign*bar*.44:0),
       (cycle?-.30:motor?-.42:jet?-.24:boat?(lagoon?.176:-.07):z-.425)+(wheel?0:sign*steer*.067));
+    if(car&&!passenger&&model.userData.wheel){
+      const rim=model.userData.wheel;
+      const radius=seat?.16:style==='supra'?.162:.17;
+      hand.set(sign*radius,-.024,.071);
+      frame.worldToLocal(rim.localToWorld(hand));
+    }
     if(passenger)hand.set(target.x+sign*.142,target.y+.14,target.z-.284);
     const wrist=bones['wrist'+suffix];
     const rest=stand.clone().add(vec(sign*.244,.92,-.07));
@@ -900,6 +906,13 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
     const reach=car&&outside?smooth(t,.5,1):smooth(t,0,.56);
     rest.lerp(hand,reach);
     reachLimb(bones['upperarm01'+suffix],bones['lowerarm01'+suffix],wrist,world(rest),direction(vec(sign*.71,-1,.44)));
+    if(car&&!passenger&&model.userData.wheel&&reach>0){
+      // Rotate the palm with the spokes, blending from the door handle.
+      const axis=direction(vec(0,.29,.957));
+      const turn=new Quaternion().setFromAxisAngle(axis,model.userData.wheel.rotation.z*reach);
+      const parent=wrist.parent.getWorldQuaternion(new Quaternion());
+      wrist.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
+    }
   }
   actor.userData.motion='Ride';
 }
