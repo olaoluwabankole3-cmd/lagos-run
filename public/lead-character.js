@@ -740,7 +740,7 @@ function animateCharacter(scene,animations,name) {
     if(scene.userData.fight&&!snap){
       fight??=combatRig(scene);
       fight(scene.userData.fight,dt,Math.abs(speed));
-      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=1.86-.58*scene.userData.fight.armed;
+      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=1.86-.58*scene.userData.fight.armed-.71*scene.userData.fight.grip;
     }else fight?.reset();
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
@@ -1098,7 +1098,9 @@ function combatRig(actor){
     changed=true;
     blend=MathUtils.damp(blend,p.weight,23,dt);
     const {hand,reach,wind,guard,armed,kick,shock,duck,reload}=p;
-    const turn=hand*(.48*reach-.25*wind)-p.hitSide*.27*shock;
+    const pressure=p.style===1?1-armed:0,slip=p.style===2?1-armed:0;
+    const grip=p.grip;
+    const turn=hand*(.48*reach-.25*wind+.27*p.hook)-p.hitSide*.27*shock+.56*p.turn+.14*slip;
     const rotation=actor.getWorldQuaternion(new Quaternion());
     function bend(b,x,y,z){
       if(!b)return;
@@ -1112,28 +1114,41 @@ function combatRig(actor){
       const planted=blend*(1-MathUtils.smoothstep(speed,.16,1.4));
       if(planted>.001){
         const anchors=legs.map(([,,foot])=>foot.getWorldPosition(vec()));
-        const shift=vec(.034*turn,-.047-.033*guard-.032*reach,-.091*reach+.056*shock)
+        const shift=vec(.034*turn,-.047-.033*guard-.032*reach-.055*grip-.073*Math.abs(p.turn)-.064*p.low-.028*pressure,-.091*reach+.056*shock-.075*grip-.064*p.push)
           .multiplyScalar(planted*actor.scale.y).applyQuaternion(rotation);
         root.position.copy(root.parent.worldToLocal(root.getWorldPosition(vec()).add(shift)));
         legs.forEach(([thigh,knee,foot],i)=>{
           const sign=i?1:-1;
-          const offset=vec(sign*.076,0,sign*.133).applyQuaternion(rotation);
+          // Step the outside foot across while the other foot carries the load.
+          const sweep=!p.held&&p.turn*sign>0?Math.abs(p.turn):0;
+          const offset=vec(sign*(.076+.096*sweep),.108*sweep,
+            sign*.133-(.49+sign*.133)*sweep).applyQuaternion(rotation);
           reachLimb(thigh,knee,foot,anchors[i].addScaledVector(offset,planted),vec(sign*.21,0,-1).applyQuaternion(rotation));
         });
       }
     }
-    bend(torso,-.09-.17*reach-.28*Math.abs(duck)+.31*shock+.086*kick,turn,-.39*duck);
+    bend(torso,-.09-.17*reach-.28*Math.abs(duck)+.31*shock+.086*kick-.14*grip-.12*p.push-.18*p.low+.07*slip,turn,-.39*duck-.13*p.turn);
     bend(head,.07+.12*shock,-turn*.63,.16*duck);
     for(const {sign,bones} of arms){
       const [upper,lower,wrist]=bones;
       const rest=bones.map(b=>b.quaternion.clone());
       const neutral=wrist.getWorldQuaternion(new Quaternion());
       const ext=sign===hand?reach:0,load=sign===hand?wind:0;
-      const x=mix(sign*(.195-.077*guard-.13*ext+.095*load),sign*.061+.043,armed)+.17*duck;
-      const y=mix(1.33+.14*guard+(p.height-1.33)*ext-.08*load,1.425+.108*kick-reload*(sign<0?.46:.18),armed)-.17*Math.abs(duck);
-      const z=mix(mix(-.32+.117*guard+.15*load+.053*sign,.285-p.distance,ext),-.57+.1*kick+.31*reload,armed);
-      reachLimb(upper,lower,wrist,actor.localToWorld(vec(x,y,z)),vec(sign*.43,-1,.26).applyQuaternion(rotation));
-      const direction=vec(-sign*.14,1-.65*ext-.89*armed,-.39-ext-armed).normalize();
+      let x=mix(sign*(.195-.077*guard-.13*ext+.095*load),sign*.061+.043,armed)+.17*duck;
+      let y=mix(1.33+.14*guard+(p.height-1.33)*ext-.08*load,1.425+.108*kick-reload*(sign<0?.46:.18),armed)-.17*Math.abs(duck);
+      let z=mix(mix(-.32+.117*guard+.15*load+.053*sign,.285-p.distance,ext),-.57+.1*kick+.31*reload,armed);
+      const arc=sign===hand?p.hook:0;
+      x+=sign*(.21*arc-.038*pressure+.033*slip);
+      y+=(1-ext)*(.06*pressure+sign*.076*slip);
+      z+=.09*arc-.04*slip;
+      if(grip){
+        x=mix(x,sign*(p.held?.265:.153)-p.turn*.14,grip);
+        y=mix(y,p.height+.044*sign-.17*Math.abs(p.turn)+.05*p.push,grip);
+        z=mix(z,(p.held?.385:.29)-p.distance-.103*p.push+.046*Math.abs(p.turn),grip);
+      }
+      const pole=vec(sign*(.43+.85*arc),-1+.75*arc,.26).applyQuaternion(rotation);
+      reachLimb(upper,lower,wrist,actor.localToWorld(vec(x,y,z)),pole);
+      const direction=vec(-sign*(.14+.42*arc),1-.46*ext-.89*armed-.56*grip,-.39-ext-armed-.6*grip).normalize();
       const swing=new Quaternion().setFromUnitVectors(vec(0,-1,0),direction);
       wrist.quaternion.copy(lower.getWorldQuaternion(new Quaternion()).invert()).multiply(rotation)
         .multiply(swing).multiply(rotation.clone().invert()).multiply(neutral);

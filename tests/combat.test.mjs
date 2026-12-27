@@ -68,3 +68,45 @@ test('draw, discharge, recoil decay, empty trigger and interrupted reload',()=>{
   assert.deepEqual(advance(f,160),['reload']);
   assert.equal(f.ammo,10);
 });
+
+test('style changes alter strike timing, cost and arc',()=>{
+  const f=fighter();f.style=1;
+  begin(f,'jab',f);
+  assert.equal(f.move,'body');
+  assert.deepEqual(advance(f,52),['body']);
+  begin(f,'jab',f);
+  assert.equal(f.move,'hook');
+  advance(f,17);assert.ok(pose(f).hook>.9);
+  assert.ok(Math.abs(f.energy-.79)<1e-6);
+  const counter=fighter();counter.style=2;
+  impact(counter,true,-1);begin(counter,'jab',counter);
+  assert.equal(counter.move,'riposte');
+  advance(counter,60);impact(counter,true,1);advance(counter,70);
+  begin(counter,'jab',counter);assert.equal(counter.move,'jab');
+});
+
+test('a timed grip has one contact and a trip needs sufficient stamina',()=>{
+  const f=fighter();
+  begin(f,'grab',f);
+  assert.deepEqual(advance(f,30),[]);
+  assert.ok(pose(f).grip>.99);
+  assert.deepEqual(advance(f,45),['grab']);
+  assert.equal(begin(f,'trip',{energy:.1}),false);
+  assert.ok(begin(f,'trip',f,-1));
+  advance(f,36);assert.ok(pose(f).turn<-.9);
+  assert.deepEqual(advance(f,60),['trip']);
+});
+
+test('swept shoves stop at thin barriers and slide further on wet ground',async()=>{
+  const {recoilStep}=await import('../public/combat.mjs');
+  function run(drag,dt,wall){
+    const p={x:0,z:0,speed:3.55,dx:1,dz:0,drag};
+    let hit;
+    while(p.speed)hit=recoilStep(p,dt,x=>wall&&x>.55&&x<.61?'metal':null);
+    return {hit,x:p.x};
+  }
+  assert.ok(Math.abs(run(5.1,1/120).x-run(5.1,.1).x)<1e-6);
+  assert.ok(run(4,1/120).x>run(5.1,1/120).x);
+  const stopped=run(5.1,.3,true);
+  assert.ok(stopped.x<=.55&&stopped.hit.contact==='metal'&&stopped.hit.speed>1);
+});

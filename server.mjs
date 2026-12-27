@@ -180,6 +180,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/environment.mp4','dist/environment.mp4');
   await copyFile('docs/recovery-motion.mp4','dist/recovery-motion.mp4');
   await copyFile('docs/combat.mp4','dist/combat.mp4');
+  await copyFile('docs/clinch.mp4','dist/clinch.mp4');
   await cp("docs/light","dist/light",{recursive:true});
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');

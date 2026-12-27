@@ -1,4 +1,4 @@
-import {fighter,begin,impact,tickFight,pose,facing} from './combat.mjs';
+import {styles,recoilStep,fighter,begin,impact,tickFight,pose,facing} from './combat.mjs';
 import {condition,advanceBody,mobility,strike,clearCondition} from '/condition.mjs';
 import {cameraRig,overhead} from '/camera-rig.mjs';
 import {setBreeze} from '/breeze.mjs';
@@ -2195,27 +2195,129 @@ function soundHit(freq,level,duration){
   n.connect(filter).connect(g).connect(audioRoad.exterior);n.start();n.stop(c.currentTime+duration);
 }
 function disengage(person){
+  if(person===clinch)releaseGrip();
   person.defending=false;delete person.avatar.userData.fight;defenders.delete(person);
   if(person.mind)person.mind.think=0;
 }
 function lowerHands(){
-  hands=fighter(hands.ammo);delete avatar.userData.fight;pistol.visible=false;
+  hands={...fighter(hands.ammo),style:hands.style};delete avatar.userData.fight;pistol.visible=false;
   for(const person of defenders.keys())disengage(person);
 }
 function combatAllowed(){
   return travel==='foot'&&!boarding&&!crossing&&!onFloor()&&!changingPose()&&!crouching&&
     mode!=='caught'&&condition(avatar).trip<=0;
 }
+// Only the active clinch owns a pair. Break contact on interruption, a
+// change of level, lost visibility, or an obstruction between the actors.
+let clinch=null;
+function releaseGrip(){
+  if(!clinch)return;
+  const f=defenders.get(clinch);
+  if(f){f.answer=.25;f.ready=1;f.guard=0;f.stun=.16;}
+  clinch=null;
+  if(hands.move==='hold')hands.move='';
+}
+function catchGrip(){
+  const p=closestOpponent(.99);
+  if(!p)return;
+  const f=defenders.get(p)??fighter();
+  if(f.push||f.move==='counter'&&f.t>.22)return;
+  if(!f.reported){
+    f.style=p.trait==='outgoing'?1:p.trait==='caring'?2:0;
+    streetIncident(player.position,'alarm',1,false,p);
+    f.reported=true;
+  }
+  f.retreat=p.trait==='reserved'||p.role!=='resident';
+  f.move='';f.guard=f.stun=0;f.ready=2.4;
+  p.defending=true;setTask(p.avatar,null,worldTime);
+  defenders.set(p,f);
+  clinch=p;hands.move='hold';hands.t=0;hands.ready=2.2;
+  walkSpeed=0;soundHit(850,.15,.13);
+}
+function obstacle(person,x,z){
+  const h=person.avatar.position.y;
+  if(touchesCar(x,z,.34)||touchesCycle(x,z,.34,h))return 'metal';
+  if(link.terminal.blocks(x,z)||!groundPassable(x,z,h,.34,true)||
+     Math.abs(supportedHeight(x,z,h)-h)>.26)return 'wall';
+  const near=a=>a.visible&&Math.abs(a.position.y-h)<1.3&&Math.hypot(x-a.position.x,z-a.position.z)<.68;
+  if(near(player)||crowd.some(p=>p!==person&&!p.riding&&near(p.avatar))||quay.locals.some(p=>near(p.avatar)))return 'crowd';
+}
+function throwGrip(trip){
+  const p=clinch,f=defenders.get(p),b=p.avatar.position;
+  const dir=b.clone().sub(player.position).setY(0).normalize();
+  if(trip)dir.applyAxisAngle(new T.Vector3(0,1,0),-hands.side*1.13);
+  releaseGrip();
+  soundHit(550,.34,.17);
+  if(trip){
+    // Give the falling body room. A cramped throw becomes a short shove.
+    let clear=true;
+    for(let d=.08;d<1.18;d+=.08)if(obstacle(p,b.x+dir.x*d,b.z+dir.z*d)){clear=false;break;}
+    if(clear){
+      disengage(p);
+      reactions.launch(p,{x:b.x-dir.x,z:b.z-dir.z,w:1},dir.multiplyScalar(2.65),2.65);
+      return;
+    }
+  }
+  f.push={x:b.x,z:b.z,dx:dir.x,dz:dir.z,speed:trip?2.1:3.55,drag:5.1-weather.wetness*1.2};
+  impact(f,false,hands.side);
+  f.ready=1.47;f.stun=.83;f.answer=Infinity;
+}
+function stagger(p,f,dt){
+  const push=f.push,b=p.avatar.position;
+  const hit=recoilStep(push,dt,(x,z)=>obstacle(p,x,z));
+  b.set(push.x,supportedHeight(push.x,push.z,b.y),push.z);
+  if(hit&&hit.contact!=='crowd'){
+    const metal=hit.contact==='metal';
+    f.shock=Math.min(1,hit.speed*.36);f.hitSide=-f.hitSide;
+    f.stun=.24+hit.speed*.13;
+    if(hit.speed>1)strike(condition(p.avatar),hit.speed+2.4,f.hitSide,false);
+    soundHit(metal?2240:450,hit.speed*.12,metal?.26:.16);
+    if(metal)soundHit(310,.19,.2);
+  }
+  if(!push.speed)delete f.push;
+}
+function gripPose(p,f){
+  const a=player.position,b=p.avatar.position;
+  const heading=Math.atan2(b.x-a.x,b.z-a.z);
+  const t=pose(hands);
+  const other=pose(f);
+  const gap=Math.hypot(b.x-a.x,b.z-a.z);
+  // Both actors use the same contact distance and shoulder height.
+  const strain=Math.sin(worldTime*8.7)*.017;
+  t.distance=gap+strain;t.height=1.38*p.avatar.scale.y+b.y-a.y+strain;
+  hands.distance=t.distance;hands.height=t.height;
+  other.distance=gap/p.avatar.scale.y;other.height=(1.19+a.y-b.y-strain)/p.avatar.scale.y;
+  other.grip=t.grip;other.held=true;other.turn=-t.turn;other.push=-t.push;
+  other.grip*=Math.max(0,Math.cos(heading-p.yaw));
+  p.avatar.userData.fight=other;
+  return t;
+}
 function command(move){
   if(!active||!combatAllowed()||photoMode||document.querySelector('dialog[open]'))return;
   const side=heldKey('KeyA')||heldKey('ArrowLeft')||stick.steer<-.2?-1:1;
+  if(clinch){
+    if(hands.move!=='hold')return;
+    if(move==='grab'){releaseGrip();hands.move='grab';hands.t=.26;return;}
+    if(move!=='jab'&&move!=='dodge')return;
+    hands.move='';
+    if(!begin(hands,move==='jab'?'shove':'trip',life.profile(driverId()),side))hands.move='hold';
+    return;
+  }
+  if(move==='style'){
+    if(!hands.move&&!hands.stun){
+      hands.style=(hands.style+1)%styles.length;
+      hands.ready=1.45;hands.gun=false;hands.chain=hands.parry=0;
+    }
+    return;
+  }
   // Allow one late input while the jabbing hand is coming back.
-  if(move==='jab'&&hands.move==='jab'&&hands.t>.26){hands.queued=true;return;}
+  if(move==='jab'&&['jab','body'].includes(hands.move)&&hands.t>.26){hands.queued=true;return;}
   if(begin(hands,move,life.profile(driverId()),side)){
     speech.hidden=true;
-    if(move==='jab'){
+    if(move==='jab'||move==='grab'){
       const target=closestOpponent(1.28);
       if(target)aimPunch(hands,player,target.avatar);
+      if(hands.move==='body')hands.height-=.36;
     }
     if(move==='jab'||move==='dodge')soundHit(940,.075,.18);
     if(hands.move==='reload')soundHit(5400,.12,.09);
@@ -2254,8 +2356,8 @@ function aimPunch(f,from,to){
   f.height=T.MathUtils.clamp((1.46*to.scale.y+b.y-a.y)/from.scale.y,1.21,1.62);
 }
 function punch(move){
-  const a=player.position,heavy=move==='cross';
-  const target=closestOpponent(heavy?1.05:.985);
+  const a=player.position,heavy=move==='cross'||move==='hook';
+  const target=closestOpponent(move==='hook'?.94:heavy?1.05:.985);
   if(!target){
     // A near miss can put a bystander on guard, without inflicting an injury.
     const near=closestOpponent(1.48);
@@ -2270,22 +2372,23 @@ function punch(move){
   }
   const p=target,b=p.avatar.position;
   const f=defenders.get(p)??fighter();
-  const guarded=f.guard>.59&&facing(b,p.yaw,a,1.25,.58);
+  const guarded=f.guard>.59&&move!=='body'&&facing(b,p.yaw,a,1.25,.58);
   if(!f.reported){
     f.reported=true;
     setTask(p.avatar,null,worldTime);
+    f.style=p.trait==='outgoing'?1:p.trait==='caring'?2:0;
     f.retreat=p.trait==='reserved'||p.role!=='resident';
     p.defending=true;defenders.set(p,f);
     streetIncident(a,'alarm',1,false,p);
   }
   f.ready=f.retreat?.6:2.1;
-  f.answer=guarded?.08:.18;
+  f.answer=guarded?(f.style===2?.025:.08):.18;
   impact(f,guarded,heavy?1:-1);
   soundHit(guarded?680:370,guarded?.24:.45,.16);
   if(!guarded){
     const body=condition(p.avatar);
     if(heavy&&body.hurt>.18){launchAway(p,3.45);return;}
-    strike(body,heavy?6.6:5.3,heavy?1:-1,false);
+    strike(body,heavy?6.6:move==='body'?4.75:5.3,heavy?1:-1,false);
   }
 }
 function fightStep(dt,poseDT){
@@ -2303,7 +2406,21 @@ function fightStep(dt,poseDT){
     if(hands.chain&&!holding)command('jab');
   }
   if(hands.armed<.001&&!hands.ready)hands.armed=0;
-  if(event==='jab'||event==='cross')punch(event);
+  if(event==='grab')catchGrip();
+  if(clinch){
+    const b=clinch.avatar.position;
+    if(!eligible(clinch)||!inReach(a,yaw,b,1.06)||!['hold','trip','shove'].includes(hands.move)){
+      releaseGrip();
+    }else if(event==='hold'||profile.energy<=.008){
+      releaseGrip();impact(hands,false,1);hands.ready=.62;
+    }else if(event==='shove'||event==='trip')throwGrip(event==='trip');
+    else{
+      profile.energy=Math.max(0,profile.energy-.052*dt);
+      const angle=Math.atan2(a.x-b.x,a.z-b.z);
+      yaw+=T.MathUtils.clamp(normalize(angle-yaw),-dt*6,dt*6);
+    }
+  }
+  if(event&&['jab','cross','body','hook','riposte'].includes(event))punch(event);
   if(event==='reload')soundHit(4100,.16,.12);
   if(event==='fire'){
     for(const p of defenders.keys())disengage(p);
@@ -2313,10 +2430,18 @@ function fightStep(dt,poseDT){
   }
   for(const [p,f] of defenders){
     const b=p.avatar.position;
-    if(!eligible(p)||b.distanceToSquared(a)>5||(!f.ready&&!f.move)){
+    if(!eligible(p)||(!f.push&&b.distanceToSquared(a)>5)||(!f.ready&&!f.move)){
       disengage(p);continue;
     }
-    if(!f.move&&!f.stun){
+    if(clinch===p){
+      p.yaw+=T.MathUtils.clamp(normalize(Math.atan2(b.x-a.x,b.z-a.z)-p.yaw),-dt*11,dt*11);
+      p.avatar.rotation.y=p.yaw;
+      avatar.userData.fight=gripPose(p,f);
+      if(poseDT)p.avatar.userData.react?.(worldTime,0,poseDT,'Idle');
+      continue;
+    }
+    if(f.push)stagger(p,f,dt);
+    if(!f.move&&!f.stun&&!f.push){
       const turn=normalize(Math.atan2(b.x-a.x,b.z-a.z)-p.yaw);
       p.yaw+=T.MathUtils.clamp(turn,-dt*7,dt*7);
       p.avatar.rotation.y=p.yaw;
@@ -2333,8 +2458,10 @@ function fightStep(dt,poseDT){
       soundHit(guard?740:310,.36,.17);
     }
     p.avatar.userData.fight=pose(f);
-    if(poseDT)p.avatar.userData.react?.(worldTime,0,poseDT,'Idle');
+    if(poseDT)p.avatar.userData.react?.(worldTime,f.push?-f.push.speed:0,poseDT,f.push?'Walk':'Idle');
   }
+  if(clinch&&hands.stun)releaseGrip();
+  if(clinch)return;
   if(hands.ready||hands.shock>.01)avatar.userData.fight=pose(hands);
   else delete avatar.userData.fight;
 }
@@ -3060,7 +3187,7 @@ get('savePhoto').onclick=()=>{
     setTimeout(()=>URL.revokeObjectURL(download.href),30000);
   });
 };
-const movesByKey={KeyK:'jab',KeyO:'dodge',KeyY:'reload',KeyQ:'fire'};
+const movesByKey={KeyN:'grab',Digit4:'style',KeyK:'jab',KeyO:'dodge',KeyY:'reload',KeyQ:'fire'};
 const driveKeys = new Set(['KeyU',...Object.keys(movesByKey),'KeyH','KeyJ','KeyM','KeyG','KeyF','KeyE','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
 if(impactTrial)driveKeys.add('KeyN');
 addEventListener('keydown',e=>{
@@ -3505,7 +3632,7 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
   walkTurn=T.MathUtils.damp(walkTurn,rolling||changing?0:input,input===0?32:16,dt);
   if(Math.abs(walkTurn)<.001) walkTurn=0;
   const floor=pos.y-lift;
-  if(!rolling&&!changing&&hands.move!=='dodge') {
+  if(!rolling&&!changing&&!clinch&&hands.move!=='dodge') {
     const rate=crawling?1.36:lift>0?.67:crouching?2.14:T.MathUtils.lerp(3,1.92,Math.min(1,Math.abs(walkSpeed)/6.1));
     const limit=rate*dt*(crawling?1:2.9);
     const turn=analog?T.MathUtils.clamp(bearing,-limit,limit):-walkTurn*rate*dt;
@@ -3527,7 +3654,7 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
       analog<.45?footPace.walk*analog/.45:analog<.83?T.MathUtils.lerp(footPace.walk,footPace.run,(analog-.45)/.38):
       T.MathUtils.lerp(footPace.run,winded?footPace.run:footPace.sprint,(analog-.83)/.17);
     const desired=changing?0:analog?stickPace*Math.max(0,Math.cos(bearing)):gas*pace-brake*(crouching||crawling?pace:footPace.walk);
-    const cap=hands.stun||hands.move==='dodge'?0:hands.move||hands.guard>.25?1.05:hands.armed>.2?2.25:Infinity;
+    const cap=clinch||hands.stun||hands.move==='dodge'?0:hands.move||hands.guard>.25?1.05:hands.armed>.2?2.25:Infinity;
     const target=T.MathUtils.clamp(desired,-cap,cap)*mobility(health);
     if(!lift&&!changing&&!crawling&&walkSpeed>3.7&&desired<0&&weather.wetness>.55&&health.energy<.35&&health.lock<=0)
       strike(health,2.1,walkTurn);
@@ -4719,8 +4846,16 @@ function hud() {
   write(get('touchFight'),fightPad?'Move':onFloor()||crouching?'Stand':'Fight');
   get('combatButtons').hidden=!fightPad;
   get('combatInfo').hidden=!onFoot||!(hands.ready||fightPad);
-  write(get('combatInfo'),hands.move==='reload'?'Reloading':hands.guard>.55?'Blocking':hands.move==='dodge'?'Dodge':
-    hands.armed>.15||fightPad?'Pistol · '+hands.ammo+' / 10':hands.stun?'Off balance':hands.move==='jab'?'Jab':hands.move==='cross'?'Cross':'Ready');
+  write(get('touchPunch'),clinch?'Push':hands.parry?'Counter':hands.style===1?(hands.chain?'Hook':'Body'):'Punch');
+  write(get('touchDodge'),clinch?'Trip':'Dodge');
+  for(const id of ['touchFire','touchReload','touchStyle','touchBlock']){
+    const button=get(id);
+    if(button.hidden!==!!clinch)button.hidden=!!clinch;
+  }
+  write(get('touchGrab'),clinch?'Let go':'Grab');
+  write(get('touchStyle'),styles[hands.style]);
+  write(get('combatInfo'),clinch?(touchDevice.matches?'Clinch':'K Push · O Trip · N Release'):hands.move==='reload'?'Reloading':hands.parry?'Counter now':hands.guard>.55?'Blocking':hands.move==='dodge'?'Dodge':
+    hands.armed>.15?'Pistol · '+hands.ammo+' / 10':hands.stun?'Off balance':styles[hands.style]);
   touchJump.hidden=fightPad;
   touchFootActions.hidden=!onFoot||fightPad;
   pad.style.visibility=crossing||boarding?'hidden':'';

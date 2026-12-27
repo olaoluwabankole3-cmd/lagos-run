@@ -547,3 +547,6 @@ body[data-solo] #pair,body[data-solo] [data-open="pair"]{display:none!important}
 #combatButtons button,#touchFight{font-size:clamp(10px,3dvh,13px)}
 #cityTouch:has(#combatButtons:not([hidden])) .nearControls{display:none}
 #combatInfo{color:#ffe0a4}
+#touchGrab,#touchStyle{right:calc(var(--right) + var(--action)*3.57 + 36px)}
+#touchGrab{bottom:calc(var(--bottom) + 7px)}
+#touchStyle{bottom:calc(var(--bottom) + var(--action)*1.15 + 17px);width:calc(var(--action)*1.4);border-radius:24px;color:#ffda90}

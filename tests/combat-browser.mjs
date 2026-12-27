@@ -24,6 +24,34 @@ window.stage=(solo=false)=>{
   p.avatar.position.set(pos.x-x*.92,0,pos.z-z*.92);p.avatar.rotation.y=p.yaw=yaw+Math.PI;
   life.profile(driverId()).energy=1;
   hud();
+  window.barrier=()=>{
+    parked.add(homeCar);parked.visible=true;parked.position.set(pos.x-x*2.8,0,pos.z-z*2.8);
+    parked.rotation.y=yaw+Math.PI/2;
+  };
+  window.sideBarrier=()=>{
+    const path=new T.Vector3(-x,0,-z).applyAxisAngle(new T.Vector3(0,1,0),-1.13);
+    parked.add(homeCar);parked.visible=true;
+    parked.position.copy(p.avatar.position).addScaledVector(path,2.08);
+    parked.rotation.y=yaw-1.13+Math.PI/2;
+  };
+  window.byWall=()=>{
+    const b=p.avatar.position;
+    for(let n=0;n<48;n++){
+      const angle=n*Math.PI/24,s=Math.sin(angle),c=Math.cos(angle);
+      for(let d=2;d<25;d+=.1){
+        const px=origin.x-s*d,pz=origin.z-c*d;
+        if(!blocked(px,pz,.34))continue;
+        const sample=t=>obstacle(p,px+s*t,pz+c*t);
+        if(sample(0)!=='wall'||sample(.5)||sample(1)||sample(1.42))break;
+        b.set(px+s*.5,0,pz+c*.5);
+        pos.set(px+s*1.42,0,pz+c*1.42);
+        player.rotation.y=yaw=angle;p.avatar.rotation.y=p.yaw=angle+Math.PI;
+        if(inReach(pos,yaw,b,.99))return true;
+        pos.copy(origin);break;
+      }
+    }
+    return false;
+  };
   window.liveFight=(ticks)=>{
     for(let i=0;i<ticks;i++)simulation(fixedStep,i%4===3?4*fixedStep:0);
     return {hit:condition(p.avatar).hurt,hurt:condition(avatar).hurt,reacting:!!p.reacting,
@@ -46,7 +74,8 @@ window.stage=(solo=false)=>{
       renderer.render(scene,camera);
       image=renderer.domElement.toDataURL('image/jpeg',.91).split(',')[1];
     }
-    return {image,move:hands.move,ammo:hands.ammo,kick:hands.kick,guard:hands.guard,enemy:defenders.get(p)?.move,
+    return {image,gap:p.avatar.position.distanceTo(pos),grip:!!clinch,fall:!!p.reacting,style:hands.style,
+      wall:blocked(p.avatar.position.x,p.avatar.position.z,.33),contact:touchesCar(p.avatar.position.x,p.avatar.position.z,.32),move:hands.move,ammo:hands.ammo,kick:hands.kick,guard:hands.guard,enemy:defenders.get(p)?.move,
       hurt:condition(avatar).hurt,hit:condition(p.avatar).hurt,gun:pistol.visible,d:pos.distanceTo(origin),shock:hands.shock};
   };
   return [driverId(),combatAllowed(),inReach(pos,yaw,p.avatar.position,1.09),p.name];
@@ -62,7 +91,63 @@ try{
    if(image)await writeFile('../'+name+'.jpg',Buffer.from(image,'base64'));
    console.log(state);return state;
  };
- if(process.env.LIVE){
+ if(process.env.BARRIER){
+   const key=code=>page.keyboard.press(code);
+   assert.ok(await page.evaluate(()=>window.byWall()));
+   await key('n');assert.ok((await step(45)).grip);
+   await key('k');
+   const wall=await step(72);
+   assert.ok(wall.gap>1&&wall.gap<1.55&&!wall.wall&&wall.hit>0);
+   await page.evaluate(()=>{window.stage();window.sideBarrier()});
+   await key('n');assert.ok((await step(45)).grip);
+   await key('o');
+   const trip=await step(92);
+   assert.ok(!trip.fall&&!trip.contact&&!trip.grip&&trip.gap>.92);
+   await page.evaluate(()=>window.stage());
+   await key('n');
+   const held=await page.evaluate(()=>window.liveFight(44));
+   assert.equal(held.move,'hold');
+   await key('o');
+   assert.ok((await page.evaluate(()=>window.liveFight(58))).reacting);
+   assert.deepEqual(errors,[]);
+   console.log('Wall, obstructed trip and live grapple passed');
+ }else if(process.env.FILM){
+   for(let i=0;i<72;i++){
+     if(i===0)await page.evaluate(()=>window.barrier());
+     if(i===33)await page.evaluate(()=>window.stage());
+     if(i===4||i===37)await page.keyboard.press('n');
+     if(i===16)await page.keyboard.press('k');
+     if(i===49)await page.keyboard.press('o');
+     await step(8,'film18/'+String(i).padStart(3,'0'));
+   }
+   assert.deepEqual(errors,[]);
+ }else if(process.env.GRAPPLE){
+   const key=code=>page.keyboard.press(code),reset=()=>page.evaluate(()=>window.stage());
+   await key('n');
+   assert.equal((await step(51,'grip18')).move,'hold');
+   await key('k');
+   const shoved=await step(104);
+   assert.ok(!shoved.grip&&shoved.gap>1.85);
+   await reset();
+   await page.evaluate(()=>window.barrier());
+   await key('n');await step(40);await key('k');
+   const stopped=await step(74,'impact18');
+   assert.ok(stopped.gap<1.6&&!stopped.contact&&stopped.hit>0);
+   await reset();
+   await key('n');await step(45);await key('o');
+   assert.ok((await step(67,'trip18')).fall);
+   await reset();
+   await key('n');assert.equal((await step(222)).grip,false);
+   await reset();
+   await key('4');await key('k');assert.equal((await step(36)).move,'body');
+   await key('k');assert.equal((await step(20)).move,'hook');
+   await reset();
+   await key('4');await key('4');await key('k');await step(32);
+   await page.keyboard.down('u');await step(94);await page.keyboard.up('u');
+   await key('k');assert.equal((await step(6)).move,'riposte');
+   assert.deepEqual(errors,[]);
+   console.log('Grappling and styles passed');
+ }else if(process.env.LIVE){
    const live=async n=>{
      const state=await page.evaluate(n=>window.liveFight(n),n);
      console.log(state);return state;
@@ -92,6 +177,14 @@ try{
    }
    assert.deepEqual(errors,[]);
  }else if(process.env.TOUCH){
+   await page.tap('#touchFight');
+   await page.tap('#touchStyle');
+   assert.equal((await step(1)).style,1);
+   await page.tap('#touchGrab');
+   assert.equal((await step(45)).move,'hold');
+   await page.tap('#touchGrab');
+   assert.ok(!(await step(2)).grip);
+   await page.evaluate(()=>window.stage());
    await page.tap('#touchFight');
    await page.tap('#touchPunch');
    const box=await page.locator('#touchBlock').boundingBox();
