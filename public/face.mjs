@@ -150,11 +150,15 @@ export function performance(actor){
 }
 export function facialRig(){
   const mouth={value:new Float32Array(4)},mood={value:new Float32Array(4)},gaze={value:new Float32Array(2)};
-  let clock=0,settling=0;
-  return {mouth,mood,gaze,nod:0,expression:'Natural',track:null,
-    update(dt,speed,turn,blink){
+  let clock=0,settling=0,breathing=false;
+  return {mouth,mood,gaze,marks:{value:new Float32Array(4)},nod:0,expression:'Natural',track:null,
+    update(dt,speed,turn,blink,body){
+      const pain=body?.pain??0,shock=body?.flinch??0,side=body?.impactSide??1;
+      const tired=body?.fatigue??0;
+      if(body)this.marks.value.set(body.marks);
+      if(!this.track&&breathing){mouth.value.fill(0);breathing=false;}
       clock+=dt;
-      if(this.track||this.listening)settling=.85;
+      if(this.track||this.listening||pain||tired||shock>.002)settling=.85;
       else if(this.background&&settling<=0)return blink;
       else settling-=dt;
       const line=this.track?.sample?this.track:null;
@@ -183,6 +187,20 @@ export function facialRig(){
         nod=.034*accent-.041*question;
         if(listening){brow*=.61;smile*=.54;nod=.061*pulse(.76,.18)-.024*pulse(1.04,.19)}
       }
+      // Preserve speech visemes. Idle exhales part the lips after a wince.
+      if(pain||tired||shock>.002){
+        brow-=.97*pain+.23*tired;
+        smile=smile*(1-pain)-.79*pain-.16*tired;
+        squint=Math.max(squint,.88*pain+.13*tired);
+        asym+=side*.59*pain;
+        nod+=.054*tired+.068*pain-.095*shock;
+        if(!this.track){
+          mouth.value[0]=Math.min(.54,.38*shock+.12*pain+.31*tired*(1-body.air));
+          mouth.value[2]=.56*pain;
+          mouth.value[3]=.64*pain;
+          breathing=true;
+        }
+      }
       this.nod+=(nod-this.nod)*(1-Math.exp(-dt*13));
       const f=1-Math.exp(-dt*10),m=mood.value;
       for(const [i,target] of [brow,smile,asym,squint].entries())m[i]+=(target-m[i])*f;
@@ -190,6 +208,6 @@ export function facialRig(){
       const g=gaze.value,rate=1-Math.exp(-dt*33);
       g[0]+=(Math.max(-1,Math.min(1,look+turn*.62))*.0042-g[0])*rate;
       g[1]+=((t!=null?-.0016*beat(2.51,.3):phase>4.6&&phase<5.3?-.0015:0)-g[1])*rate;
-      return Math.max(blink,.34*m[3]);
+      return Math.max(blink,.34*m[3],Math.min(1,3.6*shock+.16*pain));
     }};
 }

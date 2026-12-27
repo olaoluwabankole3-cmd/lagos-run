@@ -1,5 +1,5 @@
 import {initiative,contactLoad,evasive,styles,recoilStep,fighter,begin,impact,tickFight,pose,facing} from './combat.mjs';
-import {condition,advanceBody,mobility,strike,clearCondition} from '/condition.mjs';
+import {condition,exert,reactToBlow,changeShirt,advanceBody,mobility,strike,clearCondition} from '/condition.mjs';
 import {cameraRig,overhead} from '/camera-rig.mjs';
 import {setBreeze} from '/breeze.mjs';
 import {lagoonDrift} from '/flotsam.js';
@@ -409,6 +409,7 @@ let avatar=originalAvatar;
 const driverId=()=>Number(avatar===tare);
 const wardrobe=new WeakMap();
 function changeOutfit(index){
+  changeShirt(condition(avatar),index);
   const tones=[null,0xffa735,0x29cba6,0x768cff,0x507ddd];
   avatar.traverse(o=>{
     const mat=o.material;
@@ -2363,9 +2364,11 @@ function obstacle(person,x,z){
   if(near(player)||spar&&partners.some(q=>q!==person&&near(q.avatar))||crowd.some(p=>p!==person&&!p.riding&&near(p.avatar))||quay.locals.some(p=>near(p.avatar)))return 'crowd';
 }
 function throwGrip(trip){
+  exert(condition(avatar),trip?.29:.21);
   const p=clinch,f=defenders.get(p),b=p.avatar.position;
   const dir=b.clone().sub(player.position).setY(0).normalize();
   if(trip)dir.applyAxisAngle(new T.Vector3(0,1,0),-hands.side*1.13);
+  reactToBlow(condition(p.avatar),'torso',hands.side,trip?.74:.42,spar);
   releaseGrip();
   soundHit(550,.34,.17);
   if(trip){
@@ -2390,7 +2393,10 @@ function stagger(p,f,dt){
     const metal=hit.contact==='metal';
     f.shock=Math.min(1,hit.speed*.36);f.hitSide=-f.hitSide;
     f.stun=.24+hit.speed*.13;
-    if(hit.speed>1)strike(condition(p.avatar),hit.speed+2.4,f.hitSide,false);
+    if(hit.speed>1){
+      reactToBlow(condition(p.avatar),'torso',f.hitSide,hit.speed*.23,spar);
+      strike(condition(p.avatar),hit.speed+2.4,f.hitSide,false);
+    }
     soundHit(metal?2240:450,hit.speed*.12,metal?.26:.16);
     if(metal)soundHit(310,.19,.2);
   }
@@ -2441,6 +2447,8 @@ function command(move){
   // Allow one late input while the jabbing hand is coming back.
   if(move==='jab'&&['jab','body'].includes(hands.move)&&hands.t>.26){hands.queued=true;return;}
   if(begin(hands,move,life.profile(driverId()),side)){
+    if(move==='jab'||move==='grab'||move==='dodge')
+      exert(condition(avatar),hands.move==='hook'||hands.move==='cross'?.23:.15);
     speech.hidden=true;
     if(move==='dodge')hands.back=heldKey('KeyS')||heldKey('ArrowDown')||stick.amount>.2&&Math.cos(stick.bearing)<-.55;
     if(move==='jab'||move==='grab'){
@@ -2513,6 +2521,7 @@ function punch(move){
   }
   if(!f.team)f.ready=f.retreat?.6:2.1;
   f.answer=guarded?(f.style===2?.025:.08):.18;
+  reactToBlow(condition(p.avatar),guarded?'guard':move==='body'?'torso':'face',heavy?1:-1,heavy?.94:.65,spar);
   impact(f,guarded,heavy?1:-1);
   soundHit(guarded?680:370,guarded?.24:.45,.16);
   if(!guarded){
@@ -2582,6 +2591,10 @@ function fightStep(dt,poseDT){
     if(!eligible(p)||(!f.push&&b.distanceToSquared(a)>(f.team?36:5))||(!f.ready&&!f.move)){
       disengage(p);continue;
     }
+    // Defending walkers skip walkNeighbour. Advance their clock exactly once.
+    const defendingBody=condition(p.avatar);
+    defendingBody.controlled=true;
+    advanceBody(defendingBody,dt,f.push?.speed??0);
     if(clinch===p){
       p.yaw+=T.MathUtils.clamp(normalize(Math.atan2(b.x-a.x,b.z-a.z)-p.yaw),-dt*11,dt*11);
       p.avatar.rotation.y=p.yaw;
@@ -2606,6 +2619,7 @@ function fightStep(dt,poseDT){
       }
     }
     const attack=tickFight(f,dt,!(f.exposed>worldTime),false);
+    if(attack==='counter'||attack==='swing')exert(defendingBody,.19);
     if(attack==='counter'||attack==='swing'){
       const weapon=attack==='swing';
       if(inReach(b,p.yaw,a,weapon?1.38:1.02)){
@@ -2614,6 +2628,8 @@ function fightStep(dt,poseDT){
         const closing=((b.x-a.x)*v.x+(b.z-a.z)*v.z)/Math.max(.2,b.distanceTo(a));
         const load=contactLoad(weapon,guard,profile.energy,closing,body.hurt);
         impact(hands,load.blocked,Math.sign((b.x-a.x)*Math.cos(yaw)-(b.z-a.z)*Math.sin(yaw))||1);
+        reactToBlow(body,load.blocked?'guard':weapon||f.style===1?'torso':'face',
+          hands.hitSide,load.blocked?.56:(load.speed-2.4)/5,spar);
         profile.energy=Math.max(0,profile.energy-load.loss);
         hands.strain+=load.strain;
         if(!load.blocked){
@@ -2632,7 +2648,9 @@ function fightStep(dt,poseDT){
         f.exposed=worldTime+.68;hands.parry=.66;
       }
     }
-    p.avatar.userData.fight=pose(f);
+    const stance=pose(f);
+    if(f.move==='swing'||f.move==='counter'&&f.style===1)stance.height-=.25;
+    p.avatar.userData.fight=stance;
     if(poseDT)p.avatar.userData.react?.(worldTime,f.push?-f.push.speed:steps,poseDT,f.push||Math.abs(steps)>.18?'Walk':'Idle');
   }
   if(clinch&&hands.stun)releaseGrip();
@@ -5016,7 +5034,7 @@ function hud() {
   const health=condition(avatar);
   const state=reactions.active.get(leadFall);
   const bodyLabel=state?(state.stage==='recover'?'Getting up':state.fall?'Down':'Off balance'):
-    health.trip>0?'Stumbling':health.hurt>.045?'Injured':winded||health.effort>.6&&v.length()<2?'Catching breath':'Stamina';
+    health.trip>0?'Stumbling':health.fatigue>.42&&!hands.ready?'Catching breath':health.hurt>.045?'Injured':winded||health.effort>.6&&v.length()<2?'Catching breath':'Stamina';
   get('energy').hidden=!onFoot||energy>=.995&&bodyLabel==='Stamina';
   if(onFoot)get('energy').textContent=(bodyLabel==='Stamina'?'':bodyLabel+' · ')+'Stamina '+Math.round(100*energy)+'%';
   if(!onFoot||crossing||boarding||crouching||onFloor())fightPad=false;

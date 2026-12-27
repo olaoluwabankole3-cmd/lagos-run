@@ -54,7 +54,7 @@ window.stage=(solo=false)=>{
   };
   window.liveFight=(ticks)=>{
     for(let i=0;i<ticks;i++)simulation(fixedStep,i%4===3?4*fixedStep:0);
-    return {hit:condition(p.avatar).hurt,hurt:condition(avatar).hurt,reacting:!!p.reacting,
+    return {cheek:condition(p.avatar).marks[0],pain:condition(avatar).pain,hit:condition(p.avatar).hurt,hurt:condition(avatar).hurt,reacting:!!p.reacting,
       guarding:!!p.defending,ammo:hands.ammo,move:hands.move,incident:p.mind.incident?.kind};
   };
   window.stepFight=(ticks,photo=false)=>{
@@ -154,11 +154,11 @@ try{
    };
    await page.keyboard.press('k');
    const jab=await live(36);
-   assert.ok(jab.hit>0&&jab.guarding&&jab.incident==='alarm');
+   assert.ok(jab.hit>0&&jab.cheek>0&&jab.guarding&&jab.incident==='alarm');
    await page.keyboard.press('k');
    assert.equal((await live(16)).move,'cross');
    const clash=await live(88);
-   assert.ok(clash.hurt>0&&clash.hit===jab.hit);
+   assert.ok(clash.hurt>0&&clash.pain>0&&clash.hit<jab.hit&&clash.hit>jab.hit-.03);
    await page.evaluate(()=>window.stage());
    await page.keyboard.press('q');
    const shot=await live(41);

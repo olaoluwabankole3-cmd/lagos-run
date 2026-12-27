@@ -587,3 +587,11 @@ The drill uses the player's stamina, disables firing and replaces incoming strik
 Relative speed, stamina, prior injury, guard direction and repeated hits affect fatigue, stumble and short-term injury. Contact and separation use simplified volumes. Arm positions, the dropped baton and fall animation remain procedural. There is no separate collider for every joint.
 
 Run npm test and serve dist on port 3033. Run node tests/group-browser.mjs for the drill and a staged street encounter. TOUCH=1 exercises the touchscreen drill, block and disarm buttons. FILM=1 saves 15 fps side-view frames to an existing ../film19 folder. The silent /group.mp4 review is separate from the offline download.
+
+## Phase 12.20 — Combat reactions and recovery
+
+In free roam, use Boxing to see a head reaction or open with Pressure for a body shot. Guarded blows cause a smaller flinch. Face strikes leave temporary cheek marks. Body strikes and impacts against obstacles can scuff and fray the shirt. Changing outfits clears garment wear. These effects use surface shading and reset with the character's condition. They do not cut the mesh or persist in saved games. Sparring with 5 or Fight → Spar shows exertion without adding marks.
+
+After several exchanges, stop moving and lower the guard. The character can protect sore ribs, let the shoulders drop and take deeper breaths. Sprinting slows recovery. Speech takes priority over mouth movement from breathing. Facial and hand detail varies with the model.
+
+Run npm test, then serve the static build on port 3033. Run LIVE=1 node tests/combat-browser.mjs and node tests/aftermath-browser.mjs. MOBILE=1 checks the lighter models. FILM=1 renders 24 fps frames into an existing ../film20 folder. The silent staged close-up at /aftermath.mp4 uses the game rigs and is separate from the offline download.

@@ -177,14 +177,38 @@ const mouths=[
   [-.009,.720,-.073,1.12],[.009,.797,-.066,1.06],[.003,.784,-.074,1.12],
   [.010,.770,-.088,1.18],[.001,.8045,-.027,1.06],[-.002,.403,.016,1.68],[.003,.799,-.019,1.05]
 ];
+// Bind-space scuffs stay attached to the shirt when the wearer twists.
+// The two sides accumulate separately. Resolve fibres only at close range.
+const wearShader=`
+  uniform vec4 impactMarks;
+  void wornCloth(vec2 uv,float strength,inout vec3 dye,inout float rough){
+    if(strength<.01||abs(uv.x)>.215||uv.y>-.14||uv.y<-.62)return;
+    float flank=uv.x<0.?impactMarks.z:impactMarks.w;
+    if(flank<.001)return;
+    vec2 a=vec2(abs(uv.x)-.099,uv.y+(uv.x<0.?.31:.415));
+    a.y+=a.x*(uv.x<0.?-.28:.47);
+    float dust=fract(sin(dot(floor(uv*470.),vec2(3.4,78.3)))*4453.);
+    float fold=sin(a.x*96.)*.003+sin(a.x*351.)*.0012;
+    float edge=length(a*vec2(8.,13.))+.16*dust;
+    float fray=1.-smoothstep(.05,.56+flank*.64,edge);
+    float line=abs(a.y-fold+.003*dust);
+    float rip=(1.-smoothstep(.001,.003+.006*flank,line))*(1.-smoothstep(.019,.082*flank+.03,abs(a.x)));
+    float threads=smoothstep(.48,.88,dust)*(1.-smoothstep(.001,.009,line));
+    float w=strength*flank*fray;
+    dye=mix(dye,vec3(.31,.23,.146),w*(.14+.44*dust));
+    dye=mix(dye,vec3(.014,.009,.006),strength*rip*smoothstep(.18,.65,flank));
+    dye+=vec3(.24,.19,.14)*threads*w;
+    rough=mix(rough,.96,w);
+  }
+`;
 const performances=new WeakMap();
 function speechSurface(mat,id){
   const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-  mat.customProgramCacheKey=()=>key+'-speech-v1';
+  mat.customProgramCacheKey=()=>key+'-speech-v2';
   mat.onBeforeCompile=function(shader,renderer){
     previous.call(this,shader,renderer);
     const rig=performances.get(this);
-    Object.assign(shader.uniforms,{lipOrigin:{value:mouths[id]},articulation:rig.mouth,emotion:rig.mood});
+    Object.assign(shader.uniforms,{lipOrigin:{value:mouths[id]},articulation:rig.mouth,emotion:rig.mood,impactMarks:rig.marks});
     const shared='uniform vec4 lipOrigin,articulation,emotion; varying vec3 lipLocal;\n';
     shader.vertexShader=shared+shader.vertexShader.replace('#include <morphtarget_vertex>',`
       lipLocal=(position-lipOrigin.xyz)/lipOrigin.w;
@@ -211,8 +235,24 @@ function speechSurface(mat,id){
       }
       #include <morphtarget_vertex>
     `);
-    shader.fragmentShader=shared+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+    shader.fragmentShader=wearShader+shared+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
+      if(vViewPosition.z<9.&&dot(impactMarks,vec4(1.))>.001){
+        float bruise=lipLocal.x<0.?impactMarks.x:impactMarks.y;
+        if(bruise>.001&&lipLocal.z<.052&&abs(lipLocal.y)<.08){
+          vec2 cheek=vec2(abs(lipLocal.x)-.052,lipLocal.y-(lipLocal.x<0.?.042:.03));
+          cheek.y-=cheek.x*(lipLocal.x<0.?.22:-.38);
+          float n=sin(cheek.x*420.+sin(cheek.y*127.))*sin(cheek.y*290.);
+          float edge=length(cheek*vec2(32.,47.))+.086*n;
+          float weight=bruise*(1.-smoothstep(.06,1.24,edge))*(1.-smoothstep(.018,.052,lipLocal.z));
+          vec3 shade=diffuseColor.rgb*vec3(.70,.31,.55)+vec3(.012,.001,.004);
+          diffuseColor.rgb=mix(diffuseColor.rgb,shade,weight);
+          float abrasion=(1.-smoothstep(.0005,.0027,abs(cheek.y+.005+.001*n)))*(1.-smoothstep(.004,.017,abs(cheek.x)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.026,.013),weight*abrasion*(lipLocal.x<0.?.77:.23));
+          roughnessFactor=mix(roughnessFactor,.34,weight);
+        }
+        ${id<=10?'wornCloth(lipLocal.xy,'+(id===10?'cloth':'fabric')+',diffuseColor.rgb,roughnessFactor);':''}
+      }
       float gapMask=0.;
       if(articulation.x>.001&&abs(lipLocal.y)<.019&&abs(lipLocal.x)<.044&&lipLocal.z<.024){
         float radius=.023+.003*articulation.z-.005*articulation.y;
@@ -315,6 +355,14 @@ function surfaceMotion(mat){
         roughnessFactor=clamp(roughnessFactor-.19*breakup-.23*uRain,.28,1.);
       `}
     `);
+    if(cloth&&/shirt|cotton/i.test(mat.name)){
+      shader.uniforms.impactMarks=performances.get(this)?.marks??{value:[0,0,0,0]};
+      shader.uniforms.shirtFrame={value:this.userData.shirtFrame??[0,0,1,1]};
+      shader.fragmentShader=wearShader+'uniform vec4 shirtFrame;\n'+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+        #include <normal_fragment_begin>
+        if(vViewPosition.z<9.)wornCloth((bodyUV.xy-shirtFrame.xy)*shirtFrame.zw-vec2(0.,.14),1.,diffuseColor.rgb,roughnessFactor);
+      `);
+    }
     if(cloth)shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       float nap=1.-abs(dot(normal,normalize(vViewPosition)));
       outgoingLight+=uSkyFill*(.52+.43*normal.y)*(
@@ -331,6 +379,37 @@ function surfaceMotion(mat){
 }
 const poses=['Takeoff','Leap','GoProne','Prone','Crawl','Idle','Sneak','Crouch','Pivot','Walk','Run','Sprint','Jump','Land','Roll','Ride'];
 const singleActions=new Set(['Takeoff','Leap','GoProne','Jump','Land','Roll']);
+
+// A few fingertips in the imported mesh also follow a thigh. Redirect
+// only those influences to the matching wrist before GPU upload.
+function repairHands(mesh){
+  const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+  const curl=mesh.geometry.morphAttributes.position?.[mesh.morphTargetDictionary?.RelaxedHands];
+  const names=mesh.skeleton.bones.map(b=>b.name);
+  const wrists=['L','R'].map(s=>names.findIndex(n=>n.replace('.','')==='wrist'+s));
+  if(wrists.includes(-1))return;
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i);
+    if(Math.abs(x)<.455||position.getY(i)>.32)continue;
+    const y=position.getY(i);
+    // The authored curl cuts off before the ends of several fingers.
+    // Extend its displacement continuously to the tip on both hands.
+    if(curl&&y<.087){
+      const t=MathUtils.smoothstep(y,.047,.087);
+      const d=.14-y;
+      curl.setXYZ(i,mix(-Math.sign(x)*(.003+.62*d),curl.getX(i),t),
+        mix(2.04*d*d,curl.getY(i),t),mix(.255*d,curl.getZ(i),t));
+    }
+    if(y<.16){
+      skinIndex.setXYZW(i,wrists[x>0?1:0],0,0,0);skinWeight.setXYZW(i,1,0,0,0);continue;
+    }
+    for(let j=0;j<4;j++){
+      if(!skinWeight.getComponent(i,j))continue;
+      const bone=names[skinIndex.getComponent(i,j)];
+      if(bone.startsWith('upperleg'))skinIndex.setComponent(i,j,wrists[x>0?1:0]);
+    }
+  }
+}
 
 export async function loadCharacter({file,name},compactAssets=false) {
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -430,7 +509,7 @@ export async function loadCharacter({file,name},compactAssets=false) {
         `);
       };
     }
-    if(material.name==='Tare Briggs · Tripo')briggsSurface(material);
+    if(material.name==='Tare Briggs · Tripo'){repairHands(object);briggsSurface(material);}
     const citizen=/^Lagos citizen (\d+)$/.exec(material.name);
     if(citizen||material.userData.briggs)portraitSurface(material,citizen?Number(citizen[1]):10);
     surfaceMotion(material);
@@ -536,6 +615,14 @@ function animateCharacter(scene,animations,name) {
     const index=part.morphTargetDictionary?.Blink;
     if(index!=null) eyelids.push({part,index});
   });
+  scene.traverse(part=>{
+    if(!part.isMesh||!scene.userData.face||!/shirt|cotton/i.test(part.material?.name))return;
+    performances.set(part.material,scene.userData.face);
+    const g=part.geometry;
+    if(!g.boundingBox)g.computeBoundingBox();
+    const {min,max}=g.boundingBox;
+    part.material.userData.shirtFrame=[(min.x+max.x)/2,max.y,.52/Math.max(.01,max.x-min.x),.56/Math.max(.01,max.y-min.y)];
+  });
   const forward=new Vector3(0,0,1);
   const across=new Vector3(1,0,0);
   const vertical=new Vector3(0,1,0);
@@ -564,7 +651,7 @@ function animateCharacter(scene,animations,name) {
   };
   const shoulders=['upperarm01L','upperarm01R'].map(n=>scene.getObjectByName(n));
   const shoulderBase=shoulders.map(b=>b?.quaternion.clone());
-  let hasOffset=false,gestures,daily,fight;
+  let hasOffset=false,gestures,daily,fight,recover;
   let bank=0, lean=0, breath=0, previousSpeed=0;
   let current='Idle',blendDuration=.18,anticipation=0;
   let leadFoot=0,finishingFoot=-1;
@@ -635,6 +722,7 @@ function animateCharacter(scene,animations,name) {
         }
       }
     }
+    recover?.restore();
     fight?.restore();
     gestures?.restore();
     daily?.restore();
@@ -695,13 +783,17 @@ function animateCharacter(scene,animations,name) {
       chestBase.copy(chest.quaternion);
       headBase.copy(head.quaternion);
       hasOffset=true;
+      const sag=body.fatigue*breath*(1-.35*body.air);
+      const recoil=body.flinch*body.impactSide;
       const load=movingBrace?Math.sin(Math.PI*phase)**2*(requested==='Land'?.155:.085):0;
-      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+air-.24*brace-.11*body.effort-.13*limp));
-      chest.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.39));
+      chest.quaternion.multiply(offset.setFromAxisAngle(across,lean-load+air-.24*brace-.11*body.effort-.13*limp-.16*sag-.15*body.ribs+.13*body.flinch));
+      chest.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.39-.14*recoil));
       head.quaternion.multiply(offset.setFromAxisAngle(vertical,anticipation*.61+glanceYaw));
-      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank+body.side*(.12*limp+.16*brace)+breath*.009*Math.sin(clock*1.61)));
+      chest.quaternion.multiply(offset.setFromAxisAngle(forward,bank-.11*recoil+body.side*(.12*limp+.16*brace)+breath*.009*Math.sin(clock*1.61)));
       head.quaternion.multiply(offset.setFromAxisAngle(forward,-bank*.38));
-      head.quaternion.multiply(offset.setFromAxisAngle(across,-.45*air+.11*brace+.05*body.effort));
+      head.quaternion.multiply(offset.setFromAxisAngle(across,-.45*air+.11*brace+.05*body.effort-.12*sag+.18*body.flinch));
+      head.quaternion.multiply(offset.setFromAxisAngle(vertical,-.34*recoil));
+      head.quaternion.multiply(offset.setFromAxisAngle(forward,-.14*recoil));
       if(face?.nod)head.quaternion.multiply(offset.setFromAxisAngle(across,face.nod));
       const lineTime=face?.track?.sample?null:face?.track?.time;
       if(lineTime!=null){
@@ -712,7 +804,7 @@ function animateCharacter(scene,animations,name) {
     }
     const cycle=(clock+1.2+.29*Math.sin(_time*.48)+.17*Math.sin(_time*1.16))%4.17;
     const blink=1-MathUtils.smoothstep(Math.abs(cycle-.12),.012,.104);
-    const lidPose=face?.update(dt,speed,turn,blink)??blink;
+    const lidPose=face?.update(dt,speed,turn,blink,body)??blink;
     if(attention.size){
       const aim=passing!=null?-passing*.006:glance<2.3?.0003:glance<3.15?-.003:glance<5.2?.0006:.0027;
       for(const eyes of attention){
@@ -740,8 +832,12 @@ function animateCharacter(scene,animations,name) {
     if(scene.userData.fight&&!snap){
       fight??=combatRig(scene);
       fight(scene.userData.fight,dt,Math.abs(speed));
-      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=1.86-.58*scene.userData.fight.armed-.71*scene.userData.fight.grip;
+      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=.86-.08*scene.userData.fight.armed-.35*scene.userData.fight.grip;
     }else fight?.reset();
+    if(!scene.userData.fight&&!snap&&!plan&&!engaged&&name==='Idle'&&(body.ribs>.01||body.fatigue>.28)){
+      recover??=recoveryRig(scene);
+      recover.pose(body,dt);
+    }else recover?.reset();
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -1098,6 +1194,8 @@ function combatRig(actor){
     changed=true;
     blend=MathUtils.damp(blend,p.weight,23,dt);
     const {hand,reach,wind,guard,armed,kick,shock,duck,reload}=p;
+    const body=condition(actor);
+    const weariness=body.fatigue*(1-armed)*(1-p.grip);
     const pressure=p.style===1?1-armed:0,slip=p.style===2?1-armed:0;
     const grip=p.grip;
     const turn=hand*(.48*reach-.25*wind+.27*p.hook)-p.hitSide*.27*shock+.56*p.turn+.14*slip;
@@ -1138,6 +1236,10 @@ function combatRig(actor){
       let y=mix(1.33+.14*guard+(p.height-1.33)*ext-.08*load,1.425+.108*kick-reload*(sign<0?.46:.18),armed)-.17*Math.abs(duck);
       let z=mix(mix(-.32+.117*guard+.15*load+.053*sign,.285-p.distance,ext),-.57+.1*kick+.31*reload,armed);
       const arc=sign===hand?p.hook:0;
+      const loose=(1-guard)*(1-ext)*(1-grip);
+      y-=loose*(.136*weariness+.1*body.ribs);
+      z+=loose*(.065*weariness+.095*body.ribs);
+      if(sign===body.impactSide)y-=.085*shock;
       x-=sign*.17*p.strip;z-=.28*p.strip;y+=.076*p.strip;
       x+=sign*(.21*arc-.038*pressure+.033*slip);
       y+=(1-ext)*(.06*pressure+sign*.076*slip);
@@ -1159,4 +1261,42 @@ function combatRig(actor){
   apply.restore=()=>{if(changed&&root)root.position.copy(restRoot);if(changed)for(const [b,q] of saved)b.quaternion.copy(q);changed=false;};
   apply.reset=()=>{blend=0;};
   return apply;
+}
+
+// Bring one hand to the ribs, then lower both hands toward the thighs.
+function recoveryRig(actor){
+  const arms=[-1,1].map(sign=>{
+    const side=sign<0?'L':'R';
+    const bones=['upperarm01','lowerarm01','wrist'].map(n=>actor.getObjectByName(n+side));
+    return {sign,bones,base:bones.map(b=>b?.quaternion.clone()),w:0};
+  }).filter(a=>a.bones.every(Boolean));
+  let dirty=false;
+  return {
+    restore(){
+      if(dirty)for(const a of arms)a.bones.forEach((b,i)=>b.quaternion.copy(a.base[i]));
+      dirty=false;
+    },
+    reset(){for(const a of arms)a.w=0;},
+    pose(body,dt){
+      const rotation=actor.getWorldQuaternion(new Quaternion());
+      for(const a of arms){
+        a.bones.forEach((b,i)=>a.base[i].copy(b.quaternion));
+        const guard=a.sign===body.ribSide?MathUtils.smoothstep(body.ribs,.06,.42):0;
+        const tired=MathUtils.smoothstep(body.fatigue,.28,.96);
+        a.w=MathUtils.damp(a.w,Math.max(guard,.76*tired),9,dt);
+        if(a.w<.001)continue;
+        const target=vec(a.sign*(.174-.044*guard),.80+.375*guard+.024*body.air,-.235-.045*guard);
+        reachLimb(...a.bones,actor.localToWorld(target),vec(a.sign*.63,-.78,.44).applyQuaternion(rotation));
+        const [upper,lower,wrist]=a.bones;
+        const direction=vec(-a.sign*guard,-1+.97*guard,-.15-.14*guard).normalize();
+        const arc=new Quaternion().setFromUnitVectors(vec(0,-1,0),direction);
+        arc.premultiply(new Quaternion().setFromAxisAngle(direction,-a.sign*1.32*guard));
+        const neutral=wrist.getWorldQuaternion(new Quaternion());
+        wrist.quaternion.copy(lower.getWorldQuaternion(new Quaternion()).invert()).multiply(rotation)
+          .multiply(arc).multiply(rotation.clone().invert()).multiply(neutral);
+        a.bones.forEach((b,i)=>b.quaternion.slerp(a.base[i],1-a.w));
+        dirty=true;
+      }
+    }
+  };
 }
