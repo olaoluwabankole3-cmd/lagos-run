@@ -13,7 +13,7 @@
 <button id="touchPause" aria-label="Pause game"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg></button></div>
 <section class="objective" aria-live="polite"><div id="dispatchNotice" hidden></div><small id="phase">GETAWAY</small><strong id="objective">Lose the patrol</strong><div class="track"><div id="progress"></div></div><span id="detail">Break away and keep your distance</span><span id="airSupport" hidden>Police helicopter overhead</span></section>
 <div class="guide"><button id="mapButton" type="button" aria-label="Open Lagos Island map"><canvas id="map" width="174" height="174" aria-label="Live minimap"></canvas></button><small><i></i> YOU <i></i> PATROL <i></i> DESTINATION</small></div>
-<div class="ride"><small hidden id="energy"></small><small id="condition" hidden></small><small id="roadWeather" hidden></small><span id="actionHint"></span><strong id="rideMode"></strong><div class="speed"><strong id="speed">000</strong><small id="speedUnit">KM/H</small></div></div>
+<div class="ride"><small id="combatInfo" hidden></small><small hidden id="energy"></small><small id="condition" hidden></small><small id="roadWeather" hidden></small><span id="actionHint"></span><strong id="rideMode"></strong><div class="speed"><strong id="speed">000</strong><small id="speedUnit">KM/H</small></div></div>
 <div id="photoTools" hidden>
   <button id="openAlbum" aria-label="Postcard album">Album</button>
   <button id="portraitView">Portrait</button><button id="cycleView">Orbit</button>
@@ -50,6 +50,14 @@
     <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M7 54l-4-4 4-4M93 54l4-4-4-4"/><path class="vertical" d="M46 7l4-4 4 4M46 93l4 4 4-4"/></svg><i></i>
     <span id="stickLabel">Move</span>
   </div>
+  <button id="touchFight" type="button" hidden>Fight</button>
+  <div id="combatButtons" hidden>
+    <button id="touchPunch" data-key="KeyK" type="button">Punch</button>
+    <button id="touchBlock" data-key="KeyU" type="button">Block</button>
+    <button id="touchDodge" data-key="KeyO" type="button">Dodge</button>
+    <button id="touchFire" data-key="KeyQ" type="button">Fire</button>
+    <button id="touchReload" data-key="KeyY" type="button">Reload</button>
+  </div>
   <div id="touchFootActions" hidden>
     <button id="touchLow" type="button">Crouch</button>
     <button id="touchCrawl" type="button">Crawl</button>
@@ -82,7 +90,7 @@
 <dialog id="controls" aria-labelledby="controlsTitle"><button class="close" id="closeControls" aria-label="Close controls">×</button>
 <div class="eyebrow">LAGOS RUN</div><h2 id="controlsTitle">How to play</h2>
 <p>Follow the gold marker. Talk to people for work, earn money and explore the island. Your map shows your current job and places you can travel to.</p>
-<div id="controlList"><span><kbd>W A S D</kbd> Move</span><span><kbd>X</kbd> Walk / run</span><span><kbd>SHIFT</kbd> Sprint</span><span><kbd>Z</kbd> Crouch</span><span><kbd>L</kbd> Crawl</span><span><kbd>C</kbd> Roll</span><span><kbd>SPACE</kbd> Jump / drift</span><span><kbd>F</kbd> Enter / exit</span><span><kbd>E</kbd> Talk</span><span><kbd>Q</kbd> Fire</span><span><kbd>P</kbd> Pursuit</span><span><kbd>J</kbd> Radio</span><span><kbd>I</kbd> Phone</span><span><kbd>M</kbd> Map</span><span><kbd>H</kbd> Horn while driving</span><span><kbd>V</kbd> Driver view / centre camera</span><span><kbd>R</kbd> Return to checkpoint</span><span><kbd>T</kbd> Profile &amp; clock</span><span><kbd>B</kbd> Camera</span></div>
+<div id="controlList"><span><kbd>W A S D</kbd> Move</span><span><kbd>X</kbd> Walk / run</span><span><kbd>SHIFT</kbd> Sprint</span><span><kbd>Z</kbd> Crouch</span><span><kbd>L</kbd> Crawl</span><span><kbd>C</kbd> Roll</span><span><kbd>SPACE</kbd> Jump / drift</span><span><kbd>F</kbd> Enter / exit</span><span><kbd>E</kbd> Talk</span><span><kbd>K</kbd> Punch / follow up</span><span><kbd>U</kbd> Hold block</span><span><kbd>O</kbd> Dodge with A / D</span><span><kbd>Q</kbd> Fire</span><span><kbd>Y</kbd> Reload</span><span><kbd>P</kbd> Pursuit</span><span><kbd>J</kbd> Radio</span><span><kbd>I</kbd> Phone</span><span><kbd>M</kbd> Map</span><span><kbd>H</kbd> Horn while driving</span><span><kbd>V</kbd> Driver view / centre camera</span><span><kbd>R</kbd> Return to checkpoint</span><span><kbd>T</kbd> Profile &amp; clock</span><span><kbd>B</kbd> Camera</span></div>
 <p id="touchGuide"><b>Move</b> with your left thumb. Push a little to walk, farther to run and past the ring to sprint. Swipe the scene with your right thumb to look around. Double-tap to centre the camera. Hold Horn to sound the horn. In a car, select Driver view in the pause menu.<br><br><b>Interact</b> using the gold buttons near people, doors and vehicles. Tap the minimap for your next destination.<br><br><b>Drive</b> by steering left or right with the stick. Hold Gas to accelerate or Brake to stop and reverse. Use the pause button for your garage, settings and checkpoint.<br><br><b>Island phone</b> opens stories, contacts and Play together. Taking an occupied vehicle starts a pursuit. During a pursuit you can surrender on the phone for a reduced fine.</p></dialog>
 
 <dialog id="offlineDialog" aria-labelledby="offlineTitle">

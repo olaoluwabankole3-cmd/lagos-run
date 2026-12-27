@@ -271,7 +271,7 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
   const tick=Math.round(time/dt);
   for(let i=0;i<crowd.length;i++) {
     const person=crowd[i];
-    if(person.reacting||person.riding){
+    if(person.defending||person.reacting||person.riding){
       setTask(person.avatar,null,time);
       person.chat?.(0,false);
       if(person.mind)person.mind.pendingTime=0;
@@ -480,7 +480,7 @@ export function makeHelicopter() {
 export function makeShot(scene,position,yaw,shots) {
   const pulse=new T.Mesh(shotGeometry,lineMaterial);
   pulse.position.copy(position);
-  pulse.position.y+=1.31;
+  pulse.position.y+=1.46;
   pulse.rotation.y=yaw;
   scene.add(pulse);
   shots.push({pulse,dx:-Math.sin(yaw),dz:-Math.cos(yaw),ttl:.42});
@@ -489,9 +489,14 @@ export function updateShots(scene,shots,dt,blocked,hit) {
   for(let i=shots.length-1;i>=0;i--) {
     const shot=shots[i],{pulse}=shot;
     shot.ttl-=dt;
-    pulse.position.x+=shot.dx*68*dt;
-    pulse.position.z+=shot.dz*68*dt;
-    if(shot.ttl>0&&!blocked(pulse.position.x,pulse.position.z,.05)&&!hit(pulse.position)) continue;
+    const samples=Math.ceil(dt*68/.16);
+    let contact=false;
+    for(let j=0;j<samples&&shot.ttl>0;j++){
+      pulse.position.x+=shot.dx*68*dt/samples;
+      pulse.position.z+=shot.dz*68*dt/samples;
+      if(blocked(pulse.position.x,pulse.position.z,.05)||hit(pulse.position)){contact=true;break;}
+    }
+    if(shot.ttl>0&&!contact)continue;
     scene.remove(pulse);
     shots.splice(i,1);
   }

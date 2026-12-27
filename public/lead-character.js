@@ -564,7 +564,7 @@ function animateCharacter(scene,animations,name) {
   };
   const shoulders=['upperarm01L','upperarm01R'].map(n=>scene.getObjectByName(n));
   const shoulderBase=shoulders.map(b=>b?.quaternion.clone());
-  let hasOffset=false,gestures,daily;
+  let hasOffset=false,gestures,daily,fight;
   let bank=0, lean=0, breath=0, previousSpeed=0;
   let current='Idle',blendDuration=.18,anticipation=0;
   let leadFoot=0,finishingFoot=-1;
@@ -635,6 +635,7 @@ function animateCharacter(scene,animations,name) {
         }
       }
     }
+    fight?.restore();
     gestures?.restore();
     daily?.restore();
     if(hasOffset) {
@@ -736,6 +737,11 @@ function animateCharacter(scene,animations,name) {
     if(cue&&!gestures)gestures=conversationPose(scene);
     gestures?.pose(cue,dt,name==='Idle'&&!snap&&(!plan||plan.seated||plan.kind==='umbrella'));
     if(plan?.kind==='umbrella')daily?.alignGrip();
+    if(scene.userData.fight&&!snap){
+      fight??=combatRig(scene);
+      fight(scene.userData.fight,dt,Math.abs(speed));
+      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=1.86-.58*scene.userData.fight.armed;
+    }else fight?.reset();
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -1073,4 +1079,68 @@ function conversationPose(actor){
       }
     }
   };
+}
+
+// Solve in character space so guard height follows each civilian's scale.
+function combatRig(actor){
+  const joint=n=>actor.getObjectByName(n);
+  const torso=joint('spine03'),head=joint('neck01');
+  const arms=[-1,1].map(sign=>{
+    const s=sign<0?'L':'R';
+    return {sign,bones:['upperarm01','lowerarm01','wrist'].map(n=>joint(n+s))};
+  }).filter(a=>a.bones.every(Boolean));
+  const root=joint('root'),restRoot=vec();
+  const legs=['L','R'].map(s=>['upperleg01','lowerleg01','foot'].map(n=>joint(n+s))).filter(b=>b.every(Boolean));
+  const saved=[torso,head,...legs.flat(),...arms.flatMap(a=>a.bones)].filter(Boolean).map(b=>[b,new Quaternion()]);
+  let blend=0,changed=false;
+  function apply(p,dt,speed){
+    for(const [b,q] of saved)q.copy(b.quaternion);
+    changed=true;
+    blend=MathUtils.damp(blend,p.weight,23,dt);
+    const {hand,reach,wind,guard,armed,kick,shock,duck,reload}=p;
+    const turn=hand*(.48*reach-.25*wind)-p.hitSide*.27*shock;
+    const rotation=actor.getWorldQuaternion(new Quaternion());
+    function bend(b,x,y,z){
+      if(!b)return;
+      const axis=vec(x,y,z).applyQuaternion(rotation).applyQuaternion(b.parent.getWorldQuaternion(new Quaternion()).invert());
+      const angle=axis.length()*blend;
+      if(angle>.0001)b.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis.normalize(),angle));
+    }
+    // Settle the hips beneath the guard, keeping the soles at the mixer height.
+    if(root){
+      restRoot.copy(root.position);
+      const planted=blend*(1-MathUtils.smoothstep(speed,.16,1.4));
+      if(planted>.001){
+        const anchors=legs.map(([,,foot])=>foot.getWorldPosition(vec()));
+        const shift=vec(.034*turn,-.047-.033*guard-.032*reach,-.091*reach+.056*shock)
+          .multiplyScalar(planted*actor.scale.y).applyQuaternion(rotation);
+        root.position.copy(root.parent.worldToLocal(root.getWorldPosition(vec()).add(shift)));
+        legs.forEach(([thigh,knee,foot],i)=>{
+          const sign=i?1:-1;
+          const offset=vec(sign*.076,0,sign*.133).applyQuaternion(rotation);
+          reachLimb(thigh,knee,foot,anchors[i].addScaledVector(offset,planted),vec(sign*.21,0,-1).applyQuaternion(rotation));
+        });
+      }
+    }
+    bend(torso,-.09-.17*reach-.28*Math.abs(duck)+.31*shock+.086*kick,turn,-.39*duck);
+    bend(head,.07+.12*shock,-turn*.63,.16*duck);
+    for(const {sign,bones} of arms){
+      const [upper,lower,wrist]=bones;
+      const rest=bones.map(b=>b.quaternion.clone());
+      const neutral=wrist.getWorldQuaternion(new Quaternion());
+      const ext=sign===hand?reach:0,load=sign===hand?wind:0;
+      const x=mix(sign*(.195-.077*guard-.13*ext+.095*load),sign*.061+.043,armed)+.17*duck;
+      const y=mix(1.33+.14*guard+(p.height-1.33)*ext-.08*load,1.425+.108*kick-reload*(sign<0?.46:.18),armed)-.17*Math.abs(duck);
+      const z=mix(mix(-.32+.117*guard+.15*load+.053*sign,.285-p.distance,ext),-.57+.1*kick+.31*reload,armed);
+      reachLimb(upper,lower,wrist,actor.localToWorld(vec(x,y,z)),vec(sign*.43,-1,.26).applyQuaternion(rotation));
+      const direction=vec(-sign*.14,1-.65*ext-.89*armed,-.39-ext-armed).normalize();
+      const swing=new Quaternion().setFromUnitVectors(vec(0,-1,0),direction);
+      wrist.quaternion.copy(lower.getWorldQuaternion(new Quaternion()).invert()).multiply(rotation)
+        .multiply(swing).multiply(rotation.clone().invert()).multiply(neutral);
+      bones.forEach((b,i)=>b.quaternion.slerp(rest[i],1-blend));
+    }
+  }
+  apply.restore=()=>{if(changed&&root)root.position.copy(restRoot);if(changed)for(const [b,q] of saved)b.quaternion.copy(q);changed=false;};
+  apply.reset=()=>{blend=0;};
+  return apply;
 }

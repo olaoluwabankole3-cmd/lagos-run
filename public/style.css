@@ -538,3 +538,12 @@ body[data-solo] #pair,body[data-solo] [data-open="pair"]{display:none!important}
 #offlineProgress{width:100%;accent-color:var(--green);margin-bottom:9px}
 #offlineInstall{background:transparent;color:var(--green);padding:12px 0;width:100%}
 @media(max-height:510px){.titleUtilities{gap:16px}.titleUtilities button{font-size:13px;gap:6px}#offlineDialog{padding:15px 22px}}
+
+#touchFight,#touchReload{right:calc(var(--right) + var(--action)*2.44 + 26px)}
+#touchFight,#touchBlock,#touchPunch{bottom:calc(var(--bottom) + 7px)}
+#touchPunch,#touchFire{right:calc(var(--right) + 9px)}
+#touchBlock,#touchDodge{right:calc(var(--right) + var(--action)*1.19 + 17px)}
+#touchFire,#touchDodge,#touchReload{bottom:calc(var(--bottom) + var(--action)*1.15 + 17px)}
+#combatButtons button,#touchFight{font-size:clamp(10px,3dvh,13px)}
+#cityTouch:has(#combatButtons:not([hidden])) .nearControls{display:none}
+#combatInfo{color:#ffe0a4}
