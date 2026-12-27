@@ -2,6 +2,7 @@ import * as T from '/three.module.js';
 import {daylight} from '/foundation.mjs';
 
 export const coast={
+  lamps:{value:Array.from({length:4},()=>new T.Vector4(0,0,0,0))},
   litFronts:{value:Array.from({length:4},()=>new T.Vector3(0,-100,0))},
   frontColors:{value:Array.from({length:4},()=>new T.Color(0))},
   carPoint:{value:new T.Vector4(0,-100,0,0)},carTint:{value:new T.Color(0)},
@@ -122,6 +123,17 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
     scene.add(light);
     return light;
   });
+  // A soft halo around the bulb in humid air. Keep the same light budget.
+  const glow=document.createElement('canvas');glow.width=glow.height=64;
+  const brush=glow.getContext('2d'),radial=brush.createRadialGradient(32,32,0,32,32,32);
+  for(const [r,a] of [[0,1],[.055,.85],[.18,.24],[.51,.057],[1,0]])
+    radial.addColorStop(r,'rgba(255,255,255,'+a+')');
+  brush.fillStyle=radial;brush.fillRect(0,0,64,64);
+  const map=new T.CanvasTexture(glow);
+  for(const light of lights){
+    const halo=new T.Sprite(new T.SpriteMaterial({map,color:0xffd096,blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
+    light.add(halo);
+  }
   const ranks=anchorPoints.map(([x,z,height])=>({x,z,height,range:0}));
   const lenses=new Set();
   let lightX=Infinity,lightZ=Infinity;
@@ -210,10 +222,14 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
       // Switch fixtures on during civil twilight, before direct light disappears.
       const lamps=Math.max(night,1-T.MathUtils.smoothstep(period.position[1],.015,.22),rain*.42);
       for(const lens of lenses) lens.emissiveIntensity=lamps*1.35;
-      for(const light of lights) {
+      for(const [index,light] of lights.entries()) {
         const proximity=1-T.MathUtils.smoothstep(light.position.distanceToSquared(player),14*14,25*25);
         light.visible=lamps>.02&&proximity>0;
         light.intensity=22*lamps*proximity;
+        const halo=light.children[0];
+        halo.scale.setScalar(1.35+rain*1.28);
+        halo.material.opacity=lamps*proximity*(.53+.32*rain);
+        coast.lamps.value[index].set(light.position.x,light.position.y,light.position.z,lamps*proximity);
       }
       headlight.visible=vehicle&&(lamps>.04||rain>.44);
       if(headlight.visible) {

@@ -18,6 +18,7 @@ function rainField(software,office) {
   geometry.setAttribute('endOfDrop',new T.BufferAttribute(tip,1));
   const forward=office?new T.Vector2(...office.direction).normalize():new T.Vector2(1,0);
   const uniforms={
+    canopies:{value:Array.from({length:6},()=>new T.Vector4())},
     rainTime:{value:0},strength:{value:0},anchor:{value:new T.Vector3()},
     weatherOffice:{value:new T.Vector4(...(office?.origin??[0,0]),forward.x,forward.y)},
     weatherRoof:{value:new T.Vector4(...(office?.room??[0,0,0,0]))},hasOffice:{value:office?1:0},
@@ -26,6 +27,7 @@ function rainField(software,office) {
   const material=new T.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,
     vertexShader:`
+      uniform vec4 canopies[6];
       uniform float rainTime, strength, weatherSpan;
       uniform vec3 anchor;
       uniform vec4 weatherOffice, weatherRoof;
@@ -33,11 +35,16 @@ function rainField(software,office) {
       attribute float endOfDrop;
       varying float visibly;
       void main(){
-        vec3 p = anchor + vec3((position.x-.5)*weatherSpan,0.,(position.z-.5)*weatherSpan);
+        vec2 wind=vec2(1.7+.67*sin(.89*rainTime)+.31*sin(rainTime*1.7),-.6+.35*cos(.56*rainTime));
+        vec3 p=anchor;
         float fall = fract(position.y + rainTime*(.57+position.x*.32));
         p.y += 11.0-fall*15.0;
-        p.x += fall*1.8;
-        p.z -= fall*.72;
+        p.xz+=mod(position.xz*weatherSpan+fall*wind-anchor.xz+weatherSpan*.5,weatherSpan)-weatherSpan*.5;
+        for(int i=0;i<6;i++){
+          vec4 c=canopies[i];
+          vec2 dist=p.xz-c.xz;
+          if(p.y<c.y&&dot(dist,dist)<c.w)p.y-=30.;
+        }
         vec4 view = viewMatrix*vec4(p,1.);
         float fade = smoothstep(.45,2.2,length(view.xyz))*(1.-smoothstep(9.,24.,length(view.xyz)));
         vec2 delta=p.xz-weatherOffice.xy;
@@ -45,7 +52,7 @@ function rainField(software,office) {
         bool belowRoof=hasOffice>.5 && p.y<3.16 && local.x>weatherRoof.x-.35 &&
           local.x<weatherRoof.y+.35 && local.y>weatherRoof.z-.30 && local.y<weatherRoof.w+.30;
         visibly=belowRoof?0.:fade*strength*(.42+position.z*.56);
-        p+=vec3(-.038,.24+position.x*.32,.016)*endOfDrop;
+        p+=vec3(-wind.x/15.,1.,-wind.y/15.)*(.17+position.x*.25)*endOfDrop;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
@@ -145,7 +152,7 @@ export function createWeatherEffects(scene,{software,office}) {
   scene.add(drops,spray.mesh);
   const materials=new Map();
   const wet={value:0};
-  const light={value:1};
+  const light={value:1},rain={value:0};
   let overcastGain, roadGain;
   return {
     addSurfaces(root) {
@@ -160,6 +167,8 @@ export function createWeatherEffects(scene,{software,office}) {
             compile(shader,renderer);
             Object.assign(shader.uniforms,mirror,{roadTime:waterClock,carPoint:coast.carPoint,carTint:coast.carTint});
             shader.uniforms.wetWeather=wet;
+            shader.uniforms.puddleRain=rain;
+            shader.uniforms.streetBulbs=coast.lamps;
             shader.uniforms.wetDaylight=light;
             shader.vertexShader='varying vec3 wetWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`
               #include <project_vertex>
@@ -167,7 +176,8 @@ export function createWeatherEffects(scene,{software,office}) {
             `);
             shader.fragmentShader=`
               varying vec3 wetWorld;
-              uniform float wetWeather,wetDaylight,roadTime,hasMirror;
+              uniform vec4 streetBulbs[4];
+              uniform float puddleRain,wetWeather,wetDaylight,roadTime,hasMirror;
               uniform sampler2D lagoonReflection;
               uniform mat4 mirrorMatrix;
               uniform vec4 carPoint;
@@ -183,11 +193,26 @@ export function createWeatherEffects(scene,{software,office}) {
               #include <color_fragment>
               float puddle=0.;
               if(wetWeather>.002) {
-                puddle=smoothstep(.52,.72,wetNoise(wetWorld.xz*.64)*.71+wetNoise(wetWorld.xz*2.1)*.29);
+                float low=wetNoise(wetWorld.xz*.64)*.68+wetNoise(wetWorld.xz*2.1)*.26+wetNoise(wetWorld.xz*12.)*.06;
+                float level=.85-.37*wetWeather;
+                puddle=smoothstep(level,level+.09,low);
                 diffuseColor.rgb*=1.-wetWeather*(.24+.16*puddle);
               }
             `).replace('#include <opaque_fragment>',`
               if(wetWeather>.002) {
+                vec3 eye=normalize(cameraPosition-wetWorld);
+                float ring=0.;
+                if(puddleRain>.02&&puddle>.01&&distance(cameraPosition,wetWorld)<17.){
+                  vec2 cell=wetWorld.xz*3.7;
+                  float seed=wetHash(floor(cell));
+                  float cycle=roadTime*1.65+seed*7.;
+                  float age=fract(cycle);
+                  vec2 delta=fract(cell)-.5+.29*vec2(sin(floor(cycle)+seed*57.),cos(seed*30.));
+                  float radius=length(delta);
+                  float wave=radius-age*.35;
+                  ring=(1.-smoothstep(.0,.059,abs(wave)))*(1.-age)*puddleRain*puddle;
+                  ring*=1.-smoothstep(.20,.35,radius);
+                }
                 float grazing=pow(1.-abs(normalize(cameraPosition-wetWorld).y),3.);
                 vec3 skyVeil=mix(vec3(.031,.053,.078),vec3(.27,.35,.41),wetDaylight);
                 float film=wetWeather*(.065+.28*puddle)*(.12+.88*grazing);
@@ -199,7 +224,7 @@ export function createWeatherEffects(scene,{software,office}) {
                   float grain=wetHash(floor(wetWorld.xz*97.))-.5;
                   float swell=sin(roadTime*3.+wetWorld.x*7.)*.12;
                   float blur=mix(.022,.004,puddle);
-                  uv+=blur*(ripples+vec2(grain*.28,swell+grain*.83+strength-.5));
+                  uv+=vec2(.002,.009)*ring+blur*(ripples+vec2(grain*.28,swell+grain*.83+strength-.5));
                   vec2 inset=min(uv,1.-uv);
                   float edge=smoothstep(.0,.04,min(inset.x,inset.y));
                   vec3 bounce=texture2D(lagoonReflection,uv).rgb*.5;
@@ -208,7 +233,17 @@ export function createWeatherEffects(scene,{software,office}) {
                   skyVeil=mix(skyVeil,bounce,edge);
                   film=wetWeather*(.16+.42*puddle+.09*strength)*(.36+.64*sqrt(grazing));
                 }
-                outgoingLight=mix(outgoingLight,skyVeil,film);
+                outgoingLight=mix(outgoingLight,skyVeil,film)+vec3(.085,.105,.13)*ring*(.24+.76*wetDaylight);
+                if(wetWorld.y<1.&&(wetDaylight<.99||puddleRain>.01)){
+                  float broken=.54+.46*wetHash(floor(wetWorld.xz*vec2(17.,56.)));
+                  for(int i=0;i<4;i++){
+                    vec4 bulb=streetBulbs[i];
+                    vec3 ray=bulb.xyz-wetWorld;
+                    float align=max(0.,dot(reflect(-eye,vec3(0.,1.,0.)),normalize(ray)));
+                    float streak=pow(align,48.+puddle*120.)/(1.+.018*dot(ray,ray));
+                    outgoingLight+=vec3(1.,.55,.21)*streak*bulb.w*wetWeather*(.28+puddle)*broken;
+                  }
+                }
               }
               vec2 gap=wetWorld.xz-carPoint.xz;
               vec2 local=vec2(gap.x*cos(carPoint.w)-gap.y*sin(carPoint.w),gap.x*sin(carPoint.w)+gap.y*cos(carPoint.w));
@@ -246,8 +281,18 @@ export function createWeatherEffects(scene,{software,office}) {
       roadGain=filter('bandpass',870);
       source.start();
     },
-    update(dt,time,weather,camera,player,yaw,car,speed,indoors,daylight,pixelRatio,audio,active) {
+    update(dt,time,weather,camera,player,yaw,car,speed,indoors,daylight,pixelRatio,audio,active,crowd=[]) {
       wet.value=weather.wetness;
+      rain.value=weather.rain;
+      const covers=drops.material.uniforms.canopies.value;
+      let count=0;
+      if(weather.rain>.01)for(const p of crowd){
+        const at=p.avatar.position;
+        if(p.avatar.userData.daily?.kind!=='umbrella'||at.distanceToSquared(player)>225)continue;
+        covers[count++].set(at.x,at.y+2.06*p.avatar.scale.y,at.z,.34*p.mind.open**2);
+        if(count===covers.length)break;
+      }
+      while(count<covers.length)covers[count++].w=0;
       light.value=daylight;
       for(const [material,original] of materials) {
         if(original!=null) material.roughness=T.MathUtils.lerp(original,.32,wet.value);
@@ -257,7 +302,7 @@ export function createWeatherEffects(scene,{software,office}) {
       drops.material.uniforms.strength.value=weather.rain*(.67+.33*daylight);
       const anchor=drops.material.uniforms.anchor.value;
       // Pin the emitter to the ground grid instead of sticking droplets to the camera.
-      anchor.set(Math.round(camera.position.x/5)*5,Math.round(camera.position.y/5)*5,Math.round(camera.position.z/5)*5);
+      anchor.set(camera.position.x,Math.round(player.y/5)*5,camera.position.z);
       spray.update(dt,car?player:null,yaw,speed,weather.wetness,pixelRatio);
       if(overcastGain&&audio&&active) {
         const volume=weather.rain*(indoors?.031:car?.067:.112);

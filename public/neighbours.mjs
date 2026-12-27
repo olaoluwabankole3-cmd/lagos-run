@@ -179,7 +179,7 @@ export function walkNeighbour(person,crowd,cars,player,time,dt,minute,talking,bl
   const delta=turn(person.yaw,m.yaw+(urgent||!m.target?0:m.steer)),maxTurn=dt*(urgent?16:5.8);
   person.yaw+=Math.max(-maxTurn,Math.min(maxTurn,delta));
   person.avatar.rotation.y=person.yaw;
-  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target*pace:0;
+  const target=m.target>0&&(urgent||Math.abs(delta)<1.1)?m.target*pace*(m.hurry&&!urgent?1.55:1):0;
   m.speed+=(target-m.speed)*(1-Math.exp(-dt*(urgent?18:9)));
   if(m.speed<.05)return 0;
   const step=m.speed*dt;
@@ -226,6 +226,7 @@ export function streetLine(person){
   const m=person.mind;
   if(!m||person.reacting||person.riding)return;
   if(m.line&&!['reporting','flee','watch','dodge'].includes(m.activity))return m.line;
+  if(m.hurry&&m.activity==='walking')return person.trait==='reserved'?'This rain is getting heavy.':'Ah, I left my umbrella at home!';
   switch(m.activity){
     case 'reporting':return 'I’m calling the police!';
     case 'recognising':return 'Ah, my friend! How far?';

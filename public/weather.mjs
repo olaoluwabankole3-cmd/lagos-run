@@ -65,3 +65,26 @@ export function boatMotion(x,z,yaw,t,rain,speed,shelter){
     roll:dx*c-dz*s,
   };
 }
+
+// Soaked cloth retains water after a shower. Shelter prevents fresh exposure.
+export function fabricStep(value,rain,dt){
+  const target=clamp01(rain);
+  return value+(target-value)*(1-Math.exp(-dt*(target>value?.29:.042)));
+}
+export function streetRain(p,rain,dt,interacting){
+  const m=p.mind;
+  const seed=Math.floor(p.phase*100+.5);
+  const carries=!p.young&&(p.role==='vendor'||(seed%5)<3);
+  const delay=.32+(seed%13)*.13;
+  if(rain>.24+(seed%4)*.06)m.shower=Math.min(delay,(m.shower||0)+dt);
+  else if(rain<.14)m.shower=0;
+  if(m.shower>=delay)m.coverHold=1.6+seed%3;
+  else m.coverHold=Math.max(0,(m.coverHold||0)-dt);
+  const allowed=!interacting&&!p.reacting&&!p.riding&&!m.offer&&
+    !['flee','watch','dodge','reporting','shopping','leaving'].includes(m.activity);
+  const target=allowed&&carries&&m.coverHold>0;
+  m.open=allowed?approach(m.open||0,target?1:0,dt*(target?1.42:2)):0;
+  m.hurry=!carries&&allowed&&rain>.44&&m.shower>=delay;
+  m.moisture=fabricStep(m.moisture||0,rain*(1-.9*m.open),dt);
+  if(p.avatar.userData.damp)p.avatar.userData.damp.value=m.moisture;
+}

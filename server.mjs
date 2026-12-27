@@ -162,6 +162,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/daily-life.mp4','dist/daily-life.mp4');
   await copyFile('docs/market.mp4','dist/market.mp4');
   await copyFile('docs/friendships.mp4','dist/friendships.mp4');
+  await copyFile('docs/rain.mp4','dist/rain.mp4');
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');

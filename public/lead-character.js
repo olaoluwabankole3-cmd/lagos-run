@@ -135,7 +135,15 @@ function portraitSurface(mat,index){
       metalnessFactor*=1.-max(face,skinWeight);
       roughnessFactor=mix(roughnessFactor,.55-.19*wetFace+.10*micro.x,skinWeight);
       roughnessFactor=mix(roughnessFactor,.68-.24*portraitRain,roots);
-      roughnessFactor=mix(roughnessFactor,.87-.21*portraitRain,fabric*(1.-skinWeight));
+      // Damp shoulders and hems first. Work in bind space so patches follow the cloth.
+      float soak=portraitRain;
+      if(portraitRain>.001&&fabric>.0){
+        float runoff=sin(47.*atlasPoint.x+sin(23.*atlasPoint.z)+local.y*4.);
+        float edges=max(smoothstep(-.64,-.22,local.y),1.-smoothstep(.13,.4,atlasPoint.y));
+        soak=clamp(soak+soak*(1.-soak)*(edges*1.4-.66+runoff*.34),0.,1.);
+        diffuseColor.rgb*=1.-(soak-portraitRain)*fabric*.25;
+      }
+      roughnessFactor=mix(roughnessFactor,.87-.21*soak,fabric*(1.-skinWeight));
       roughnessFactor=mix(roughnessFactor,.26,cornea);
       ${lead?'':'diffuseColor.rgb*=1.-portraitRain*(.08+.18*fabric);'}
     `).replace('#include <normal_fragment_maps>',`
@@ -691,13 +699,14 @@ function animateCharacter(scene,animations,name) {
       part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
     }
     const plan=scene.userData.daily;
-    if(plan&&!snap&&(name==='Idle'||(name==='Walk'||name==='Run'||name==='Sprint')&&['carry','brace'].includes(plan.kind))){
+    if(plan&&!snap&&(name==='Idle'||(name==='Walk'||name==='Run'||name==='Sprint')&&['carry','brace','umbrella','shield'].includes(plan.kind))){
       daily??=dailyRig(scene,reachLimb);
       daily?.pose(plan);
     }
     const cue=engaged&&!plan?.paid&&plan?.kind!=='receive'&&plan?.kind!=='offer'?socialCue(scene):null;
     if(cue&&!gestures)gestures=conversationPose(scene);
-    gestures?.pose(cue,dt,name==='Idle'&&!snap&&(!plan||plan.seated));
+    gestures?.pose(cue,dt,name==='Idle'&&!snap&&(!plan||plan.seated||plan.kind==='umbrella'));
+    if(plan?.kind==='umbrella')daily?.alignGrip();
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -709,12 +718,13 @@ const wardrobe=[
   [0xb3a4bf,0x616e7c],[0xe1cda6,0x576463],[0x9daab3,0x685b52],
 ];
 const complexion=[0xe3bb9d,0x98a7a4,0xcab798,0xb19c90,0xead9b9,0x9f8675];
-function civilian(template,animations,{index=0,young=false,clerk=false}={}) {
+function civilian(template,animations,{index=0,young=false,clerk=false,street=false}={}) {
   const person=clone(template);
   const model=/^Citizen (\d+)$/.exec(template.name);
   // The template's functions close over its mixer. Each civilian gets a
   // private mixer and skeleton while keeping the same GPU geometry and maps.
   person.userData=model?{citizen:Number(model[1])}:{};
+  if(street)person.userData.damp={value:0};
   const [shirt,trousers]=wardrobe[index%wardrobe.length];
   const variants=new Map();
   let head=null;
@@ -746,6 +756,13 @@ function civilian(template,animations,{index=0,young=false,clerk=false}={}) {
         newMaterial.roughness=Math.max(.68,newMaterial.roughness??.8);
       }
       if((young||clerk)&&/facial hair|goatee|salt in beard/i.test(mat.name)) newMaterial.visible=false;
+      if(street){
+        const compile=newMaterial.onBeforeCompile;
+        newMaterial.onBeforeCompile=function(shader,renderer){
+          compile.call(this,shader,renderer);
+          for(const id of ['uRain','portraitRain'])if(shader.uniforms[id])shader.uniforms[id]=person.userData.damp;
+        };
+      }
       variants.set(mat,newMaterial);
       return newMaterial;
     });
@@ -969,6 +986,7 @@ function conversationPose(actor){
       }
       for(const arm of arms){
         const {sign,upper,lower,hand}=arm;
+        if(sign===1&&actor.userData.daily?.kind==='umbrella'){arm.weight=0;continue}
         let weight=0;
         const greeting=track?.greeting&&time<1.85;
         const shake=greeting&&track.contact&&sign===1;

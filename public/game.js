@@ -44,7 +44,7 @@ import {createRideAudio} from '/harbour/audio.js';
 import {playerName,nextChapter,postcardSubjects,postcardSubject,readAlbum,cameraClearance,clockText,createMarinaJob,dayMinute,readFoundationSave,saveKey,timeScale} from '/foundation.mjs';
 import {coast,createDaylight,broadPoint,broadShops,fillingStation,motorWorks} from '/daylight.js';
 import {footPace,groundMotion,jumpImpulse,landDuration,proneDuration,rollDistanceAt,rollDuration} from '/locomotion.mjs';
-import {advanceWeather,boatMotion,showerAt,roadResponse,stepCarSpeed,weatherLabel} from '/weather.mjs';
+import {fabricStep,advanceWeather,boatMotion,showerAt,roadResponse,stepCarSpeed,weatherLabel} from '/weather.mjs';
 import {createWeatherEffects} from '/weather-effects.js';
 import {createMarinaOffice} from '/marina-office.mjs';
 import {HDRLoader} from '/HDRLoader.js';
@@ -64,6 +64,7 @@ const controls=get('controls');
 const save=readFoundationSave(progress);
 const album=readAlbum({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
 const weather=save.weather;
+const fabricWet=[0,0];
 const chapter=()=>nextChapter(save,life,!!cycling);
 let afterRain=false;
 let completion=null;
@@ -3635,7 +3636,7 @@ function simulation(dt,poseDT=dt) {
     (x,z,r)=>blocked(x,z,r)||touchesCar(x,z,r)||touchesCycle(x,z,r));
   const updated=updateCrowd(crowd,worldTime,dt,(x,z,radius)=>blocked(x,z,radius)||touchesCar(x,z,radius)||touchesCycle(x,z,radius)||
     (travel==='foot'&&player.position.y<1.45&&touchesPlayer((px,pz)=>Math.hypot(px-x,pz-z)<radius+pedestrianRadius)),
-  player.position,scanStreet(),groundHeight,save.minute,speech.hidden?null:talkingTo,software?87:150);
+  player.position,scanStreet(),groundHeight,save.minute,speech.hidden?null:talkingTo,software?87:150,weather.rain);
   monitor.mark("crowd");monitor.tick(updated);
   if(!speech.hidden&&talkingTo?.mind){
     if(talkingTo.reacting||travel!=='foot'||talkingTo.avatar.position.distanceTo(player.position)>5.4||
@@ -4729,7 +4730,7 @@ function runFrame(time) {
   const day=lighting.update(save.minute,player.position,camera,travel==='car'||travel==='motorbike',yaw,weather.rain,weather.mode==='showers');
   renderer.toneMappingExposure*=graphics.exposure??1;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
-    indoors,day,renderer.getPixelRatio(),audioContext,active);
+    indoors,day,renderer.getPixelRatio(),audioContext,active,crowd);
   const condition=weatherLabel(weather);
   const badge=get('roadWeather');
   badge.hidden=condition==='Dry';
@@ -4747,7 +4748,12 @@ function runFrame(time) {
     trial.guide.avatar.userData.animate(worldTime,0,dt);
   hud();
   const marinaView=district.local()||!!crossing||travel==='boat'||travel==='jetski'||Math.hypot(player.position.x-marina.x,player.position.z-marina.z)<126;
-  characterClimate(worldTime,travel==='foot'?v.length():onCycle()?v.length()*.6:0,life.profile(driverId()).energy,indoors||travel==='car'?0:weather.rain,scene.environmentIntensity*(indoors?.56:1));
+  if(active&&!paused){
+    const lead=driverId();
+    fabricWet[lead]=fabricStep(fabricWet[lead],indoors||travel==='car'?0:weather.rain,dt);
+    fabricWet[1-lead]=fabricStep(fabricWet[1-lead],0,dt);
+  }
+  characterClimate(worldTime,travel==='foot'?v.length():onCycle()?v.length()*.6:0,life.profile(driverId()).energy,fabricWet[driverId()],scene.environmentIntensity*(indoors?.56:1));
   link.terminal.render(player.position,life.passenger,!!crossing?.shuttle);
   quay.cull(compact?frustum:null);
   link.update(player.position,compact,linkStage>0,worldTime,save.minute,compact?frustum:null,v,far);

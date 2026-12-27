@@ -1,6 +1,38 @@
 import * as T from '/three.module.js';
 import {exchange,socialCue,subtitleTrack} from '/face.mjs';
 
+// Stitched gores share a single geometry across the pedestrian pool.
+let canopy;
+function umbrella(index){
+  if(!canopy){
+    const points=[],colors=[];
+    const vertex=(panel,u,r)=>{
+      const angle=(panel+u)*Math.PI/4;
+      const scallop=4*u*(1-u);
+      const radius=.648*r*(1-.05*scallop);
+      points.push(Math.cos(angle)*radius,-.277*r*r+.017*scallop*r,Math.sin(angle)*radius);
+      const shade=(u===0||u===1)?.42:panel%2?.84:1;
+      colors.push(shade,shade,shade);
+    };
+    for(let i=0;i<8;i++)for(let j=0;j<6;j++)for(let k=0;k<5;k++){
+      for(const [x,y] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]])vertex(i,(j+x)/6,(k+y)/5);
+    }
+    canopy=new T.BufferGeometry();
+    canopy.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    canopy.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    canopy.computeVertexNormals();
+  }
+  const frame=new T.Group();frame.name='daily-umbrella';
+  const color=[0x176561,0x992d38,0x233452,0xc88b25,0x443159][index%5];
+  const top=new T.Mesh(canopy,new T.MeshStandardMaterial({color,vertexColors:true,side:T.DoubleSide,roughness:.39}));
+  top.position.y=1.10;top.castShadow=true;
+  const shaft=new T.Mesh(new T.CylinderGeometry(.008,.009,1.28,7),new T.MeshStandardMaterial({color:0x717981,metalness:.65}));
+  shaft.position.y=.51;
+  const grip=new T.Mesh(new T.CylinderGeometry(.021,.021,.23,8),new T.MeshStandardMaterial({color:0x211e1a}));
+  frame.add(top,shaft,grip);
+  return frame;
+}
+
 const props=new Map(),heldProps=new WeakMap();
 const phrase=subtitleTrack('Hello? Yes, I am on my way. See you soon.');
 const emergency=subtitleTrack('Please send help! There was a crash.');
@@ -48,6 +80,8 @@ export function streetBreak(p,time,speed,interacting){
   if(m.activity==='reporting')return {kind:'phone',urgent:true,start:time,end:m.reporting};
   if(m.offer)return {...m.offer,start:time-m.offer.elapsed};
   if(m.purchase?.end>time)return m.purchase;
+  if(m.open>0)return {kind:'umbrella',open:m.open,index:Math.floor(p.phase*10),start:0};
+  if(m.hurry&&speed>.24)return {kind:'shield',start:0};
   if(speed>.18||p.young)return null;
   if(!['waiting','lunch','off duty','resting'].includes(m.activity)||p.waiting)return null;
   if(m.activity==='waiting'&&(!m.rest||m.rest-time<.1))return null;
@@ -142,6 +176,10 @@ export function dailyRig(actor,reach){
     held.position.copy(p);held.rotation.set(0,0,0);held.scale.setScalar(1);
   }
   return {
+    alignGrip(){
+      if(held?.visible&&held.name==='daily-umbrella')
+        held.position.copy(local(limbs[1][5])).add(v(-.032,.01,-.07));
+    },
     restore(){
       if(!applied)return;
       for(const [b,q] of saved)b.quaternion.copy(q);
@@ -159,6 +197,30 @@ export function dailyRig(actor,reach){
       const direction=p=>p.applyQuaternion(rotation);
       const rise=plan.rise??0;
       const {kind,elapsed:t}=plan;
+      if(kind==='umbrella'||kind==='shield'){
+        const [,,,upper,lower,hand]=limbs[1];
+        const shield=kind==='shield',blend=shield?1:smooth(plan.open,0,.48);
+        spine.rotateX(-.065*blend);
+        head.rotateX(-.09*blend);
+        const wrist=local(hand);
+        const target=shield?v(.06,1.67,-.24):v(.29,1.22+.012*Math.sin(t*3),-.26);
+        const palm=hand.getWorldQuaternion(new T.Quaternion());
+        reach(upper,lower,hand,world(wrist.lerp(target,blend)),direction(v(.62,-1,.23)));
+        if(shield){hand.rotateX(-.81*blend);return}
+        const fingers=v(-.42,.12,-.9).normalize();
+        const turn=new T.Quaternion().setFromUnitVectors(v(0,-1,0),fingers).slerp(new T.Quaternion(),1-blend);
+        hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert()
+          .multiply(rotation).multiply(turn).multiply(rotation.clone().invert()).multiply(palm));
+        if(!items.has(kind)){
+          const frame=umbrella(plan.index);items.set(kind,frame);actor.add(frame);
+        }
+        held=items.get(kind);heldProps.set(actor,held);held.visible=true;
+        held.position.copy(local(hand)).add(fingers.multiplyScalar(.078));
+        held.rotation.set(.12+.022*Math.sin(t*1.8),0,.19+.03*Math.sin(t*1.1));
+        const spread=.055+.945*smooth(plan.open,.31,1);
+        held.scale.set(spread,smooth(plan.open,0,.36),spread);
+        return;
+      }
       if(kind==='brace'){
         const blend=smooth(t,0,.15)*(1-smooth(t,plan.watch?.62:.38,1.46));
         spine.rotateX(-blend*(plan.watch?.08:.29));

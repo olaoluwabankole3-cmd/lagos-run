@@ -1,3 +1,4 @@
+import {streetRain} from '/weather.mjs';
 import {streetBreak,setTask,smallTalk} from '/daily.js';
 import {scheduledStep,walkerStride} from '/traffic.mjs';
 import {giveRoutine,walkNeighbour} from '/neighbours.mjs';
@@ -252,7 +253,7 @@ export function makeCrowd(scene,spawn,blocked,details,workplaces=[]) {
     }
     if(!valid(x,z)) return [];
     const young=[5,10,15].includes(index);
-    const avatar=details?.({index,young})??makePerson({shirt:[0xdaa34c,0x61765e,0xb06355,0x8d8cab,0xe2d0ac][index%5],skin:[0x64392c,0x845138,0x9b6042][index%3]});
+    const avatar=details?.({index,young,street:true})??makePerson({shirt:[0xdaa34c,0x61765e,0xb06355,0x8d8cab,0xe2d0ac][index%5],skin:[0x64392c,0x845138,0x9b6042][index%3]});
     const [name,line]=young?youth[Math.floor(index/5)-1]:characterLines[index%characterLines.length];
     avatar.position.set(x,0,z);
     avatar.rotation.y=yaw;
@@ -265,7 +266,7 @@ export function makeCrowd(scene,spawn,blocked,details,workplaces=[]) {
     return [person];
   });
 }
-export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,minute,speaker,visibleRange=180) {
+export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,minute,speaker,visibleRange=180,rain=0) {
   let updated=0;
   const tick=Math.round(time/dt);
   for(let i=0;i<crowd.length;i++) {
@@ -285,6 +286,7 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
     const step=scheduledStep(person.mind,dt,stride,i,tick);
     if(!step)continue;
     updated++;
+    streetRain(person,rain,step,person===speaker);
     const speed=walkNeighbour(person,crowd,vehicles,player,time,step,minute,speaker===person,blocked,groundHeight);
     if(person.buyer&&!person.managed){
       const buyer=person.buyer;

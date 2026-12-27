@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {advanceWeather,readWeather,roadResponse,stepCarSpeed,weatherLabel} from '../public/weather.mjs';
+import {fabricStep,streetRain,advanceWeather,readWeather,roadResponse,stepCarSpeed,weatherLabel} from '../public/weather.mjs';
 
 test('rain builds before the road is saturated and stops before the road dries',()=>{
   const weather=readWeather();
@@ -40,4 +40,26 @@ test('saturation reduces traction, braking and lateral grip with the same inputs
 test('older saves start dry and invalid weather values are clamped',()=>{
   assert.deepEqual(readWeather(),{mode:'dry',rain:0,wetness:0});
   assert.deepEqual(readWeather({mode:'storm',rain:2,wetness:-3}),{mode:'dry',rain:1,wetness:0});
+});
+
+test('cloth dries gradually and exposure is independent of frame rate',()=>{
+ const ten=fabricStep(0,1,10);
+ let cloth=0;
+ for(let i=0;i<600;i++)cloth=fabricStep(cloth,1,1/60);
+ assert.ok(Math.abs(cloth-ten)<1e-9);
+ assert.ok(ten>.92&&ten<1);
+ assert.ok(fabricStep(ten,0,10)>.55);
+ assert.ok(fabricStep(ten,0,120)<.01);
+});
+test('canopies delay, shed rain, tolerate a lull and yield to an emergency',()=>{
+ const create=phase=>({phase,mind:{activity:'walking'},avatar:{userData:{damp:{value:0}}}});
+ const a=create(.61),b=create(1.83);
+ const tick=(n,rain)=>{for(let i=0;i<n;i++)for(const p of [a,b])streetRain(p,rain,.1,false)};
+ tick(2,1);assert.equal(a.mind.open,0);
+ tick(50,1);assert.equal(a.mind.open,1);assert.ok(b.mind.hurry);
+ assert.ok(a.avatar.userData.damp.value<b.avatar.userData.damp.value);
+ tick(5,0);assert.equal(a.mind.open,1);
+ a.mind.activity='flee';tick(1,1);assert.equal(a.mind.open,0);
+ a.mind.activity='walking';tick(10,1);assert.equal(a.mind.open,1);
+ tick(60,0);assert.equal(a.mind.open,0);assert.ok(!b.mind.hurry);
 });

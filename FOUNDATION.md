@@ -479,3 +479,10 @@ On a new relationship history, watch Kemi, Obi and Funmi near Iya Bola during tr
 Four temperament profiles influence greetings, willingness to approach, pauses, personal space and recovery after danger. One nearby pair of free adult street residents can stop to chat at a time. Their history is stored per protagonist in local browser storage. The group at the stall follows a separate authored sequence. Interruptions release the current pair without awarding a completed meeting. After an apology, use **Are we okay?** during trading hours to rebuild confidence. Reserved residents need check-ins across two different shifts.
 
 Run npm test for encounter, interruption, recovery and persistence checks. Run node tests/friendships-browser.mjs with LAGOS_TEST_URL pointing at the game server to exercise mediation and reload.
+
+## Phase 12.8 — Rain on Broad Street
+Open World clock and select Rain or Local showers. Visit Iya Bola while the market is open. Watch the onset for several seconds, then select Dry weather. Passing pedestrians react at different times. Umbrella rigs use right-hand reach and allow conversation gestures with the free arm. Uncovered walkers can hurry and shield their faces. Sales, danger and direct interaction take priority. The street crowd and each protagonist have separate moisture levels that outlast the rain within a session.
+
+Road wetness changes the area of puddles. Fresh drops create rings, while streetlamp reflections track the active lights through dusk. The rain field masks the marina office and up to six nearby open umbrellas. This is local visual coverage, without a citywide roof simulation or physical canopy collisions. The [silent review clip](docs/rain.mp4) uses a staged camera, accelerated dusk and supplemental lighting on the gameplay rigs. It stays outside the offline pack.
+
+Run npm test and set LAGOS_TEST_URL for node tests/rain-browser.mjs. This Chromium test uses a landscape phone viewport and checks the market during rain, emergency response, lamp activation and drying.
