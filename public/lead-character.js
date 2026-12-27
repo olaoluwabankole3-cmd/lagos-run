@@ -1,3 +1,4 @@
+import {flutter} from './breeze.mjs';
 import {dailyRig} from '/daily.js';
 import {facialRig,socialCue} from '/face.mjs';
 import { AnimationMixer, LoopOnce, Color, MathUtils, Quaternion, Vector3 } from '/three.module.js';
@@ -76,6 +77,10 @@ function portraitSurface(mat,index){
       #include <begin_vertex>
       atlasPoint=position;
     `);
+    // Eye-relative bind space excludes the face and hands, even while crouched.
+    shader.vertexShader='uniform float portraitRain; uniform vec4 eyePair;\n'+shader.vertexShader;
+    flutter(shader,`(1.-smoothstep(.115,.19,abs(position.x)))*
+      smoothstep(.27,.52,eyePair.y-position.y)*(1.-smoothstep(.66,.78,eyePair.y-position.y))`,'portraitRain');
     shader.fragmentShader='varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform float eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
     .replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
@@ -274,6 +279,7 @@ function surfaceMotion(mat){
         transformed+=normal*offset*${cloth?'.0052':'.012'};
       `}
     `);
+    if(cloth)flutter(shader,'.68','uRain');
     shader.fragmentShader=common+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       vec3 cells=floor(bodyUV*134.);

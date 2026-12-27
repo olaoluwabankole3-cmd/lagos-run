@@ -1,3 +1,4 @@
+import {sway} from './breeze.mjs';
 import {edgeContact} from '/impacts.mjs';
 import * as T from '/three.module.js';
 import {animateWater} from '/water.js';
@@ -469,6 +470,7 @@ function addMarketDetails(scene) {
       }
     }
   });
+  for(const m of [leaves,fronds])sway(m.material,true);
   leaves.count=leafCount;
   fronds.count=frondCount;
   for(const mesh of [trunks,leaves,fronds]) {mesh.castShadow=true;scene.add(mesh);}

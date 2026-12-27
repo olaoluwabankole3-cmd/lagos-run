@@ -1,3 +1,4 @@
+import {wind,gust,dustLevel,fragmentResponse} from './breeze.mjs';
 import * as T from '/three.module.js';
 import {wheelDamage,clamp,surfaces,surfaceFor,edgeContact} from '/impacts.mjs';
 
@@ -182,7 +183,7 @@ function propIndex(){
   return {add,contact};
 }
 
-export function createCrashEffects(scene,city,route,context,output){
+export function createCrashEffects(scene,city,route,context,output,splash){
   const props=propIndex();
   const states=new Map(), marks=[],chips=[],puffs=[],surfacesInScene=[];
   const cracks=[fissures(false),fissures(true)];
@@ -225,11 +226,11 @@ export function createCrashEffects(scene,city,route,context,output){
     obj.material.dispose();
     if(obj.userData.unique) obj.geometry.dispose();
   }
-  function smoke(x,y,z,color,size,life,opacity=.54){
+  function smoke(x,y,z,color,size,life,opacity=.54,dust=false){
     if(puffs.length>=24)free(puffs,0);
     const obj=new T.Sprite(new T.SpriteMaterial({map:fog,color,transparent:true,depthWrite:false,opacity}));
     obj.scale.setScalar(size);obj.position.set(x,y,z);
-    effects.add(obj);puffs.push({obj,size,life,t:0,opacity});
+    effects.add(obj);puffs.push({obj,size,life,t:0,opacity,dust,drift:.6+random()*.6});
   }
   function exhaust(car,length,style){
     const bus=style==='bus';
@@ -242,13 +243,15 @@ export function createCrashEffects(scene,city,route,context,output){
     const glass=hit.kind==='glass',wood=hit.kind==='wood';
     for(let i=0;i<count;i++){
       if(chips.length>=115)free(chips,0);
+      const foliage=hit.kind==='tree'&&i%3!==0;
       const spark=steel&&!panel&&i%3===0;
-      const color=new T.Color(mat.tint).multiplyScalar(.65+random()*.7);
+      const color=new T.Color(foliage?0x68853a:mat.tint).multiplyScalar(.65+random()*.7);
       const material=spark?new T.MeshBasicMaterial({color:0xffb445}):new T.MeshStandardMaterial({
         color,metalness:steel?.6:.05,roughness:glass?.08:.83,transparent:glass,opacity:glass?.71:1});
       const obj=new T.Mesh(glass?sheet:spark||wood||panel?block:fragment,material);
       const r=panel?.115+random()*.112:.018+random()*clamp(.015*Math.sqrt(energy),.02,.125);
-      if(spark)obj.scale.set(.012,.012,.17);
+      if(foliage)obj.scale.set(.047,.009,.14);
+      else if(spark)obj.scale.set(.012,.012,.17);
       else if(panel?.faces&&wood)obj.scale.set(3*r,.32*r,.66*r);
       else if(panel?.faces)obj.scale.set(.6*r,.49*r,.41*r);
       else if(panel&&!glass)obj.scale.set(2.2*r,r,.85*r);
@@ -282,10 +285,12 @@ export function createCrashEffects(scene,city,route,context,output){
       }
       if(!panel?.parts)obj.rotation.set(random()*tau,random()*tau,random()*tau);
       effects.add(obj);
-      chips.push({obj,v,flat:panel?.parts&&panel.kind!=='masonry',floor:floor+(panel?.parts?Math.min(obj.scale.x,obj.scale.y)*.51:spark?.03:r*.62),spin:(random()-.5)*21,t:0,life:spark?.15+random()*.24:panel?35:8+random()*7});
+      if(foliage){obj.position.y=floor+3+random()*2;v.multiplyScalar(.52)}
+      const kind=foliage?'leaf':hit.kind;
+      chips.push({obj,v,kind,response:fragmentResponse(kind),flat:panel?.parts&&panel.kind!=='masonry',floor:floor+(panel?.parts?Math.min(obj.scale.x,obj.scale.y)*.51:spark?.03:r*.62),spin:(random()-.5)*21,t:0,life:spark?.15+random()*.24:panel?35:8+random()*7});
     }
     if(energy>8&&!glass){
-      for(let i=0;i<4;i++)smoke(hit.x+random()-.5,floor+.51+random()*.5,hit.z+random()-.5,steel?0x84776d:mat.tint,.5+random(),1.1+random()*.7);
+      for(let i=0;i<4;i++)smoke(hit.x+random()-.5,floor+.51+random()*.5,hit.z+random()-.5,steel?0x84776d:mat.tint,.5+random(),1.1+random()*.7,.54*(1-.93*wind.wet.value),true);
     }
   }
 
@@ -368,11 +373,19 @@ export function createCrashEffects(scene,city,route,context,output){
   }),320);
   traces.name='Tyre marks';traces.count=0;traces.frustumCulled=false;effects.add(traces);
   const stamp=new T.Object3D(),last=Array.from({length:4},()=>new T.Vector3());
+  let dustDelay=0,sideIndex=0;
   let head=0,mask=0,previous=null,smokeDelay=0;
   function trails(model,pos,yaw,speed,slip,hand,wet,dt){
     if(previous!==model){mask=0;previous=model}
     const wear=states.get(model),s=Math.sin(yaw),c=Math.cos(yaw);
-    smokeDelay-=dt;
+    smokeDelay-=dt;dustDelay-=dt;
+    const amount=dustLevel(speed,slip,hand,wet);
+    const rear=model.userData.axles?.find(w=>w.index===2+sideIndex%2);
+    if(rear&&amount>.05&&dustDelay<=0&&pos.y<.25){
+      const x=pos.x+rear.x*c+rear.z*s,z=pos.z-rear.x*s+rear.z*c;
+      smoke(x,pos.y+.19,z,0xb89b74,.29+.38*amount,.54+.58*amount,.32*amount,true);
+      sideIndex++;dustDelay=.045+.17*(1-amount)**2;
+    }
     for(const w of model.userData.axles??[]){
       const i=w.index,flag=1<<i;
       const locked=hand&&i>=2||wear?.tyres?.[i]>=.94;
@@ -479,7 +492,10 @@ export function createCrashEffects(scene,city,route,context,output){
     for(let i=puffs.length-1;i>=0;i--){
       const p=puffs[i],u=(p.t+=dt)/p.life;
       if(u>=1){free(puffs,i);continue;}
-      p.obj.position.y+=dt*1.1;p.obj.position.x+=dt*.39;
+      const q=p.obj.position;
+      const carry=dt*p.drift*gust(q.x,q.z,wind.clock.value)*(.15+.48*u);
+      q.y+=dt*(p.dust?.42*(1-u):1.1);
+      q.x+=wind.flow.value[0]*carry;q.z+=wind.flow.value[1]*carry;
       p.obj.scale.setScalar(p.size*(1+2.3*u));p.obj.material.opacity=p.opacity*(1-u);
     }
     for(let i=chips.length-1;i>=0;i--){
@@ -487,13 +503,22 @@ export function createCrashEffects(scene,city,route,context,output){
       p.t+=dt;
       if(p.t>p.life){free(chips,i);continue;}
       if(!p.sleep){
-        v.y-=9.81*dt;obj.position.addScaledVector(v,dt);
+        const {drag,gravity}=p.response;
+        const g=gust(obj.position.x,obj.position.z,wind.clock.value);
+        const blend=1-Math.exp(-drag*dt);
+        v.x+=(wind.flow.value[0]*g-v.x)*blend;
+        v.z+=(wind.flow.value[1]*g-v.z)*blend;
+        v.y=(v.y-gravity*dt)*(1-blend);
+        obj.position.addScaledVector(v,dt);
       }
       if(hull)deflect(p,hull,velocity,level);
       if(p.sleep)continue;
       obj.rotation.x+=p.spin*dt;obj.rotation.z+=p.spin*.63*dt;
       if(obj.position.y<=p.floor&&v.y<0){
-        obj.position.y=p.floor;v.y*=-.32;v.x*=.64;v.z*=.64;p.spin*=.56;
+        if(p.floor<.4&&splash?.(obj.position,v,p.kind,obj.material.color.getHex(),Math.max(...obj.scale))){
+          free(chips,i);continue;
+        }
+        obj.position.y=p.floor;v.y*=-p.response.bounce;v.x*=p.response.slide;v.z*=p.response.slide;p.spin*=.56;
         if(v.y<.19){p.sleep=true;obj.rotation.x=0;obj.rotation.z=p.flat?Math.PI/2:0;}
       }
     }
@@ -526,7 +551,7 @@ export function createCrashEffects(scene,city,route,context,output){
     reset(){
       for(const model of states.keys())repair(model);
       for(const pool of [puffs,chips,marks])while(pool.length)free(pool,pool.length-1);
-      traces.count=head=mask=0;previous=null;smokeDelay=0;
+      traces.count=head=mask=0;previous=null;smokeDelay=dustDelay=sideIndex=0;
       kick=0;
     }};
 }

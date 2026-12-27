@@ -1,5 +1,6 @@
 import {clipInstances} from './render-budget.js';
 import * as T from '/three.module.js';
+import {sway} from './breeze.mjs';
 import {palmGeometry} from './waterfront.js';
 import {addresses,ikejaLand,runs} from './ikeja.mjs';
 
@@ -126,7 +127,7 @@ export function buildIkeja(scene,section,solid,origin,person){
    trees.push(new T.Matrix4().makeRotationY(z).setPosition(x,.55,z));solid(x-origin,z,1.4,1.4,5,'tree');
    b(x,.86,z,2,.65,2,slate);b(x,1.2,z,1.84,.08,1.84,0x36592e);
  }
- const palms=new T.InstancedMesh(palmGeometry(true),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}),trees.length);
+ const palms=new T.InstancedMesh(palmGeometry(true),sway(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})),trees.length);
  trees.forEach((m,i)=>palms.setMatrixAt(i,m));scene.add(palms);
  return (p,time,view)=>{
    palms.visible=Math.hypot(p.x+700,p.z-490)<330;

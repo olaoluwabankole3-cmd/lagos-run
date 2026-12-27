@@ -28,7 +28,7 @@ const files = new Map([
   ['/signals.js',['public/signals.js','text/javascript']],
   ['/neighbours.mjs',['public/neighbours.mjs','text/javascript']],
   ...['market','storm','street','lagoon','night','yard','voices'].map(n=>['/ambience/'+n+'.mp3',['public/ambience/'+n+'.mp3','audio/mpeg']]),
-  ...['soundscape.mjs','street-voices.js','city-sound.js'].map(n=>['/'+n,['public/'+n,'text/javascript']]),
+  ...['breeze.mjs','flotsam.js','soundscape.mjs','street-voices.js','city-sound.js'].map(n=>['/'+n,['public/'+n,'text/javascript']]),
   ['/drivetrain.mjs',['public/drivetrain.mjs','text/javascript']],
   ['/road-audio.js',['public/road-audio.js','text/javascript']],
   ['/cockpit.js',['public/cockpit.js','text/javascript']],
@@ -174,6 +174,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/cockpit.mp4','dist/cockpit.mp4');
   await copyFile('docs/engine-preview.mp3','dist/engine-preview.mp3');
   await copyFile('docs/city-sound.mp3','dist/city-sound.mp3');
+  await copyFile('docs/environment.mp4','dist/environment.mp4');
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');

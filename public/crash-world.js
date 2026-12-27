@@ -169,6 +169,23 @@ export function buildPartitions(scene,trialKind) {
       const pieces=new T.InstancedMesh(unit,material,sections.length);
       sections.forEach(([m,color],i)=>{pieces.setMatrixAt(i,m);pieces.setColorAt(i,color);});
       pieces.castShadow=pieces.receiveShadow=true;group.add(pieces);
+      // Keep offsets on the same matrices used by the fracture simulation.
+      panel.deform=(hit,amount)=>{
+        if(!panel.parts)return;
+        const point=hit?.point??hit;
+        const along=point?(point.x-x)*c-(point.z-z)*s:0;
+        const sign=hit?-Math.sign(hit.nx*s+hit.nz*c):0;
+        const depth=kind==='metal'?.165:kind==='wood'?.105:.046;
+        const offset=kind==='masonry'?1:0;
+        panel.parts.forEach(([matrix,tint],i)=>{
+          const e=matrix.elements;
+          const falloff=Math.exp(-1.65*((e[12]-along)**2+(e[13]-.65)**2));
+          e[14]=hit?Math.max(-depth,Math.min(depth,e[14]+sign*depth*amount*falloff)):0;
+          pieces.setMatrixAt(i+offset,matrix);
+          pieces.setColorAt(i+offset,tint.clone().multiplyScalar(1-.36*Math.abs(e[14])/depth));
+        });
+        pieces.instanceMatrix.needsUpdate=pieces.instanceColor.needsUpdate=true;
+      };
     };
     panel.setSurface(kind);
     scene.add(group);panels.push(panel);registerPanel(panel);
@@ -195,9 +212,12 @@ export function buildPartitions(scene,trialKind) {
 export function resistance(panel){
   return Math.max(1,surfaces[panel.kind].breakKJ-panel.work);
 }
-export function loadPanel(panel,event) {
+export function loadPanel(panel,event,hit) {
   if(event.fractured){ panel.broken=true;panel.group.visible=false;panel.fracture?.(); }
-  else if(event.energy>1)panel.work+=event.energy*.68;
+  else if(event.energy>1){
+    panel.work+=event.energy*.68;
+    if(hit)panel.deform?.(hit,Math.min(1,event.energy/surfaces[panel.kind].breakKJ*1.7));
+  }
 }
 
 // A reaction temporarily owns the civilian rig. Linear motion and ground

@@ -1,3 +1,4 @@
+import {wind as breeze} from './breeze.mjs';
 import {mirror,waterClock} from '/water.js';
 import {coast} from '/daylight.js';
 import * as T from '/three.module.js';
@@ -19,7 +20,7 @@ function rainField(software,office) {
   const forward=office?new T.Vector2(...office.direction).normalize():new T.Vector2(1,0);
   const uniforms={
     canopies:{value:Array.from({length:6},()=>new T.Vector4())},
-    rainTime:{value:0},strength:{value:0},anchor:{value:new T.Vector3()},
+    coastalWind:breeze.flow,rainTime:{value:0},strength:{value:0},anchor:{value:new T.Vector3()},
     weatherOffice:{value:new T.Vector4(...(office?.origin??[0,0]),forward.x,forward.y)},
     weatherRoof:{value:new T.Vector4(...(office?.room??[0,0,0,0]))},hasOffice:{value:office?1:0},
     weatherSpan:{value:software?22:26},
@@ -28,6 +29,7 @@ function rainField(software,office) {
     uniforms,transparent:true,depthWrite:false,
     vertexShader:`
       uniform vec4 canopies[6];
+      uniform vec2 coastalWind;
       uniform float rainTime, strength, weatherSpan;
       uniform vec3 anchor;
       uniform vec4 weatherOffice, weatherRoof;
@@ -35,7 +37,7 @@ function rainField(software,office) {
       attribute float endOfDrop;
       varying float visibly;
       void main(){
-        vec2 wind=vec2(1.7+.67*sin(.89*rainTime)+.31*sin(rainTime*1.7),-.6+.35*cos(.56*rainTime));
+        vec2 wind=coastalWind;
         vec3 p=anchor;
         float fall = fract(position.y + rainTime*(.57+position.x*.32));
         p.y += 11.0-fall*15.0;

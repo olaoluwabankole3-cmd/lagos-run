@@ -16,6 +16,7 @@ import {finishes} from './quay-stories.mjs';
 import {addWake} from './playground.js';
 import * as T from '/three.module.js';
 import {linkX,lekkiDrop,centerX,shoreZ,deck,docks,suiteX,mart,records,venues,deckAt,openAt,sailing} from './quay.mjs';
+import {sway} from './breeze.mjs';
 import {palmGeometry} from './waterfront.js';
 import {footprint,footprintsOverlap} from './collision.js';
 
@@ -99,7 +100,7 @@ function cells(items,size){
   return bins.values();
 }
 function palmGroups(parent,geometry,matrices,size){
-  const material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide});
+  const material=sway(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}));
   const result=[];
   for(const tile of cells(matrices.map(m=>[m]),size)){
     const mesh=new T.InstancedMesh(geometry,material,tile.length);
@@ -684,7 +685,8 @@ export function makeQuay(scene,character){
   }
   const full=palmGeometry(),light=palmGeometry(true);
   const trees=palmGroups(root,full,palms,20);
-  for(const mesh of trees)mesh.castShadow=true;
+  const depth=sway(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide}));
+  for(const mesh of trees){mesh.castShadow=true;mesh.customDepthMaterial=depth}
   // One of the existing stalls changes hands. Keep the same counter,
   // roof footprint and collision volume after the keys are handed over.
   const fabric=new T.MeshLambertMaterial({color:0xe27134});

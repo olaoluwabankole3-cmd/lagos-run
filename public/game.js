@@ -1,3 +1,5 @@
+import {setBreeze} from '/breeze.mjs';
+import {lagoonDrift} from '/flotsam.js';
 import {citySound} from '/city-sound.js';
 import {roadAudio} from '/road-audio.js';
 import {transmission} from '/drivetrain.mjs';
@@ -1201,7 +1203,18 @@ let engine;
 let soundscape,engineGain,audioRoad,hornHeld=false,hornTap=false;
 const gearbox=transmission(),earAxis=new T.Vector3();
 const reducedVibration=matchMedia('(prefers-reduced-motion: reduce)');
-const crashes=createCrashEffects(scene,blenderCity?.city,cycling?.route,()=>audioContext,()=>audioRoad?.exterior);
+const openWater=(a,b)=>!linkDeck(a,b)&&!quayDeck(a,b)&&!onBridge(a,b)&&inWater(a,b);
+const drift=lagoonDrift(scene,openWater);
+let shoreTime=-1,probeX=0,probeZ=0,shoreFactor=0;
+function shoreNear({x,z},time){
+  if(time>=shoreTime&&time-shoreTime<.18&&Math.hypot(x-probeX,z-probeZ)<5)return shoreFactor;
+  probeX=x;probeZ=z;shoreTime=time;shoreFactor=0;
+  for(const d of [3,10,21,35]){
+    if(openWater(x+d,z)||openWater(x-d,z)||openWater(x,z+d)||openWater(x,z-d)){shoreFactor=1-d/40;break}
+  }
+  return shoreFactor;
+}
+const crashes=createCrashEffects(scene,blenderCity?.city,cycling?.route,()=>audioContext,()=>audioRoad?.exterior,drift.splash);
 const reactions=pedestrianPhysics(scene,blocked,groundHeight,touchesCar,separateBody);
 function separateBody(pos,s){
   function push(model,style){
@@ -1229,9 +1242,11 @@ function separateBody(pos,s){
 const coasting=new Map();
 let spin=0,lastCrash=-10;
 function resetCrashes(){
+  drift.reset();shoreTime=-1;
   settleCar();
   crashes.reset();reactions.reset();coasting.clear();streetProps.restore?.();
   for(const panel of panels){
+    if(panel.work)panel.deform?.(null,0);
     panel.group.visible=true;panel.broken=false;panel.work=0;
   }
   social.reset();market?.reset();
@@ -1344,7 +1359,7 @@ function tickCoasting(dt){
         const mass=massOf(s.style),event=resolveImpact(s.v,mass,hit,hit.velocity);
         s.v.x+=event.dx;s.v.z+=event.dz;
         if(hit.body&&event.closing>.05)impulseOther(hit,event,mass);
-        if(hit.panel)loadPanel(hit.panel,event);
+        if(hit.panel)loadPanel(hit.panel,event,hit);
         if(event.closing>.55)crashes.react(s.mesh,hull,hit,event,pos.y,hit.body===player);
         if(!event.fractured)break;
       }
@@ -1378,7 +1393,7 @@ function driveSweep(dt,style,isBoat){
       const event=resolveImpact(v,mass,hit,hit.velocity);
       v.x+=event.dx;v.z+=event.dz;
       if(hit.body&&event.closing>.05)impulseOther(hit,event,mass);
-      if(hit.panel)loadPanel(hit.panel,event);
+      if(hit.panel)loadPanel(hit.panel,event,hit);
       if((fresh||event.fractured)&&event.closing>.55){
         if(impactTrial&&hit.panel===panels[0]&&mode==='free'&&!marinaJob.step){
           get('objective').textContent=event.fractured?'Barrier broken':'Barrier held';
@@ -4772,6 +4787,10 @@ function runFrame(time) {
   streetChatter(paused||indoors||crossing);
   district.sceneFrame(camera,dt);
   waterClock.value=worldTime;
+  setBreeze(worldTime,weather.rain,weather.wetness,player.position,travel==='foot'?.66:travel==='car'?1.63:1);
+  const afloat=travel==='boat'||travel==='jetski'||!!(crossing&&!crossing.rail&&!crossing.shuttle&&!crossing.flight);
+  const shore=afloat?0:shoreNear(player.position,worldTime);
+  drift.update(worldTime,player.position,v,afloat,compact,!indoors&&!crossing?.flight&&(afloat||shore>0));
   const frustum=detailActors(camera,compact,photoMode,district.dialog.classList.contains('inScene'));
   party.update(time,dt,camera);
   const sceneryView=compact?frustum:null;
@@ -4794,12 +4813,6 @@ function runFrame(time) {
     homeCar.userData.weatherArt?.(artStep,worldTime,weather.rain,0,false,0);
   function cityAcoustics(){
     const {x,y,z}=player.position;
-    const afloat=travel==='boat'||travel==='jetski'||!!(crossing&&!crossing.rail&&!crossing.shuttle);
-    const water=(a,b)=>!linkDeck(a,b)&&!quayDeck(a,b)&&!onBridge(a,b)&&inWater(a,b);
-    let shore=0;
-    if(!afloat)for(const d of [3,10,21,35]){
-      if(water(x+d,z)||water(x-d,z)||water(x,z+d)||water(x,z-d)){shore=1-d/40;break}
-    }
     return {x,y,z,minute:save.minute,rain:weather.rain,afloat,indoors,shore,
       traffic:Math.min(1,trafficDensity/3),stall:layout?.vendor,
       marina:afloat&&onBridge(x,z,10)?onBridge(x,z,5)?1:.48:0};

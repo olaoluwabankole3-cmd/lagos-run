@@ -521,3 +521,13 @@ Visit Iya Bola on Broad Street between 06:00 and 20:00. Nearby purchases and the
 The raised service bridge runs from the back of Àjàlá Quay to the mainland. Take a boat east or west through the channel behind the quay to hear the four filtered reflections. The low marina decks stay solid. For performance the mixer evaluates its surroundings about nine times a second. The reflections approximate the space and do not trace sound rays.
 
 Serve the static build on port 3033 and run node tests/city-sound-browser.mjs, node tests/channel-browser.mjs and node tests/market-browser.mjs. Run tests/friendships-browser.mjs with LAGOS_TEST_URL set to the same origin. The first script accepts PCM for a raw 24 kHz stereo preview.
+
+## Phase 12.13 — Wind, water and impacts
+
+On the marina road, watch the palm tips and grass beside the planters as showers approach. A shared wind direction and travelling gusts drive the leaves, wet fabric, rain and airborne particles. Clothing uses small vertex offsets on the existing character rigs. Planter grass responds to the local player. Skids on dry roads lift more dust than ordinary driving, and standing water suppresses road dust.
+
+Take the speedboat near floating leaves, bottles and scraps of wood. The local simulation recycles up to 54 pieces within 44 metres, or 27 on compact settings. It checks the water outline and deck footprints. The wake uses boat proximity and speed. Broken wood and fallen leaves landing on open water join the same pool.
+
+Hit a freestanding wood, sheet metal or brick partition lightly to displace the struck section. Repeated knocks reduce its remaining strength. A hard impact releases the parts with different drag, bounce and slide. Solid city buildings remain in place. Restarting restores the barriers.
+
+Serve dist on port 3033 and run node tests/environment-browser.mjs. Set CAPTURE to an existing directory to render the staged impact at 15 frames per second with a fixed roadside camera and paused background traffic. The test adds a masonry partition to the road for repeatable impacts. The separate review movie is excluded from offline downloads.

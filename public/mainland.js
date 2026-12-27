@@ -1,4 +1,5 @@
 import {clipInstances} from './render-budget.js';
+import {sway} from './breeze.mjs';
 import {palmGeometry} from './waterfront.js';
 import * as T from '/three.module.js';
 import {mainlandLand,stopsML,markets,flats,towns,mainlandSites} from './mainland.mjs';
@@ -32,7 +33,7 @@ export function buildMainland(scene,section,solid,origin,person){
      b(a,.85,z,2.1,.59,2.1,0x635e50);b(a,1.17,z,1.96,.07,1.96,0x3a6140);
    }
  }
- const foliage=new T.InstancedMesh(palmGeometry(true),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}),palms.length);
+ const foliage=new T.InstancedMesh(palmGeometry(true),sway(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})),palms.length);
  palms.forEach((m,i)=>foliage.setMatrixAt(i,m));scene.add(foliage);
  for(const z of [570,590])for(let x=-627;x<-395;x+=2){
    if(stopsML.some(s=>Math.abs(s.x-x)<4))continue;

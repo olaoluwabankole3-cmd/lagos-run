@@ -1,6 +1,6 @@
 import {clipInstances} from './render-budget.js';
 import * as T from '/three.module.js';
-import {waterClock} from '/water.js';
+import {sway} from './breeze.mjs';
 
 // One shared mesh for a complete coconut palm and its underplanting.
 export function palmGeometry(simple=false) {
@@ -81,6 +81,7 @@ export function palmGeometry(simple=false) {
       }
     }
   }
+  const undergrowth=positions.length/3;
   for(let i=0;i<(simple?26:116);i++){
     const a=i*2.4,size=.35+random()*.61;
     const dir=new T.Vector3(Math.cos(a),0,Math.sin(a)),side=new T.Vector3(-dir.z,0,dir.x);
@@ -97,9 +98,26 @@ export function palmGeometry(simple=false) {
     vertex(tip,tint,1.3);
     indices.push(c,c+1,c+2,c+2,c+1,c+3);
   }
+  // Tapered blades share the palm batch, with an extra joint on high detail.
+  for(let i=0;i<(simple?54:184);i++){
+    const a=i*2.39996,r=.23+.21*random(),h=.21+.39*random(),w=.009+.014*random();
+    const x=Math.cos(a),z=Math.sin(a),lean=.08+.19*random();
+    const tint=new T.Color(i%9?0x86a548:0xc5af66).multiplyScalar(.54+.58*random());
+    const pair=(y,d,width,k)=>{
+      for(const sign of [-1,1])vertex([x*d-sign*z*width,y,z*d+sign*x*width],tint,k);
+    };
+    const j=positions.length/3;
+    pair(.65,r,w,.31);
+    pair(.65+.63*h,r+.26*lean,w*.68,.78);
+    vertex([x*(r+lean),.65+h,z*(r+lean)],tint,1.29);
+    indices.push(j,j+1,j+2,j+2,j+1,j+3,j+2,j+3,j+4);
+  }
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  const grassWeight=new Float32Array(positions.length/3);
+  grassWeight.fill(1,undergrowth);
+  geometry.setAttribute('grassWeight',new T.BufferAttribute(grassWeight,1));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -108,15 +126,8 @@ export function palmGeometry(simple=false) {
 export function dressWaterfront(scene,office,spawn,clear,register) {
   const geo=palmGeometry(),light=palmGeometry(true),batches=[];
   const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  mat.onBeforeCompile=shader=>{
-    shader.uniforms.breezeTime=waterClock;
-    shader.vertexShader='uniform float breezeTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      float breeze=sin(breezeTime*1.68+position.z*1.31+position.x*.76);
-      transformed.x+=breeze*.056*smoothstep(2.,6.,position.y);
-      transformed.y+=breeze*.047*max(0.,length(position.xz)-.7)*step(2.,position.y);
-    `);
-  };
+  sway(mat);
+  const depth=sway(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide}));
   const placements=[];
   function plant(p,scale,deck=false) {
     if(!deck&&!clear(p.x,p.z,.77)) return;
@@ -143,6 +154,7 @@ export function dressWaterfront(scene,office,spawn,clear,register) {
   for(let i=0;i<placements.length;i+=5){
     const tiles=placements.slice(i,i+5);
     const palms=new T.InstancedMesh(geo,mat,tiles.length);
+    palms.customDepthMaterial=depth;
     palms.name='Lagos Island · coconut palms';
     tiles.forEach((matrix,index)=>palms.setMatrixAt(index,matrix));
     palms.castShadow=palms.receiveShadow=true;
