@@ -1,5 +1,5 @@
 import * as T from '/three.module.js';
-import {coast} from '/daylight.js';
+import {coast,skyReflection} from '/daylight.js';
 // Add world-space capillary waves to the city's existing PBR water material.
 export const waterClock={value:0};
 // The same displaced normal drives the sky highlights and the reflected scene.
@@ -104,6 +104,7 @@ export function animateWater(material) {
       uniform mat4 mirrorMatrix;
       uniform float hasMirror;
       uniform vec3 sunBearing;
+      ${skyReflection}
       varying vec2 lagoonXZ;
       vec2 lagoonWave(vec2 p,vec2 dir,float scale,float travel) {
         float phase=dot(p,dir)*scale+lagoonTime*travel;
@@ -136,10 +137,7 @@ export function animateWater(material) {
         float grazing=pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),3.4);
         vec3 reflected=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
         float glint=clamp(dot(normalize(reflected),sunBearing),0.,1.);
-        vec3 sky=mix(vec3(.15,.32,.45),vec3(.29,.41,.46),grazing);
-        sky=mix(sky,vec3(.87,.43,.17),amber*(.39+.58*pow(glint,6.)));
-        sky=mix(sky,vec3(.19,.23,.28),cloudCover);
-        sky=mix(vec3(.009,.022,.046),sky,sunlight);
+        vec3 sky=coastalReflection(reflected);
         if(hasMirror>.5){
           vec4 proj=mirrorMatrix*vec4(lagoonXZ.x,.025,lagoonXZ.y,1.);
           vec2 coord=.5+proj.xy/proj.w*.5;
@@ -153,7 +151,8 @@ export function animateWater(material) {
         vec3 waterTint=mix(vec3(.011,.065,.072),vec3(.027,.137,.132),tide*.31+.42);
         outgoingLight=mix(outgoingLight*.49+waterTint*sunlight,sky,.13+.58*grazing);
         float spark=pow(glint,720.)*7.+pow(glint,46.)*.34;
-        outgoingLight+=vec3(1.,.76,.42)*spark*(1.-cloudCover)*sunlight;
+        outgoingLight+=mix(vec3(1.,.91,.72),vec3(1.,.51,.19),amber)*spark*(1.-cloudCover)*sunlight;
+        outgoingLight+=vec3(.54,.72,1.)*lunar*.83*pow(clamp(-dot(reflected,sunBearing),0.,1.),480.);
         #include <opaque_fragment>
       `);
   };

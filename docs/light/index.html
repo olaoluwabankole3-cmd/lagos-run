@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Broad Street after rain · Lagos Run</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1516;color:#fffaee;font:16px/1.45 system-ui,sans-serif}main{width:min(95%,980px);margin:4vh auto}header,nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}b{letter-spacing:.16em;font-size:.8rem}em,a{color:#ffc569}h1{font-size:clamp(1.7rem,5vw,3rem);line-height:1.1;letter-spacing:-.04em;margin:.65em 0 .4em}img{display:block;width:100%;aspect-ratio:19/9;background:#142626;border-radius:.4rem}nav{margin:1rem 0}button,select{background:#192a2a;color:inherit;border:1px solid #384747;cursor:pointer;font:inherit;border-radius:.35rem;padding:.7rem .5rem}button{flex:1;min-width:5rem;font-weight:600}button[aria-pressed=true]{color:#1a201d;background:#ffc569}small{color:#adbdba}span{display:block;font-size:.82em;font-weight:400}a{font-weight:700}label{font-size:.86rem}select{padding:.4rem}
+</style>
+<main>
+<header><b>LAGOS <em>RUN</em> &nbsp; / &nbsp; 12.14</b><a href="/">Play Lagos Run</a></header>
+<h1>Broad Street after rain</h1>
+<img id="view" alt="Broad Street at sunset" src="1075-0-high.jpg">
+<nav aria-label="Time of day"></nav>
+<header><label>Graphics <select><option value="high">High</option><option value="auto">Mobile · Auto / Low</option></select></label>
+<small>In-game captures · Traffic moves between shots</small></header>
+</main>
+<script>
+const nav=document.querySelector('nav'),quality=document.querySelector('select'),view=document.querySelector('img');
+let selected=1075;
+function show(){
+ const mode=quality.value==='auto'&&selected===720?'low':quality.value;
+ view.src=selected+'-0-'+mode+'.jpg';
+ for(const button of nav.children){
+  const active=Number(button.value)===selected;
+  button.setAttribute('aria-pressed',active);
+  if(active)view.alt='Broad Street at '+button.querySelector('span').textContent;
+ }
+}
+for(const [time,title] of [[375,'Dawn'],[720,'Noon'],[990,'Afternoon'],[1075,'Sunset'],[1290,'Night']]){
+ const button=document.createElement('button');
+ button.value=time;
+ button.innerHTML=title+'<span>'+String(Math.floor(time/60)).padStart(2,'0')+':'+String(time%60).padStart(2,'0')+'</span>';
+ button.onclick=()=>{selected=time;show()};
+ nav.append(button);
+}
+quality.onchange=show;show();
+</script>
+</html>

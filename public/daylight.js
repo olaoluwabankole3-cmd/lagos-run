@@ -1,7 +1,38 @@
 import * as T from '/three.module.js';
 import {daylight} from '/foundation.mjs';
 
+// Integrate a shallow layer of mist along the view ray. Work in the
+// existing vertex fog path, including for instanced and skinned geometry.
+T.ShaderChunk.fog_vertex=`
+#ifdef USE_FOG
+  vec3 fogRay=mvPosition.xyz*mat3(viewMatrix);
+  float cameraLayer=exp(-max(0.,cameraPosition.y)*.057);
+  float surfaceLayer=exp(-max(0.,cameraPosition.y+fogRay.y)*.057);
+  vFogDepth=length(fogRay)*(.52+.25*(cameraLayer+surfaceLayer));
+#endif`;
+
+// Matching sky radiance for glass, paint and water, including devices
+// without a planar reflection target. Inputs and outputs are linear RGB.
+export const skyReflection=`
+uniform vec3 airTint;
+uniform float lunar,skyShift;
+uniform sampler2D reflectionSky;
+vec3 coastalReflection(vec3 ray){
+  float h=clamp(ray.y,0.,1.);
+  float toward=clamp(dot(ray,sunBearing),0.,1.);
+  vec2 coord=vec2(fract(atan(ray.z,ray.x)*.15915494+.533+skyShift),asin(h)*.31830989+.5);
+  vec3 clouds=min(texture2D(reflectionSky,coord).rgb*.72,vec3(1.6));
+  vec3 light=mix(vec3(.25,.43,.63),clouds,.68);
+  light=mix(light,vec3(.16,.22,.29),cloudCover);
+  light*=mix(vec3(1.),vec3(1.27,.74,.48),amber*(1.-h));
+  vec3 sky=mix(vec3(.007,.015,.038),light,sunlight);
+  sky=mix(sky,airTint,exp(-h*9.));
+  sky+=vec3(1.,.53,.22)*amber*(.12+.58*pow(toward,12.));
+  sky+=vec3(.46,.65,1.)*lunar*pow(max(0.,-dot(ray,sunBearing)),90.)*.21;
+  return sky;
+}`;
 export const coast={
+  airTint:{value:new T.Color()},lunar:{value:0},skyShift:{value:0},
   lamps:{value:Array.from({length:4},()=>new T.Vector4(0,0,0,0))},
   litFronts:{value:Array.from({length:4},()=>new T.Vector3(0,-100,0))},
   frontColors:{value:Array.from({length:4},()=>new T.Color(0))},
@@ -33,12 +64,13 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
   const nightFog=new T.Color(0x18263b);
   const dayFog=new T.Color(0xb1c2cb);
   const duskFog=new T.Color(0xe7ac86);
+  const dawnFog=new T.Color(0xf1bfaa);
   const rainFog=new T.Color(0x667c8a);
   const sunDirection=coast.sunBearing.value;
   const illumination=new T.Vector3();
   const sx=new T.Vector3(),sy=new T.Vector3();
   const uniforms={
-    horizon:{value:scene.fog.color},showerField:{value:new T.Vector4()},panorama:{value:null},hasSky:{value:0},day:{value:1},dusk:{value:0},rain:{value:0},sunDirection:{value:sunDirection},
+    lunar:coast.lunar,skyShift:coast.skyShift,horizon:{value:scene.fog.color},showerField:{value:new T.Vector4()},panorama:{value:null},hasSky:{value:0},day:{value:1},dusk:{value:0},rain:{value:0},sunDirection:{value:sunDirection},
   };
   const domeMaterial=new T.ShaderMaterial({
     uniforms, side:T.BackSide, depthWrite:false, fog:false,
@@ -50,7 +82,7 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
       }`,
     fragmentShader:`
       uniform sampler2D panorama;
-      uniform float hasSky, day, dusk, rain;
+      uniform float hasSky, day, dusk, rain,lunar,skyShift;
       uniform vec3 sunDirection,horizon;
       uniform vec4 showerField;
       varying vec3 direction;
@@ -60,13 +92,19 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         float above=clamp(ray.y,0.,1.);
         vec2 uv=vec2(atan(ray.z,ray.x)*.15915494+.5,asin(clamp(ray.y,-1.,1.))*.31830989+.5);
         vec3 hazy=mix(vec3(.66,.72,.74),vec3(.17,.38,.64),sqrt(above));
-        vec3 clouds=hasSky>.5 ? texture2D(panorama,uv+vec2(.033,0.)).rgb*.72 : hazy;
+        vec3 clouds=hasSky>.5 ? texture2D(panorama,vec2(fract(uv.x+.033+skyShift),uv.y)).rgb*.72 : hazy;
         // Preserve cloud contrast even in the bright band above the sea.
         clouds=mix(clouds,clouds*vec3(.70,.87,1.08),smoothstep(.04,.55,above)*.86);
         vec3 night=mix(vec3(.034,.059,.091),vec3(.005,.013,.037),sqrt(above));
         vec2 cells=uv*vec2(760.,460.);
         float star=step(.996,random(floor(cells)))*(1.-smoothstep(.05,.33,length(fract(cells)-.5)));
-        night+=star*smoothstep(.04,.27,above)*.49;
+        float cloudMask=smoothstep(.22,.58,dot(clouds,vec3(.22,.65,.13)));
+        night+=star*smoothstep(.04,.27,above)*.49*(1.-cloudMask)*(1.-smoothstep(-.17,-.015,sunDirection.y));
+        float moonDot=clamp(-dot(ray,sunDirection),0.,1.);
+        float halo=.035*pow(moonDot,22.)+.15*pow(moonDot,450.);
+        float moonDisc=smoothstep(.99987,.99995,moonDot);
+        night+=vec3(.56,.74,1.)*lunar*(halo+moonDisc*2.4)*(1.-.74*cloudMask);
+        night+=cloudMask*vec3(.018,.023,.032)*(.4+.6*lunar);
         float disk=pow(max(0.,dot(ray,sunDirection)),540.);
         float bloom=pow(max(0.,dot(ray,sunDirection)),24.);
         float variation=smoothstep(.11,.7,clamp(dot(clouds,vec3(.25,.55,.2)),0.,1.));
@@ -83,13 +121,13 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         float sunDot=clamp(dot(ray,sunDirection),0.,1.);
         // Dust and water vapour scatter low sunlight towards the viewer.
         float air=exp(-above*7.);
-        float scatter=day*(1.-cover*.88);
+        float scatter=day*(1.-cover*.88)*(1.-cloudMask*.56);
         vec3 lowSun=mix(vec3(1.,.88,.69),vec3(1.,.46,.16),dusk);
         color*=mix(vec3(1.),vec3(1.22,.74,.49),dusk*air*.9);
         color+=lowSun*scatter*(.12+.62*dusk)*bloom*(.5+air);
         color=mix(color,horizon,.84*exp(-above*25.));
         float solar=smoothstep(.99988,.99997,sunDot)+.085*pow(sunDot,860.);
-        color+=vec3(10.,6.5,3.8)*solar*day*(1.-rain);
+        color+=vec3(10.,6.5,3.8)*solar*smoothstep(-.012,.028,sunDirection.y)*(1.-cover)*(1.-.84*cloudMask);
         color+=lowSun*dusk*(.12+.25*bloom)*exp(-3.*above);
         color+=vec3(1.,.58,.23)*(disk*1.45+bloom*.21)*(1.-rain*.94)*smoothstep(-.13,.04,sunDirection.y);
         // Several layers of distant headlands and towers across the channel.
@@ -145,6 +183,7 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
   if(second){second.name='Passenger side headlight';scene.add(second,second.target)}
   const beams=second?[headlight,second]:[headlight];
   const forward=new T.Vector3();
+  let morningMist=0;
 
   return {
     addShopLights(origin){
@@ -172,12 +211,16 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
         scene.environmentRotation.y=.12;
       }
     },
+    get mist(){return morningMist},
     get headlightsOn(){return beams[0].visible},
     update(minute,player,camera,vehicle,yaw,rain=0,showers=false,car=null) {
       uniforms.showerField.value.set(player.x,player.z,minute*Math.PI/60,showers?1:0);
       const period=daylight(minute);
       const day=period.daylight;
       const night=1-day;
+      coast.lunar.value=period.moon*(1-rain*.94);
+      coast.skyShift.value=.038*Math.sin(minute*Math.PI/360);
+
       uniforms.day.value=day;
       coast.sunlight.value=day;
       coast.cloudCover.value=rain;
@@ -187,8 +230,9 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
       dome.position.copy(camera.position);
       sunDirection.set(...period.position).normalize();
       illumination.copy(sunDirection);
-      if(period.direct===0) illumination.set(.28,.78,.37).normalize();
-      if(illumination.y<.16) illumination.y=.16;
+      if(sunDirection.y<0)illumination.negate();
+      illumination.y=Math.max(.135,illumination.y);
+      illumination.normalize();
       sun.target.position.copy(player);
       // Snap in light space so slow camera motion doesn't make the
       // sampled edge of every palm leaf and cable crawl across the road.
@@ -204,19 +248,24 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
       const beam=period.direct*(1-rain*.91);
       // Use the same direction and direct-light visibility for low-cost
       // ground projections and the real shadow camera.
-      const reach=1/Math.max(.36,sunDirection.y);
+      const reach=1/Math.max(.29,sunDirection.y);
       coast.groundSun.value.set(-sunDirection.x*reach,-sunDirection.z*reach,
         renderer.shadowMap.enabled?0:beam);
-      sun.color.copy(moonGlow).lerp(daylightColor,period.direct).lerp(duskColor,amber*day).lerp(stormSky,rain*.58);
-      sun.intensity=.18+3.65*beam*(1-.17*amber);
-      hemi.intensity=.66+day*(.99+.35*rain+.09*amber);
-      hemi.color.copy(diffuseSky).lerp(stormSky,rain).lerp(moonGlow,.36*night);
+      sun.color.copy(moonGlow).lerp(daylightColor,day).lerp(duskColor,amber*(1-.18*period.morning)).lerp(stormSky,rain*.58);
+      sun.intensity=.22*coast.lunar.value+3.83*beam*(1-.17*amber);
+      hemi.intensity=.43+.14*coast.lunar.value+day*(1.22+.35*rain)+.24*amber;
+      hemi.color.copy(diffuseSky).lerp(stormSky,rain).lerp(moonGlow,.65*night).lerp(dawnFog,.22*amber);
       hemi.groundColor.copy(pavement).lerp(eveningBounce,amber*.64).lerp(moonGlow,.48*night);
       sun.shadow.radius=1.35+amber*1.15+rain*1.6;
-      sun.shadow.intensity=.58+.39*beam;
+      sun.shadow.intensity=.38*coast.lunar.value+.96*Math.sqrt(beam);
+      sun.shadow.normalBias=.019+.018*(1-illumination.y);
       scene.environmentIntensity=.045+.30*day*(1-.29*rain);
-      renderer.toneMappingExposure=.94+.10*day+.05*amber;
-      scene.fog.color.copy(nightFog).lerp(dayFog,day).lerp(duskFog,amber*.81).lerp(rainFog,rain*(.29+day*.47));
+      renderer.toneMappingExposure=1.04+.17*night-.05*amber;
+      scene.fog.color.copy(nightFog).lerp(dayFog,day)
+        .lerp(duskFog,amber*.76).lerp(dawnFog,.31*period.mist*(1-rain))
+        .lerp(rainFog,rain*(.12+day*.64));
+      coast.airTint.value.copy(scene.fog.color);
+      morningMist=period.mist;
       if(Math.hypot(player.x-lightX,player.z-lightZ)>5) {
         lightX=player.x;lightZ=player.z;
         for(const spot of ranks) spot.range=(spot.x-lightX)**2+(spot.z-lightZ)**2;

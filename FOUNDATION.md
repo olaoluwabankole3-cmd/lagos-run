@@ -531,3 +531,11 @@ Take the speedboat near floating leaves, bottles and scraps of wood. The local s
 Hit a freestanding wood, sheet metal or brick partition lightly to displace the struck section. Repeated knocks reduce its remaining strength. A hard impact releases the parts with different drag, bounce and slide. Solid city buildings remain in place. Restarting restores the barriers.
 
 Serve dist on port 3033 and run node tests/environment-browser.mjs. Set CAPTURE to an existing directory to render the staged impact at 15 frames per second with a fixed roadside camera and paused background traffic. The test adds a masonry partition to the road for repeatable impacts. The separate review movie is excluded from offline downloads.
+
+## Phase 12.14 — Coastal light
+
+The island keeps its 80-minute game day. Direct light fades at the horizon before the shadow camera changes direction. An opposing moon supplies a softer cool light at night. The sky panorama drifts over the day, windows light up at different thresholds, and a shallow mist layer thickens at dawn near water. Rain weakens direct lighting and increases haze. Vehicle paint, glazing and water share a sky reflection calculation. Wet roads use a cheaper directional sky tint when scene reflections are disabled.
+
+High quality uses the shadow map and planar reflections where supported. Compact settings retain projected contact shadows. The moon is an artistic approximation with no calendar cycle. Fog is calculated at mesh vertices and the surface reflections cannot capture everything beyond the camera.
+
+Serve the static build on port 3033 and run node tests/lighting-browser.mjs. Set SHOTS to an existing directory for the in-game captures. The comparison at /light/ uses the same Broad Street camera in mobile Chromium, with Auto settings (Low at noon) and High. The road starts wet in every capture. The gallery stays outside the offline manifest.

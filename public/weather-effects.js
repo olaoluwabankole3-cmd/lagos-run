@@ -179,7 +179,7 @@ export function createWeatherEffects(scene,{software,office}) {
           const cacheKey=material.customProgramCacheKey();
           material.onBeforeCompile=(shader,renderer)=>{
             compile(shader,renderer);
-            Object.assign(shader.uniforms,mirror,{roadTime:waterClock,carPoint:coast.carPoint,carTint:coast.carTint});
+            Object.assign(shader.uniforms,mirror,{roadAir:coast.airTint,roadSun:coast.sunBearing,roadWarm:coast.amber,roadMoon:coast.lunar,roadTime:waterClock,carPoint:coast.carPoint,carTint:coast.carTint});
             shader.uniforms.wetWeather=wet;
             shader.uniforms.puddleRain=rain;
             shader.uniforms.streetBulbs=coast.lamps;
@@ -195,7 +195,8 @@ export function createWeatherEffects(scene,{software,office}) {
               uniform sampler2D lagoonReflection;
               uniform mat4 mirrorMatrix;
               uniform vec4 carPoint;
-              uniform vec3 carTint;
+              uniform vec3 carTint,roadSun,roadAir;
+              uniform float roadWarm,roadMoon;
               float wetHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
               float wetNoise(vec2 p){
                 vec2 i=floor(p),f=fract(p);
@@ -228,9 +229,14 @@ export function createWeatherEffects(scene,{software,office}) {
                   ring*=1.-smoothstep(.20,.35,radius);
                 }
                 float grazing=pow(1.-abs(normalize(cameraPosition-wetWorld).y),3.);
-                vec3 skyVeil=mix(vec3(.031,.053,.078),vec3(.27,.35,.41),wetDaylight);
+                vec3 wetRay=reflect(-eye,vec3(0.,1.,0.));
+                float alignment=dot(wetRay,roadSun);
+                vec3 skyVeil=mix(vec3(.013,.025,.057),vec3(.21,.34,.46),wetDaylight);
+                skyVeil=mix(skyVeil,roadAir,.22+.68*grazing);
+                skyVeil+=vec3(.74,.34,.12)*roadWarm*pow(max(0.,alignment),9.);
+                skyVeil+=vec3(.38,.52,.86)*roadMoon*pow(max(0.,-alignment),78.);
                 float film=wetWeather*(.065+.28*puddle)*(.12+.88*grazing);
-                if(hasMirror>.5 && wetWorld.y<.26){
+                if(hasMirror>.5 && abs(wetWorld.y-.025)<.26){
                   vec4 clip=mirrorMatrix*vec4(wetWorld.x,.025,wetWorld.z,1.);
                   vec2 uv=clip.xy/clip.w*.5+.5;
                   float strength=wetNoise(wetWorld.xz*1.65);
@@ -240,7 +246,7 @@ export function createWeatherEffects(scene,{software,office}) {
                   float blur=mix(.022,.004,puddle);
                   uv+=vec2(.002,.009)*ring+blur*(ripples+vec2(grain*.28,swell+grain*.83+strength-.5));
                   vec2 inset=min(uv,1.-uv);
-                  float edge=smoothstep(.0,.04,min(inset.x,inset.y));
+                  float edge=step(.01,clip.w)*smoothstep(.0,.04,min(inset.x,inset.y));
                   vec3 bounce=texture2D(lagoonReflection,uv).rgb*.5;
                   bounce+=(texture2D(lagoonReflection,uv+vec2(0.,blur*.65)).rgb+
                     texture2D(lagoonReflection,uv-vec2(0.,blur*.65)).rgb)*.25;

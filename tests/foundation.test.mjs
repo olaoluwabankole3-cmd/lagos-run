@@ -78,3 +78,20 @@ test('dispatch crossing is walkable while adjacent rail, solid walls and counter
     assert.equal(createMarinaJob(previous,()=>{}).start(true),checkpoint);
   }
 });
+
+test('sun and moon hand off through twilight without a visible direction jump',()=>{
+  let last=daylight(0);
+  for(let m=1;m<=1440;m++){
+    const now=daylight(m);
+    assert.equal(now.direct*now.moon,0);
+    for(const key of ['direct','daylight','moon','warmth','mist']){
+      assert.ok(now[key]>=0&&now[key]<=1);
+      assert.ok(Math.abs(now[key]-last[key])<.04);
+    }
+    last=now;
+  }
+  assert.deepEqual(last,daylight(0));
+  assert.ok(daylight(365).mist>.95);
+  assert.ok(daylight(1080).mist<.01);
+  assert.equal(daylight(0).moon,1);
+});

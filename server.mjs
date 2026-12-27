@@ -136,7 +136,7 @@ const models = new Map([
   ['/models/tare.glb', 'public/models/tare.glb'],
 ]);
 if(process.argv.includes('--static')){
-  const {mkdir,copyFile,writeFile}=await import('node:fs/promises');
+  const {mkdir,copyFile,writeFile,cp}=await import('node:fs/promises');
   const {dirname}=await import('node:path');
   const assets=new Map(models);
   for(const [url,[path,type]] of files){
@@ -175,6 +175,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/engine-preview.mp3','dist/engine-preview.mp3');
   await copyFile('docs/city-sound.mp3','dist/city-sound.mp3');
   await copyFile('docs/environment.mp4','dist/environment.mp4');
+  await cp("docs/light","dist/light",{recursive:true});
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');

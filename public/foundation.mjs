@@ -25,11 +25,17 @@ function smooth(from, to, value) {
 export function daylight(minute) {
   const angle = (dayMinute(minute) - 360) / minutesInDay * 2 * Math.PI;
   const elevation = Math.sin(angle) * .88;
+  // Keep the island's six-to-six clock. The two sources cross the
+  // horizon during separate intervals so the shadow map can change hands.
+  const morning=(1+Math.cos(angle))*.5;
   return {
     position: [Math.cos(angle), elevation, -.32],
+    morning,
+    moon:smooth(.025,.42,-elevation),
+    mist:morning*Math.exp(-((elevation-.018)**2)/.022),
     daylight: smooth(-.09, .18, elevation),
-    direct: smooth(-.025, .23, elevation),
-    warmth: smooth(-.13, -.035, elevation) * (1 - smooth(.12, .48, elevation)),
+    direct: smooth(0, .23, elevation),
+    warmth: smooth(-.16, .014, elevation) * (1 - smooth(.12, .48, elevation)),
   };
 }
 

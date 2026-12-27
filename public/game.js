@@ -4710,7 +4710,7 @@ function runFrame(time) {
   quay.carry(life.district.order==='return'&&travel==='foot'&&!boarding&&!crossing&&district.local()?avatar:null);
   const indoors=followTargets();
   const clearFog=(crossing?.flight||crossing?.shuttle)?.0026:compact?1.76/far:software?.0047:.0033;
-  scene.fog.density=T.MathUtils.damp(scene.fog.density,clearFog+weather.rain*.007,5,dt);
+
   for(const group of [traffic,police])for(const r of group){
     if(r.occupied&&r.driver&&boarding?.record!==r)r.driver.visible=r.car.visible&&r.car.position.distanceToSquared(player.position)<(compact?22:software?27:53)**2;
   }
@@ -4807,6 +4807,9 @@ function runFrame(time) {
     car.userData.distant?.(car.parent===scene&&car.position.distanceToSquared(camera.position)>(compact?(tier===3?16:23):tier?36:48)**2);
   }
   const day=lighting.update(save.minute,player.position,camera,travel==='car'||travel==='motorbike',yaw,weather.rain,weather.mode==='showers',travel==='car'?{steer,pitch:player.rotation.x,speed:v.length(),style:currentSpec().style}:null);
+  const moisture=weather.rain*.0067+weather.wetness*.00065;
+  const seaMist=lighting.mist*(.0013+.0015*shore)*(1-weather.rain);
+  scene.fog.density=T.MathUtils.damp(scene.fog.density,clearFog+moisture+seaMist,3,dt);
   const artStep=paused?0:dt,lamps=Math.max(1-day,weather.rain*.76);
   if(travel==='car')carModel.userData.weatherArt?.(artStep,worldTime,weather.rain,v.length(),true,lamps);
   if(parked.visible&&homeCar.parent===parked)

@@ -1,7 +1,7 @@
 import {assetURL} from './render-budget.js';
 import {worldIndex} from './world-index.mjs';
 import {streamTiles} from './world-stream.mjs';
-import {coast} from '/daylight.js';
+import {coast,skyReflection} from '/daylight.js';
 import {Box3, MeshLambertMaterial} from '/three.module.js';
 import { GLTFLoader } from '/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/meshopt_decoder.module.js';
@@ -165,6 +165,7 @@ function treatSurface(material) {
       varying vec3 facadeP;
       uniform float sunlight,cloudCover,amber;
       uniform vec3 sunBearing,litFronts[4],frontColors[4];
+      ${glazing?skyReflection:''}
       float grainAt(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
         q+=dot(q,q.yzx+33.33);
@@ -183,14 +184,12 @@ function treatSurface(material) {
       float floorNo=floor(facadeP.y/3.2);
       float windowNo=floor((facadeP.x+facadeP.z)/3.);
       float tint=grainAt(vec2(floorNo,windowNo));
-      float facing=pow(max(0.,dot(reflected,sunBearing)),6.);
-      vec3 glassSky=mix(vec3(.19,.34,.49),vec3(.98,.47,.21),amber*(.39+.61*facing));
-      glassSky=mix(glassSky,vec3(.21,.25,.28),cloudCover);
+      vec3 glassSky=coastalReflection(reflected);
       float border=.03+.17*patina(vec2(atan(reflected.z,reflected.x)*29.,6.));
       float skyAmount=.18+.82*smoothstep(border-.07,border+.08,reflected.y);
-      outgoingLight=outgoingLight*.6+glassSky*skyAmount*(.11+.47*grazing)*(.08+sunlight)*(.63+.66*tint);
+      outgoingLight=outgoingLight*.6+glassSky*skyAmount*(.11+.47*grazing)*(.63+.66*tint);
       float inside=step(.74,tint)*(.67+.33*smoothstep(.15,.73,fract(facadeP.y*3.5)));
-      outgoingLight+=mix(vec3(1.2,.61,.26),vec3(.64,.85,1.),step(.934,tint))*inside*(1.-sunlight);
+      outgoingLight+=mix(vec3(1.2,.61,.26),vec3(.64,.85,1.),step(.934,tint))*inside*(1.-smoothstep(.06,.62+.36*tint,sunlight));
     `:pavement?`
       float patches=patina(facadeP.xz*.45)*.55+patina(facadeP.xz*2.9)*.45;
       outgoingLight*=.74+.31*patches;

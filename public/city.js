@@ -1,7 +1,7 @@
 import {fitGlazing} from '/glazing.js';
 import {roadModel} from '/fleet.js';
 import {sportsCoupe} from '/supra.js';
-import {coast} from '/daylight.js';
+import {coast,skyReflection} from '/daylight.js';
 import * as T from '/three.module.js';
 import {mergeGeometries} from '/utils/BufferGeometryUtils.js';
 
@@ -205,18 +205,16 @@ function skyCoat(material,strength){
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,coast);
     shader.fragmentShader=`
-      uniform sampler2D reflectionSky;
+      uniform vec3 sunBearing;
       uniform float sunlight,amber,cloudCover;
+      ${skyReflection}
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 viewToEye=normalize(vViewPosition);
       vec3 reflectionDir=reflect(-viewToEye,normal)*mat3(viewMatrix);
-      vec2 skyUV=vec2(atan(reflectionDir.z,reflectionDir.x)*.15915494+.533,asin(clamp(reflectionDir.y,-1.,1.))*.31830989+.5);
-      vec3 skySample=min(texture2D(reflectionSky,skyUV).rgb,vec3(2.1));
-      skySample=mix(skySample,vec3(.39,.45,.48),cloudCover);
-      skySample*=mix(vec3(1.),vec3(1.32,.86,.55),amber);
+      vec3 skySample=coastalReflection(reflectionDir);
       float edge=pow(1.-abs(dot(viewToEye,normal)),3.);
       float shine=${strength.toFixed(2)}*(.42+.58*edge)*smoothstep(-.12,.24,reflectionDir.y);
-      outgoingLight+=skySample*(.032+sunlight)*shine;
+      outgoingLight+=skySample*shine;
       #include <opaque_fragment>
     `);
   };
