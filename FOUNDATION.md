@@ -595,3 +595,13 @@ In free roam, use Boxing to see a head reaction or open with Pressure for a body
 After several exchanges, stop moving and lower the guard. The character can protect sore ribs, let the shoulders drop and take deeper breaths. Sprinting slows recovery. Speech takes priority over mouth movement from breathing. Facial and hand detail varies with the model.
 
 Run npm test, then serve the static build on port 3033. Run LIVE=1 node tests/combat-browser.mjs and node tests/aftermath-browser.mjs. MOBILE=1 checks the lighter models. FILM=1 renders 24 fps frames into an existing ../film20 folder. The silent staged close-up at /aftermath.mp4 uses the game rigs and is separate from the offline download.
+
+## Phase 12.21 — Street furniture and breakable glass
+
+Open the street map in free roam and look for pale blue bench symbols. Each marks an intact timber bench beside a glass screen. Approach within arm's reach, face the object and use K to strike or N to push. On touch, open Fight and use Punch or Push. Nearby eligible opponents take priority. Sparring leaves the street props alone.
+
+Impact direction and accumulated wear affect breakage. Try two strikes against a screen, then walk through the opening. The crack starts at contact. When the screen fails the pane splits into 48 triangles and the frame falls apart. The bench deforms and releases its individual boards. Sprinting, combat shoves, shots and vehicles also interact with the screens. A shot above a bench clears it. Witnesses can report breakage.
+
+Only registered street props and partitions participate. Ordinary building windows and indoor furniture remain fixed. Fragments are short-lived effects with ground and vehicle response. They do not form new pedestrian obstacles. Wear and broken states clear on world reset.
+
+Run npm test, serve dist on port 3033 and run node tests/props-browser.mjs. CAPTURE=1 saves stills and FILM=1 records two staged interactions in an existing ../film21 directory at 15 fps. The silent /props.mp4 clip predates the final frame pieces and contact shadows. It is excluded from the offline game download.

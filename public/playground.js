@@ -494,7 +494,7 @@ export function updateShots(scene,shots,dt,blocked,hit) {
     for(let j=0;j<samples&&shot.ttl>0;j++){
       pulse.position.x+=shot.dx*68*dt/samples;
       pulse.position.z+=shot.dz*68*dt/samples;
-      if(blocked(pulse.position.x,pulse.position.z,.05)||hit(pulse.position)){contact=true;break;}
+      if(blocked(pulse.position.x,pulse.position.z,.05,shot)||hit(pulse.position)){contact=true;break;}
     }
     if(shot.ttl>0&&!contact)continue;
     scene.remove(pulse);

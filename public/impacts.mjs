@@ -140,3 +140,52 @@ export function suspensionStep(s,dt,acceleration,cornering,tall){
     dt-=h;
   }
 }
+
+// Probe the same rotated rectangles registered with the street collision grid.
+// Return the nearest surface point, so glancing contact transfers less energy.
+export function propContact(panels,x,z,r,y,dx,dz){
+  let best=null,dist=r*r;
+  for(const p of panels){
+    if(p.broken||y>p.height+.025||y<0||Math.abs(p.x-x)>3||Math.abs(p.z-z)>3)continue;
+    const u=(x-p.x)*p.c-(z-p.z)*p.s,v=(x-p.x)*p.s+(z-p.z)*p.c;
+    const a=clamp(u,-p.w,p.w),b=clamp(v,-p.d,p.d);
+    const l=(u-a)**2+(v-b)**2;
+    if(l>dist)continue;
+    const length=Math.sqrt(l);
+    const nx=length?((u-a)*p.c+(v-b)*p.s)/length:-dx;
+    const nz=length?((v-b)*p.c-(u-a)*p.s)/length:-dz;
+    const incidence=-(nx*dx+nz*dz);
+    if(incidence<=.025)continue;
+    dist=l;
+    best={panel:p,kind:p.kind,x:p.x+a*p.c+b*p.s,z:p.z-a*p.s+b*p.c,y,nx,nz,incidence};
+  }
+  return best;
+}
+
+// Cumulative local damage. A solid wall can take a mark but cannot be
+// demolished by repeated punches. Vehicle collisions use their own kJ scale.
+export function propWear(hit,force){
+  const p=hit.panel;
+  const strength=p.kind==='glass'?.78:p.kind==='plastic'?.64:p.bench?1.44:
+    p.kind==='wood'?(p.faces?1.86:3.8):Infinity;
+  const load=force*hit.incidence**2;
+  const wear=Math.min(1,(p.wear||0)+Math.max(0,load-.055)/strength);
+  return {load,wear,fractured:wear>=1};
+}
+
+// Split the original pane around the point of impact. Neighbouring wedges
+// share vertices on the inner ring, so the shards cover the glass exactly.
+export function splitPane(w,h,u,y,random=Math.random){
+  const center=[clamp(u,-w+.08,w-.08),clamp(y,.08,h-.08)];
+  const corners=[[-w,0],[w,0],[w,h],[-w,h]],edge=[],ring=[],pieces=[];
+  const between=(a,b,t)=>a.map((v,i)=>v+t*(b[i]-v));
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+    const q=between(corners[i],corners[(i+1)%4],(j+(j?random()*.6-.3:0))/4);
+    edge.push(q);ring.push(between(center,q,.29+.36*random()));
+  }
+  for(let i=0;i<edge.length;i++){
+    const j=(i+1)%edge.length;
+    pieces.push([center,ring[i],ring[j]],[ring[i],edge[i],edge[j]],[ring[i],edge[j],ring[j]]);
+  }
+  return pieces;
+}

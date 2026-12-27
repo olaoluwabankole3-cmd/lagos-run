@@ -124,12 +124,12 @@ export function buildPartitions(scene,trialKind) {
   const palette={masonry:0xbc8865,wood:0x98613c,metal:0x536e71,plaster:0xd4c09b,concrete:0x989994};
   const material=new T.MeshStandardMaterial({roughness:.89});
   const glass=new T.MeshPhysicalMaterial({color:0x92e1ec,roughness:.14,metalness:.17,transparent:true,opacity:.51});
-  function add(x,z,yaw,kind) {
+  function add(x,z,yaw,kind,bench=false) {
     const group=new T.Group();
-    const w=2.18,h=1.39,d=.21,c=Math.cos(yaw),s=Math.sin(yaw);
+    const w=bench?1.01:kind==="glass"?.93:2.18,h=bench?1.02:kind==="glass"?1.84:1.39,d=bench?.29:kind==="glass"?.035:.21,c=Math.cos(yaw),s=Math.sin(yaw);
     group.name='Roadside partition · '+kind;
     group.position.set(x,0,z);group.rotation.y=yaw;
-    const panel={x,z,width:w*2,height:h,group,kind,broken:false,work:0,
+    const panel={x,z,c,s,w,d,bench,width:w*2,height:h,group,kind,broken:false,work:0,
       points:[[-w,-d],[w,-d],[w,d],[-w,d]].map(([a,b])=>[x+c*a+s*b,z-s*a+c*b])};
     panel.setSurface=kind=>{
       for(const piece of [...group.children]){
@@ -137,10 +137,19 @@ export function buildPartitions(scene,trialKind) {
         group.remove(piece);
       }
       panel.kind=kind;
+      panel.frame=null;
       group.name='Roadside partition · '+kind;
       const sections=[];
       const part=(x,y,z,a,b,c,tint)=>sections.push([new T.Matrix4().makeScale(a,b,c).setPosition(x,y,z),new T.Color(tint)]);
-      if(kind==='masonry'){
+      if(bench){
+        for(const side of [-.81,.81]){
+          for(const z of [-.211,.211])part(side,.21,z,.085,.42,.085,0x724529);
+          part(side,.70,-.238,.072,.62,.067,0x704022);
+          part(side,.394,0,.105,.065,.56,0x613c28);
+        }
+        for(let i=0;i<4;i++)part(0,.46,i*.14-.21,2,.067,.13,i%2?0xac6637:0x91502b);
+        for(let i=0;i<3;i++)part(0,.625+i*.155,-.166,2,.138,.067,i%2?0xb97444:0x99532f);
+      }else if(kind==='masonry'){
         part(0,h/2,0,w*2-.014,h-.015,.373,0x6c6762);
         for(let row=0;row<7;row++)for(let k=0;k<9;k++){
           const length=w/4,left=Math.max(-w,-w+length*(k-.5*(row%2))),right=Math.min(w,-w+length*(k+1-.5*(row%2)));
@@ -149,8 +158,11 @@ export function buildPartitions(scene,trialKind) {
             [0xb17857,0xc38f6b,0xb38060,0x9e6347,0xb77755][(row*7+k*13)%5]);
         }
       }else if(kind==='glass'){
-        for(let i=0;i<5;i++)part(-w+i*w*.5,h/2,0,.045,h,.062,0x45535a);
+        for(const x of [-w,w])part(x,h/2,0,.034,h,.06,0x36565a);
+        for(const y of [1.08,1.16])part(0,y,0,2*w,.028,.046,0xe4dbad);
         for(const y of [.045,h-.045])part(0,y,0,2*w,.09,.073,0x29383c);
+        // Keep the uprights and rails, excluding the vinyl safety stripes.
+        panel.frame=[sections[0],sections[1],sections[4],sections[5]];
         const pane=new T.Mesh(unit,glass);
         pane.position.y=h*.5;pane.scale.set(2*w,h,.04);group.add(pane);
       }else{
@@ -166,7 +178,7 @@ export function buildPartitions(scene,trialKind) {
       }
       // Store the original bricks, boards or metal sheets so each fragment
       // starts at its own position with its original finish.
-      panel.parts=kind==='masonry'?sections.slice(1):kind==='wood'?sections.slice(0,23):kind==='metal'?sections.slice(0,36):null;
+      panel.parts=bench?sections:kind==='masonry'?sections.slice(1):kind==='wood'?sections.slice(0,23):kind==='metal'?sections.slice(0,36):null;
       const pieces=new T.InstancedMesh(unit,material,sections.length);
       sections.forEach(([m,color],i)=>{pieces.setMatrixAt(i,m);pieces.setColorAt(i,color);});
       pieces.castShadow=pieces.receiveShadow=true;group.add(pieces);
@@ -176,19 +188,25 @@ export function buildPartitions(scene,trialKind) {
         const point=hit?.point??hit;
         const along=point?(point.x-x)*c-(point.z-z)*s:0;
         const sign=hit?-Math.sign(hit.nx*s+hit.nz*c):0;
-        const depth=kind==='metal'?.165:kind==='wood'?.105:.046;
+        const depth=bench?.085:kind==='metal'?.165:kind==='wood'?.105:.046;
         const offset=kind==='masonry'?1:0;
         panel.parts.forEach(([matrix,tint],i)=>{
           const e=matrix.elements;
           const falloff=Math.exp(-1.65*((e[12]-along)**2+(e[13]-.65)**2));
-          e[14]=hit?Math.max(-depth,Math.min(depth,e[14]+sign*depth*amount*falloff)):0;
+          const base=matrix.restZ??=e[14];
+          e[14]=hit?base+Math.max(-depth,Math.min(depth,e[14]-base+sign*depth*amount*falloff)):base;
           pieces.setMatrixAt(i+offset,matrix);
-          pieces.setColorAt(i+offset,tint.clone().multiplyScalar(1-.36*Math.abs(e[14])/depth));
+          pieces.setColorAt(i+offset,tint.clone().multiplyScalar(1-.36*Math.abs(e[14]-base)/depth));
         });
         pieces.instanceMatrix.needsUpdate=pieces.instanceColor.needsUpdate=true;
       };
     };
     panel.setSurface(kind);
+    if(bench||kind==='glass'){
+      const shade=makeContactShadow(2.06,bench?1.04:.31,.58);
+      shade.position.y=.027;
+      group.add(shade);
+    }
     scene.add(group);panels.push(panel);registerPanel(panel);
   }
   if(trialKind)add(spawn.x-Math.sin(spawn.yaw)*26,spawn.z-Math.cos(spawn.yaw)*26,spawn.yaw,trialKind);
@@ -204,14 +222,18 @@ export function buildPartitions(scene,trialKind) {
       const x=(x0+x1)/2+side*s,z=(z0+z1)/2+side*c;
       if(Math.hypot(x-spawn.x,z-spawn.z)<45||Math.hypot(x+424,z-157)<85||
         panels.some(p=>Math.hypot(x-p.x,z-p.z)<54)||![-2,-1,0,1,2].every(t=>gapAt(x+c*t,z-s*t,.69)))continue;
-      add(x,z,Math.atan2(s,c),Object.keys(palette)[panels.length%5]);
+      const angle=Math.atan2(s,c);
+      if(panels.length%6===4){
+        add(x-c*1.14,z+s*1.14,angle,'glass');
+        add(x+c*1.07,z-s*1.07,angle,'wood',true);
+      }else add(x,z,angle,Object.keys(palette)[(panels.length%6+Math.floor(panels.length/6))%5]);
       break;
     }
   }
   return panels;
 }
 export function resistance(panel){
-  return Math.max(1,surfaces[panel.kind].breakKJ-panel.work);
+  return Math.max(1,(panel.bench?5:surfaces[panel.kind].breakKJ)*(1-.75*(panel.wear||0))-panel.work);
 }
 export function loadPanel(panel,event,hit) {
   if(event.fractured){ panel.broken=true;panel.group.visible=false;panel.fracture?.(); }

@@ -31,7 +31,7 @@ import {makeQuay,buildLink} from '/quay.js';
 import {districtPhone} from '/district.js';
 import {lekkiTrafficPose,linkX,linkHeight,linkDeck,linkProgress,lekkiDrop,deckAt as quayDeck,centerX,deck as quayHeight,shoreZ,stops,docks,secondsToDock,mart,records,venues,openAt} from '/quay.mjs';
 import {finishes,repairQuote,islandLife,islandRadio} from '/island.mjs';
-import {corners,damagedGrip,suspensionStep,boxContact,closest,massOf,resolveImpact,clamp,surfaces} from '/impacts.mjs';
+import {propContact,propWear,corners,damagedGrip,suspensionStep,boxContact,closest,massOf,resolveImpact,clamp,surfaces} from '/impacts.mjs';
 import {createCrashEffects} from '/crash-effects.js';
 import {bindStreetProps,buildPartitions,loadPanel,resistance,pedestrianPhysics} from '/crash-world.js';
 import {dressWaterfront,lagoonBirds} from '/waterfront.js';
@@ -1256,8 +1256,8 @@ function resetCrashes(){
   for(const rig of [tomi,tare,avatar,...people().map(p=>p.avatar)])if(rig)clearCondition(rig);
   crashes.reset();reactions.reset();coasting.clear();streetProps.restore?.();
   for(const panel of panels){
-    if(panel.work)panel.deform?.(null,0);
-    panel.group.visible=true;panel.broken=false;panel.work=0;
+    if(panel.work||panel.wear)panel.deform?.(null,0);
+    panel.group.visible=true;panel.broken=false;panel.work=panel.wear=0;
   }
   social.reset();market?.reset();
   nextScan=0;talkingTo=null;currentCall=null;nextCall=0;
@@ -2338,9 +2338,53 @@ function releaseGrip(){
   clinch=null;
   if(hands.move==='hold')hands.move='';
 }
+// Resolve only actual contact, never AI probes, path checks or practice moves.
+function strikeProp(hit,force){
+  if(!hit||spar)return false;
+  const p=hit.panel,{load,wear,fractured}=propWear(hit,force);
+  if(load<.045)return false;
+  p.wear=wear;
+  if(p.bench&&hit.y>.55){
+    // The seat projects beyond the backrest. Put dents on the actual slats.
+    const along=(hit.x-p.x)*p.c-(hit.z-p.z)*p.s;
+    const depth=-.166+.034*Math.sign(hit.nx*p.s+hit.nz*p.c);
+    hit.x=p.x+p.c*along+p.s*depth;hit.z=p.z-p.s*along+p.c*depth;
+  }
+  hit.point=new T.Vector3(hit.x,hit.y,hit.z);
+  if(fractured)loadPanel(p,{fractured:true},hit);
+  else p.deform?.(hit,Math.min(.9,load));
+  crashes.contactEffect(hit,load,fractured);
+  if(fractured)streetIncident(hit.point,'alarm');
+  return fractured;
+}
+function shotBlocked(x,z,r,shot){
+  if(!blocked(x,z,r))return false;
+  if(!panelNearby(x,z))return true;
+  const height=shot.pulse.position.y;
+  const prop=propContact(panels,x,z,r+.001,height,shot.dx,shot.dz);
+  if(prop){strikeProp(prop,1.32);return true;}
+  // Clear low objects without bypassing walls or the waterfront behind them.
+  return cameraSolid(x,height,z,r)||!panels.some(p=>!p.broken&&height>p.height&&
+    Math.abs((x-p.x)*p.c-(z-p.z)*p.s)<p.w+r&&Math.abs((x-p.x)*p.s+(z-p.z)*p.c)<p.d+r);
+}
+function reachProp(){
+  const a=player.position,dx=-Math.sin(yaw),dz=-Math.cos(yaw);
+  if(spar||!panelNearby(a.x,a.z))return;
+  for(let d=.1;d<.94;d+=.065){
+    const x=a.x+d*dx,z=a.z+d*dz;
+    if(touchesCar(x,z,.09)||touchesCycle(x,z,.09))return;
+    const hit=propContact(panels,x,z,.093,a.y+.48,dx,dz);
+    if(hit){
+      hit.y=Math.min(hit.panel.height-.08,a.y+(hands.move==='body'?1.06:1.37));
+      hit.distance=d+.13+(hit.panel.bench?.166:0);
+      return hit;
+    }
+    if(blocked(x,z,.08))return;
+  }
+}
 function catchGrip(){
   const p=closestOpponent(.99);
-  if(!p)return;
+  if(!p){strikeProp(reachProp(),.81);return;}
   const f=defenders.get(p)??fighter();
   if(f.push||f.move==='counter'&&f.t>.22)return;
   if(!f.reported){
@@ -2387,7 +2431,20 @@ function throwGrip(trip){
 }
 function stagger(p,f,dt){
   const push=f.push,b=p.avatar.position;
-  const hit=recoilStep(push,dt,(x,z)=>obstacle(p,x,z));
+  let through=false;
+  const hit=recoilStep(push,dt,(x,z)=>{
+    const stop=obstacle(p,x,z);
+    if(stop==='wall'&&!spar&&!through){
+      const prop=propContact(panels,x,z,.341,b.y+.47,push.dx,push.dz);
+      if(prop){
+        prop.y=Math.min(prop.panel.height-.12,b.y+.95);
+        through=strikeProp(prop,.135*push.speed**2);
+        if(through)return obstacle(p,x,z);
+      }
+    }
+    return stop;
+  });
+  if(through){push.speed*=.47;f.stun=Math.max(f.stun,.42);}
   b.set(push.x,supportedHeight(push.x,push.z,b.y),push.z);
   if(hit&&hit.contact!=='crowd'){
     const metal=hit.contact==='metal';
@@ -2455,6 +2512,10 @@ function command(move){
       const target=closestOpponent(1.28);
       if(target)aimPunch(hands,player,target.avatar);
       if(hands.move==='body')hands.height-=.36;
+      if(!target){
+        const hit=reachProp();
+        if(hit){hands.height=hit.y-player.position.y;hands.distance=hit.distance;}
+      }
     }
     if(move==='jab'||move==='dodge')soundHit(940,.075,.18);
     if(hands.move==='reload')soundHit(5400,.12,.09);
@@ -2496,6 +2557,11 @@ function punch(move){
   const a=player.position,heavy=move==='cross'||move==='hook';
   const target=closestOpponent(move==='hook'?.94:heavy?1.05:.985);
   if(!target){
+    const prop=reachProp();
+    if(prop){
+      strikeProp(prop,heavy?.94:move==='body'?.68:.47);
+      return;
+    }
     // A near miss can put a bystander on guard, without inflicting an injury.
     const near=closestOpponent(1.48);
     if(near&&!defenders.has(near)&&facing(near.avatar.position,near.yaw,a,1.5,.32)){
@@ -3866,6 +3932,16 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
     -Math.cos(yaw)*travelDistance-Math.sin(yaw)*lateral,
     (x,z)=>onFloor()?crawlClear(x,z,floor,yaw):footSpaceIsFree(x,z,floor),!rolling&&!onFloor());
   v.set((pos.x-oldX)/dt,0,(pos.z-oldZ)/dt);
+  if(!spar&&!lift&&lastSpeed>2.8&&(hit.hitX||hit.hitZ)&&panelNearby(pos.x,pos.z)){
+    const dir=Math.sign(travelDistance);
+    const prop=propContact(panels,pos.x,pos.z,pedestrianRadius+.095,pos.y+.47,-dir*Math.sin(yaw),-dir*Math.cos(yaw));
+    if(prop){
+      prop.y=Math.min(prop.panel.height-.12,pos.y+1.05);
+      strikeProp(prop,.042*lastSpeed**2);
+      walkSpeed*=1-.78*prop.incidence;
+      if(prop.incidence>.55)reactToBlow(health,'torso',hit.hitX?1:-1,lastSpeed*.085);
+    }
+  }
   if(rolling&&(hit.hitX||hit.hitZ)) rollLength=0;
   if(!rolling&&!onFloor()&&!lift&&health.lock<=0&&(hit.hitX||hit.hitZ)){
     const stopped=lastSpeed-v.length();
@@ -4266,7 +4342,7 @@ function simulation(dt,poseDT=dt) {
       ['flee','dodge'].includes(talkingTo.mind.activity))speech.hidden=true;
     if(!waterSale.hidden&&!waterAvailable(talkingTo))waterSale.hidden=true;
   }
-  updateShots(scene,shots,dt,blocked,impact=>{
+  updateShots(scene,shots,dt,shotBlocked,impact=>{
     const hit=police.find(unit=>unit.car.visible&&carNear(unit.car,impact.x,impact.z,.06)&&circleTouches(carAt(unit.car,'police'),impact.x,impact.z,.06));
     if(!hit){
       if(touchesCar(impact.x,impact.z,.06)||touchesCycle(impact.x,impact.z,.06))return true;
@@ -4831,6 +4907,13 @@ function openStreetMap(){
     ctx.fillRect(fx-5,fz-5,10,10);ctx.fillText('FUEL',fx+9,fz-13);
     const [wx,wz]=point(works.origin.x,works.origin.z);ctx.fillStyle='#ffbd57';ctx.fillRect(wx-4,wz-4,8,8);ctx.fillText('REPAIR',wx-62,wz+21);
   }
+  // Mark intact seating with a bench silhouette, keeping the roads legible.
+  for(const p of panels)if(p.bench&&!p.broken){
+    const [sx,sy]=point(p.x,p.z);
+    ctx.fillStyle='#91e1e6';
+    ctx.fillRect(sx-7,sy-5,14,4);ctx.fillRect(sx-8,sy,16,2);
+    for(const side of [-6,4])ctx.fillRect(sx+side,sy+2,2,4);
+  }
   drawLink(ctx,point);
   const [lx,lz]=point(linkX,582);
   ctx.font='bold 15px Arial';ctx.fillStyle='#ffdf91';ctx.fillText('LEKKI',lx+12,lz-10);
@@ -5050,7 +5133,9 @@ function hud() {
     if(button.hidden!==hidden)button.hidden=hidden;
   }
   const opening=batonOwner&&defenders.get(batonOwner)?.exposed>worldTime&&inReach(player.position,yaw,batonOwner.avatar.position,1.43);
-  write(get('touchGrab'),clinch?'Let go':opening?'Disarm':'Grab');
+  const propReady=onFoot&&!spar&&!clinch&&!opening&&(fightPad||hands.ready)&&
+    reachProp()&&!closestOpponent(.99);
+  write(get('touchGrab'),clinch?'Let go':opening?'Disarm':propReady?'Push':'Grab');
   write(get('touchSpar'),spar?'End':'Spar');
   get('touchSpar').hidden=!!clinch;
 
@@ -5058,6 +5143,7 @@ function hud() {
   write(get('combatInfo'),clinch?(touchDevice.matches?'Clinch':'K Push · O Trip · N Release'):hands.move==='reload'?'Reloading':hands.parry?'Counter now':hands.guard>.55?'Blocking':hands.move==='dodge'?'Dodge':
     hands.armed>.15?'Pistol · '+hands.ammo+' / 10':hands.stun?'Off balance':styles[hands.style]);
   if(!clinch&&opening)write(get('combatInfo'),touchDevice.matches?'Disarm now':'N · Disarm now');
+  else if(propReady&&!hands.move&&!hands.stun&&hands.armed<.15&&!touchDevice.matches)write(get('combatInfo'),'N Push · K Strike');
   else if(!clinch&&spar)write(get('combatInfo'),styles[hands.style]+' · '+Math.ceil(roundEnds-worldTime)+'s · '+Math.round(100*(1-(hands.strain||0)))+'% balance');
   else if(!clinch&&defenders.size>1&&hands.ready)write(get('combatInfo'),defenders.size+' opponents · '+Math.round(100*(1-(hands.strain||0)))+'% balance');
   touchJump.hidden=fightPad;

@@ -1,6 +1,6 @@
 import {wind,gust,dustLevel,fragmentResponse} from './breeze.mjs';
 import * as T from '/three.module.js';
-import {wheelDamage,clamp,surfaces,surfaceFor,edgeContact} from '/impacts.mjs';
+import {splitPane,wheelDamage,clamp,surfaces,surfaceFor,edgeContact} from '/impacts.mjs';
 
 const tau=Math.PI*2, random=Math.random;
 function canvasMap(draw) {
@@ -239,7 +239,9 @@ export function createCrashEffects(scene,city,route,context,output,splash){
   }
   function debris(hit,floor,energy,panel){
     const mat=surfaces[hit.kind],steel=['metal','vehicle'].includes(hit.kind);
-    const count=panel?.parts?.length??(panel?.faces?Math.ceil(clamp(panel.width*panel.height*9,5,42)):panel?45:Math.ceil(clamp(Math.sqrt(energy)*2,3,24)));
+    const shards=panel?.kind==='glass'?splitPane(panel.w,panel.height,
+      (hit.x-panel.x)*panel.c-(hit.z-panel.z)*panel.s,hit.point?.y??.85):null;
+    const count=shards?.length??panel?.parts?.length??(panel?.faces?Math.ceil(clamp(panel.width*panel.height*9,5,42)):panel?45:Math.ceil(clamp(Math.sqrt(energy)*2,3,24)));
     const glass=hit.kind==='glass',wood=hit.kind==='wood';
     for(let i=0;i<count;i++){
       if(chips.length>=115)free(chips,0);
@@ -273,21 +275,39 @@ export function createCrashEffects(scene,city,route,context,output,splash){
         const push=-speed*(.57+random()*.96)*falloff;
         const spread=speed*(.21+random()*.54)*Math.sign(side||random()-.5)*falloff;
         v.set(sx*push+sz*spread,v.y*falloff,sz*push-sx*spread);
+      }else if(shards){
+        const triangle=shards[i];
+        const u=triangle.reduce((sum,q)=>sum+q[0]/3,0);
+        const y=triangle.reduce((sum,q)=>sum+q[1]/3,0);
+        const geo=new T.BufferGeometry();
+        geo.setAttribute('position',new T.Float32BufferAttribute(triangle.flatMap(([x,h])=>[x-u,h-y,0]),3));
+        geo.computeVertexNormals();
+        obj.geometry=geo;obj.userData.unique=true;
+        material.side=T.DoubleSide;material.depthWrite=false;
+        obj.position.set(panel.x+panel.c*u,floor+y,panel.z-panel.s*u);
+        obj.scale.setScalar(.995);obj.rotation.y=panel.group.rotation.y;
+        const fall=1/(1+Math.hypot(obj.position.x-hit.x,obj.position.z-hit.z,y-(hit.point?.y??.85)));
+        v.multiplyScalar(fall);
+        v.x-=sx*speed*fall*.55;v.z-=sz*speed*fall*.55;
       }else if(panel){
         const side=(random()-.5)*panel.width;
-        obj.position.set(panel.x+sz*side,floor+r+random()*panel.height,panel.z-sx*side);
-      }else obj.position.set(hit.point?.x??hit.x,floor+.52+random()*.45,hit.point?.z??hit.z);
+        obj.position.set(panel.x+panel.c*side,floor+r+random()*(panel.height-r),panel.z-panel.s*side);
+      }else obj.position.set(hit.point?.x??hit.x,hit.point?.y??floor+.52+random()*.45,hit.point?.z??hit.z);
       if(hit.glazing){
         obj.position.y=floor+1.03+random()*.24;
         const span=(random()-.5)*.68;
         obj.position.x+=sz*span;obj.position.z-=sx*span;
         obj.scale.multiplyScalar(.42);
       }
-      if(!panel?.parts)obj.rotation.set(random()*tau,random()*tau,random()*tau);
+      if(!shards&&!panel?.parts)obj.rotation.set(random()*tau,random()*tau,random()*tau);
       effects.add(obj);
       if(foliage){obj.position.y=floor+3+random()*2;v.multiplyScalar(.52)}
       const kind=foliage?'leaf':hit.kind;
-      chips.push({obj,v,kind,response:fragmentResponse(kind),flat:panel?.parts&&panel.kind!=='masonry',floor:floor+(panel?.parts?Math.min(obj.scale.x,obj.scale.y)*.51:spark?.03:r*.62),spin:(random()-.5)*21,t:0,life:spark?.15+random()*.24:panel?35:8+random()*7});
+      chips.push({obj,v,kind,response:fragmentResponse(kind),shard:!!shards,boards:panel?.bench||panel?.rails,flat:panel?.parts&&panel.kind!=='masonry',floor:floor+(shards?.007+random()*.009:(panel?.bench||panel?.rails)?Math.min(...obj.scale)*.5:panel?.parts?Math.min(obj.scale.x,obj.scale.y)*.51:spark?.03:r*.62),spin:(random()-.5)*21,t:0,life:spark?.15+random()*.24:panel?35:8+random()*7});
+    }
+    if(shards&&panel.frame){
+      debris({...hit,kind:'metal'},floor,Math.min(7,energy*.44),
+        {kind:'metal',group:panel.group,parts:panel.frame,rails:true});
     }
     if(energy>8&&!glass){
       for(let i=0;i<4;i++)smoke(hit.x+random()-.5,floor+.51+random()*.5,hit.z+random()-.5,steel?0x84776d:mat.tint,.5+random(),1.1+random()*.7,.54*(1-.93*wind.wet.value),true);
@@ -323,6 +343,7 @@ export function createCrashEffects(scene,city,route,context,output,splash){
         side:T.DoubleSide,opacity:.94}),0,0,.022);
       web.scale.setScalar(Math.min(2.35,r*4.55));
       web.rotation.z=random()*3;
+      if(glass)return;
     }
     // Jagged exposed aggregate and cavity, with a contrasting rim.
     const color=surfaces[kind].tint;
@@ -434,6 +455,24 @@ export function createCrashEffects(scene,city,route,context,output,splash){
       }
     }
   }
+  function contactEffect(hit,load,fractured){
+    const energy=load*(fractured?9:3);
+    play(hit.kind,energy);
+    if(fractured&&hit.kind==='glass'){
+      const ctx=context();
+      if(ctx?.state==='running')for(let i=0;i<7;i++){
+        const t=ctx.currentTime+.06+i*.073+random()*.05;
+        const tone=ctx.createOscillator(),gain=ctx.createGain();
+        tone.frequency.value=2320+random()*3610;
+        gain.gain.setValueAtTime(.013*(1-i*.1),t);
+        gain.gain.exponentialRampToValueAtTime(.0001,t+.12);
+        tone.connect(gain).connect(output?.()??ctx.destination);tone.start(t);tone.stop(t+.13);
+      }
+    }
+    if(!fractured)scar(hit,0,energy);
+    if(fractured||load>.4&&hit.kind!=='glass')debris(hit,0,energy,fractured?hit.panel:null);
+    kick=Math.max(kick,Math.min(.065,.032*load));age=0;
+  }
   function react(model,box,hit,result,floor,local){
     const {energy,fractured,damageKJ}=result;
     if(energy<.13)return;
@@ -513,13 +552,29 @@ export function createCrashEffects(scene,city,route,context,output,splash){
       }
       if(hull)deflect(p,hull,velocity,level);
       if(p.sleep)continue;
-      obj.rotation.x+=p.spin*dt;obj.rotation.z+=p.spin*.63*dt;
-      if(obj.position.y<=p.floor&&v.y<0){
+      if(p.settle)obj.quaternion.slerp(p.settle,1-Math.exp(-10*dt));
+      else {obj.rotation.x+=p.spin*dt;obj.rotation.z+=p.spin*.63*dt;}
+      let ground=p.floor;
+      if(p.boards){
+        // Test the lowest end of a rotating rail, not just its centre.
+        obj.updateMatrix();
+        const e=obj.matrix.elements,{x,y,z}=obj.scale;
+        ground+=.5*(Math.abs(e[1])+Math.abs(e[5])+Math.abs(e[9])-Math.min(x,y,z));
+        if(obj.position.y<=ground&&!p.settle){
+          p.settle=new T.Quaternion().setFromEuler(new T.Euler(
+            z<y&&z<x?Math.PI/2:0,obj.rotation.y,x<y&&x<=z?Math.PI/2:0,'YXZ'));
+        }
+      }
+      if(obj.position.y<=ground&&v.y<0){
         if(p.floor<.4&&splash?.(obj.position,v,p.kind,obj.material.color.getHex(),Math.max(...obj.scale))){
           free(chips,i);continue;
         }
-        obj.position.y=p.floor;v.y*=-p.response.bounce;v.x*=p.response.slide;v.z*=p.response.slide;p.spin*=.56;
-        if(v.y<.19){p.sleep=true;obj.rotation.x=0;obj.rotation.z=p.flat?Math.PI/2:0;}
+        obj.position.y=ground;v.y*=-p.response.bounce;v.x*=p.response.slide;v.z*=p.response.slide;p.spin*=.56;
+        if(v.y<.19&&ground-p.floor<.018){
+          p.sleep=true;obj.position.y=p.floor;
+          if(p.shard)obj.rotation.set(Math.PI/2,obj.rotation.y,0,'YXZ');
+          else if(p.boards)obj.quaternion.copy(p.settle);
+          else {obj.rotation.x=0;obj.rotation.z=p.flat?Math.PI/2:0;}}
       }
     }
   }
@@ -546,7 +601,7 @@ export function createCrashEffects(scene,city,route,context,output,splash){
       }
     }
   }
-  return {exhaust,trimEffects,poseHubs,trails,propContact:props.contact,refine,react,damage,update,repair,state:model=>states.get(model),
+  return {contactEffect,exhaust,trimEffects,poseHubs,trails,propContact:props.contact,refine,react,damage,update,repair,state:model=>states.get(model),
     shake(camera,amount=1){
       if(kick<.0001)return;
       const pulse=amount*kick;
