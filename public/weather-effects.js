@@ -272,7 +272,7 @@ export function createWeatherEffects(scene,{software,office}) {
         }
       });
     },
-    startAudio(context) {
+    startAudio(context,output=context.destination) {
       if(overcastGain) return;
       const noise=context.createBuffer(1,context.sampleRate*3,context.sampleRate);
       const samples=noise.getChannelData(0);
@@ -286,7 +286,7 @@ export function createWeatherEffects(scene,{software,office}) {
         tone.frequency.value=frequency;
         tone.Q.value=.58;
         gain.gain.value=0;
-        source.connect(tone).connect(gain).connect(context.destination);
+        source.connect(tone).connect(gain).connect(output);
         return gain;
       }
       overcastGain=filter('lowpass',1280);

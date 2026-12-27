@@ -40,12 +40,12 @@ function instruments(){
    c.beginPath();c.moveTo(-13,-5);c.lineTo(110,0);c.lineTo(-13,5);c.fill();
    c.beginPath();c.arc(0,0,9,0,Math.PI*2);c.fillStyle='#bac2c6';c.fill();c.restore();
  }
- function paint({speed,style,minute,fuel,failed,brake,lights,top}){
+ function paint({speed,style,minute,fuel,failed,brake,lights,top,drive}){
    const [title,color]=themes[style]??themes.car;
    const kmh=Math.round(Math.abs(speed)*3.6),bus=style==='bus';
    const limit=bus?160:top>175?360:280;
-   const gear=speed<-.25?'R':kmh<1?'N':Math.min(bus?5:7,1+Math.floor(kmh/(bus?24:38)));
-   const rpm=failed||fuel===0?0:Math.min(7.6,.82+kmh/(typeof gear==='number'?7+gear*4.6:12));
+   const gear=drive?.gear??(speed<-.25?'R':kmh<1?'N':Math.min(bus?5:7,1+Math.floor(kmh/(bus?24:38))));
+   const rpm=drive?drive.rpm/1000:failed||fuel===0?0:Math.min(7.6,.82+kmh/(typeof gear==='number'?7+gear*4.6:12));
    c.fillStyle='#070e13';c.fillRect(0,0,1024,304);
    dial(154,kmh,limit,limit===360?60:bus?20:40,'km/h',color);
    dial(870,rpm,8,1,'×1000 rpm',color);

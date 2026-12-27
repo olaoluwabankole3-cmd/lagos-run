@@ -382,6 +382,7 @@ footer span{white-space:nowrap}
   #touchGas:before{border-color:currentColor}
   #touchRoll,#touchBack{right:calc(var(--right) + var(--action)*1.35 + 18px);bottom:calc(var(--bottom) + 6px)}
   #touchLow,.driving #touchJump{bottom:calc(var(--bottom) + var(--action)*1.35 + 22px);right:calc(var(--right) + 13px)}
+  #touchHorn{right:calc(var(--right) + var(--action)*1.42 + 19px);bottom:calc(var(--bottom) + var(--action)*1.35 + 22px)}
   #touchCrawl{right:calc(var(--right) + var(--action)*1.31 + 21px);bottom:calc(var(--bottom) + var(--action) + 20px)}
   .driving #touchJump{width:var(--action);height:var(--action);border:1px solid #fff9e696;font-size:12px}
   .driving #touchJump:before{display:none}

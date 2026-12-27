@@ -1,3 +1,5 @@
+import {roadAudio} from '/road-audio.js';
+import {transmission} from '/drivetrain.mjs';
 import {createCockpit} from '/cockpit.js';
 import {rideStep} from '/motoring.mjs';
 import {friendships} from '/friendships.mjs';
@@ -650,18 +652,15 @@ function honk(record){
   const distance=record.car.position.distanceTo(player.position);
   if(distance>32)return;
   lastHorn=worldTime;
+  reactToHorn(record.car);
+  const end=audioRoad?.horn(record.style,.78/(1+distance*.16));
+  end?.(audioContext.currentTime+.19);
+}
+function reactToHorn(source){
   for(const p of crowd){
-    if(p.mind&&!p.reacting&&!p.riding&&p.avatar.position.distanceToSquared(record.car.position)<100){
-      p.mind.horn={x:record.car.position.x,z:record.car.position.z,until:worldTime+.65+p.phase% .54};
+    if(p.mind&&!p.reacting&&!p.riding&&p.avatar.position.distanceToSquared(source.position)<100){
+      p.mind.horn={x:source.position.x,z:source.position.z,until:worldTime+.65+p.phase% .54};
     }
-  }
-  const ctx=audioContext,t=ctx.currentTime;
-  for(const freq of record.style==='bus'?[315,398]:[405,510]){
-    const tone=ctx.createOscillator(),gain=ctx.createGain();
-    tone.type='triangle';tone.frequency.value=freq;
-    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.075/(1+distance*.16),t+.024);
-    gain.gain.exponentialRampToValueAtTime(.0001,t+.36);
-    tone.connect(gain).connect(ctx.destination);tone.start(t);tone.stop(t+.4);
   }
 }
 function driverView(record,dt){
@@ -1198,8 +1197,10 @@ let steer = 0;
 const bikeAudio=createRideAudio();
 let audioContext;
 let engine;
-let engineGain;
-const crashes=createCrashEffects(scene,blenderCity?.city,cycling?.route,()=>audioContext);
+let engineGain,audioRoad,hornHeld=false,hornTap=false;
+const gearbox=transmission(),earAxis=new T.Vector3();
+const reducedVibration=matchMedia('(prefers-reduced-motion: reduce)');
+const crashes=createCrashEffects(scene,blenderCity?.city,cycling?.route,()=>audioContext,()=>audioRoad?.exterior);
 const reactions=pedestrianPhysics(scene,blocked,groundHeight,touchesCar,separateBody);
 function separateBody(pos,s){
   function push(model,style){
@@ -1471,8 +1472,9 @@ function audioOn() {
     engineGain.gain.value=0;
     engine.connect(filter).connect(engineGain).connect(audioContext.destination);
     engine.start();
+    audioRoad=roadAudio(audioContext);
   }
-  try { bikeAudio.start(audioContext); weatherFx.startAudio(audioContext); } catch { /* Audio is optional for movement. */ }
+  try { bikeAudio.start(audioContext); weatherFx.startAudio(audioContext,audioRoad?.exterior); } catch { /* Audio is optional for movement. */ }
   audioContext.resume().catch(()=>{});
 }
 function resetVessels() {
@@ -2845,7 +2847,7 @@ get('savePhoto').onclick=()=>{
     setTimeout(()=>URL.revokeObjectURL(download.href),30000);
   });
 };
-const driveKeys = new Set(['KeyJ','KeyM','KeyG','KeyF','KeyE','KeyQ','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
+const driveKeys = new Set(['KeyH','KeyJ','KeyM','KeyG','KeyF','KeyE','KeyQ','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
 if(impactTrial)driveKeys.add('KeyN');
 addEventListener('keydown',e=>{
   if(intro.open||!active||controls.open||controlsPaused())return;
@@ -2854,7 +2856,7 @@ addEventListener('keydown',e=>{
     if(!e.repeat)pilot.action(e.code,true,e.code);
     return;
   }
-  if((e.key==='?'||e.code==='KeyH')&&!photoMode&&!document.querySelector('dialog[open]')){
+  if((e.key==='?'||(e.code==='KeyH'&&travel!=='car'))&&!photoMode&&!document.querySelector('dialog[open]')){
     keys.clear();touchKeys.clear();controls.showModal();return;
   }
   if(district.dialog.open){
@@ -2899,6 +2901,7 @@ addEventListener('keydown',e=>{
   if(streetMap.open) return;
   e.preventDefault();
   keys.add(e.code);
+  if(!e.repeat&&e.code==='KeyH')hornTap=true;
   if(e.repeat) return;
   if(impactTrial&&e.code==='KeyN'&&!marinaJob.step&&!courseRide){
     const panel=panels[0];
@@ -2930,7 +2933,7 @@ const canTouch=()=>active&&!photoMode&&!boarding&&!crossing&&!document.hidden&&!
 const stick=bindStick(get('moveStick'),canTouch,()=>travel!=='foot');
 function releaseControls(){
   if(crossing?.flight)pilot.clear();
-  keys.clear();stick.reset();orbitDrag=lastViewTap=null;
+  hornTap=false;keys.clear();stick.reset();orbitDrag=lastViewTap=null;
   requestedJump=requestedRoll=false;
   touchKeys.clear();
   for(const button of pad.querySelectorAll('[data-key]'))button.setAttribute('aria-pressed','false');
@@ -2992,6 +2995,7 @@ for(const button of get('cityTouch').querySelectorAll('[data-key]')) {
     if(!canTouch())return;
     button.setPointerCapture(event.pointerId);
     touchKeys.set(event.pointerId,button.dataset.key);
+    if(button.dataset.key==='KeyH')hornTap=true;
     if(travel==='foot') {
       if(button.dataset.key==='Space') requestedJump=true;
       if(button.dataset.key==='KeyC') requestedRoll=true;
@@ -4423,6 +4427,7 @@ function hud() {
   touchFootActions.hidden=!onFoot;
   pad.style.visibility=crossing||boarding?'hidden':'';
   pad.classList.toggle('driving',!onFoot);
+  get('touchHorn').hidden=travel!=='car';
   touchGas.hidden=touchBack.hidden=onFoot;
   write(touchGas,travel==='bicycle'?'Pedal':'Gas');
   write(get('stickLabel'),onFoot?(stick.amount?onFloor()?'Crawl':crouching?'Sneak':groundMotion(v.length()):'Move'):'Steer');
@@ -4720,6 +4725,25 @@ function runFrame(time) {
   const fastView=graphics.lens!==false&&travel==='foot'&&v.length()>4.75&&rollTime>=rollDuration;
   const roadFov=travel==='car'&&!boarding&&graphics.lens!==false?9*T.MathUtils.smoothstep(v.length(),5,41):0;
   const drivingView=driverCamera&&canDriveView();
+  const driving=active&&canDriveView()&&mode!=='caught'&&mode!=='won';
+  const remoteDrive=performance.now()-lastPhone<380?phone:blank;
+  const speedAlong=-v.x*Math.sin(yaw)-v.z*Math.cos(yaw);
+  const driveState=gearbox(paused?0:dt,driving?{
+    style:currentSpec().style,speed:speedAlong,lateral:v.x*Math.cos(yaw)-v.z*Math.sin(yaw),
+    gas:heldKey('KeyW')||heldKey('ArrowUp')?1:remoteDrive.gas,
+    brake:heldKey('KeyS')||heldKey('ArrowDown')?1:remoteDrive.brake,
+    hand:heldKey('Space')?1:remoteDrive.hand,wet:weather.wetness,
+    dead:engineFailed(crashes.state(carModel))||(!borrowed&&life.car(carIndex).fuel===0)
+  }:{});
+  const pressed=driving&&!paused&&(hornTap||heldKey('KeyH'));
+  hornTap=false;
+  if(driveState&&!paused&&(driveState.pop||driveState.shift&&driveState.style==='bus')){
+    const box=vehicleFootprint(player.position.x,player.position.z,yaw,driveState.style);
+    crashes.exhaust(player,box.l,driveState.style);
+  }
+  if(pressed&&!hornHeld)reactToHorn(player);
+  hornHeld=pressed;
+  audioRoad?.update(paused?null:driveState,drivingView,pressed);
   const targetFov=drivingView?T.MathUtils.clamp(78-5*(camera.aspect-1.75),68,83):photoMode?(closePortrait?31:47):helicopter.visible?70:fastView?64:59+roadFov;
   const fov=(drivingView||photoMode)?targetFov:T.MathUtils.damp(camera.fov,targetFov,8,dt);
   const near=drivingView?(currentSpec().style==='supra'?.148:.193):.14;
@@ -4733,11 +4757,16 @@ function runFrame(time) {
   camera.lookAt(cameraAim);
   if(drivingView){
     cockpit??=createCockpit();
-    cockpit.view(camera,carModel,{style:currentSpec().style,time:worldTime,speed:-v.x*Math.sin(yaw)-v.z*Math.cos(yaw),
+    cockpit.view(camera,carModel,{style:currentSpec().style,time:worldTime,speed:speedAlong,drive:driveState,
       top:currentSpec().top,minute:save.minute,fuel:borrowed?null:life.car(carIndex).fuel,
-      failed:engineFailed(crashes.state(carModel)),brake:heldKey('Space')||heldKey('KeyS')||heldKey('ArrowDown'),
+      failed:engineFailed(crashes.state(carModel)),brake:driveState?.braking,
       lights:lighting.headlightsOn,steer,inertia,yaw:lookYaw,pitch:lookPitch});
   }else cockpit?.close();
+  if(driveState&&!paused&&graphics.lens!==false&&!reducedVibration.matches){
+    const amount=drivingView?1:.38;
+    camera.translateY(driveState.shake*amount);
+    camera.translateZ(driveState.kick*amount);
+  }
   streetChatter(paused||indoors||crossing);
   district.sceneFrame(camera,dt);
   waterClock.value=worldTime;
@@ -4761,11 +4790,18 @@ function runFrame(time) {
   if(travel==='car')carModel.userData.weatherArt?.(artStep,worldTime,weather.rain,v.length(),true,lamps);
   if(parked.visible&&homeCar.parent===parked)
     homeCar.userData.weatherArt?.(artStep,worldTime,weather.rain,0,false,0);
+  let passing=null,nearest=33**2;
   for(const list of [traffic,police])for(const record of list){
     const car=record.car;
-    if(car?.visible&&car.parent===scene&&car.position.distanceToSquared(camera.position)<(compact?19:35)**2)
+    if(!car?.visible||car.parent!==scene)continue;
+    const range=car.position.distanceToSquared(camera.position);
+    if(range<nearest&&record.actualSpeed>.5&&!record.stationary&&car!==carModel){
+      nearest=range;passing=record;
+    }
+    if(range<(compact?19:35)**2)
       car.userData.weatherArt?.(artStep,worldTime,weather.rain,record.actualSpeed||0,!record.stationary,lamps);
   }
+  audioRoad?.pass(active&&!paused&&!crossing&&!indoors?passing:null,camera.position,v,earAxis.set(1,0,0).applyQuaternion(camera.quaternion));
   renderer.toneMappingExposure*=graphics.exposure??1;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
     indoors,day,renderer.getPixelRatio(),audioContext,active,crowd,
@@ -4778,7 +4814,7 @@ function runFrame(time) {
   refreshClock();
   if (audioContext) {
     engine.frequency.setTargetAtTime(crossing?.flight?(pilot.state.type==='jet'?78+v.length()*2:28+Math.sin(worldTime*28)*3):39+v.length()*2.9,audioContext.currentTime,.1);
-    engineGain.gain.setTargetAtTime(active && !photoMode && (crossing?.flight||crossing?.shuttle||travel!=='foot') && travel!=='bicycle' && !pairing.open && !streetMap.open && !garageDialog.open && !clockDialog.open ? .024+v.length()*.0012:0,audioContext.currentTime,.1);
+    engineGain.gain.setTargetAtTime(active && !photoMode && (crossing?.flight||crossing?.shuttle||(travel!=='foot'&&travel!=='car')) && travel!=='bicycle' && !pairing.open && !streetMap.open && !garageDialog.open && !clockDialog.open ? .024+v.length()*.0012:0,audioContext.currentTime,.1);
   }
   radio.play(audioContext,active&&!photoMode&&(travel==='car'||travel==='foot'||onCycle())&&!intro.open&&!pairing.open&&!document.hidden);
   const cyclingAudible=active&&!photoMode&&travel==='bicycle'&&!pairing.open&&!streetMap.open&&!garageDialog.open&&!clockDialog.open;

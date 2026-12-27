@@ -182,7 +182,7 @@ function propIndex(){
   return {add,contact};
 }
 
-export function createCrashEffects(scene,city,route,context){
+export function createCrashEffects(scene,city,route,context,output){
   const props=propIndex();
   const states=new Map(), marks=[],chips=[],puffs=[],surfacesInScene=[];
   const cracks=[fissures(false),fissures(true)];
@@ -225,11 +225,16 @@ export function createCrashEffects(scene,city,route,context){
     obj.material.dispose();
     if(obj.userData.unique) obj.geometry.dispose();
   }
-  function smoke(x,y,z,color,size,life){
+  function smoke(x,y,z,color,size,life,opacity=.54){
     if(puffs.length>=24)free(puffs,0);
-    const obj=new T.Sprite(new T.SpriteMaterial({map:fog,color,transparent:true,depthWrite:false,opacity:.45}));
+    const obj=new T.Sprite(new T.SpriteMaterial({map:fog,color,transparent:true,depthWrite:false,opacity}));
     obj.scale.setScalar(size);obj.position.set(x,y,z);
-    effects.add(obj);puffs.push({obj,size,life,t:0});
+    effects.add(obj);puffs.push({obj,size,life,t:0,opacity});
+  }
+  function exhaust(car,length,style){
+    const bus=style==='bus';
+    car.localToWorld(pt.set(-.59,.28,length+.09));
+    smoke(pt.x,pt.y,pt.z,bus?0x77736c:0xc6c2b9,bus?.24:.16,bus?.48:.31,bus?.21:.14);
   }
   function debris(hit,floor,energy,panel){
     const mat=surfaces[hit.kind],steel=['metal','vehicle'].includes(hit.kind);
@@ -343,7 +348,7 @@ export function createCrashEffects(scene,city,route,context){
       filter.Q.value=high?1.9:1;
       gain.gain.setValueAtTime(weight*(high?.24:.64),t);
       gain.gain.exponentialRampToValueAtTime(.0001,t+.11+weight*(high?.51:.32));
-      src.connect(filter).connect(gain).connect(ctx.destination);src.start();src.stop(t+.67);
+      src.connect(filter).connect(gain).connect(output?.()??ctx.destination);src.start();src.stop(t+.67);
     }
   }
   function poseHubs(model,state,pitch=0,roll=0,lift=null){
@@ -475,7 +480,7 @@ export function createCrashEffects(scene,city,route,context){
       const p=puffs[i],u=(p.t+=dt)/p.life;
       if(u>=1){free(puffs,i);continue;}
       p.obj.position.y+=dt*1.1;p.obj.position.x+=dt*.39;
-      p.obj.scale.setScalar(p.size*(1+2.3*u));p.obj.material.opacity=.54*(1-u);
+      p.obj.scale.setScalar(p.size*(1+2.3*u));p.obj.material.opacity=p.opacity*(1-u);
     }
     for(let i=chips.length-1;i>=0;i--){
       const p=chips[i],{obj,v}=p;
@@ -516,7 +521,7 @@ export function createCrashEffects(scene,city,route,context){
       }
     }
   }
-  return {trimEffects,poseHubs,trails,propContact:props.contact,refine,react,damage,update,repair,state:model=>states.get(model),
+  return {exhaust,trimEffects,poseHubs,trails,propContact:props.contact,refine,react,damage,update,repair,state:model=>states.get(model),
     shake(camera){camera.position.x+=Math.sin(81*age)*kick;camera.position.y+=Math.sin(55*age)*kick*.7;},
     reset(){
       for(const model of states.keys())repair(model);

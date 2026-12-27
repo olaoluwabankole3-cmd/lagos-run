@@ -501,3 +501,13 @@ Press V while driving a road vehicle or choose Driver view from the phone pause 
 The seven vehicle styles share a dashboard layout with individual instrument themes. Speed uses longitudinal velocity, the clock follows city time and fuel appears for owned vehicles. The tachometer and gear display estimate an automatic transmission from speed. The live centre mirror renders a reversed 384 × 112 view up to 100 m behind the car, capped at about 13 updates per second or 7 on compact and software renderers. Side mirrors are cosmetic.
 
 Serve the static build on port 3033 and run node tests/cockpit-browser.mjs with and without PHONE=1. The [silent driving clip](docs/cockpit.mp4) uses scripted inputs with the in-game renderer and excludes the HTML overlays. It stays outside the offline download.
+
+## Phase 12.11 – Vehicle sound and feedback
+
+Hold H in a car or hold the phone Horn button. Use ? for help while driving. Switch between driver and chase views with V or the pause menu to hear the change in insulation. Reduced motion or turning off lens effects disables acceleration and shift camera motion.
+
+The seven road vehicle profiles use synthesized four-stroke cycles, idle variations, intake and exhaust layers, paired horn tones and distinct cabin filtering. The automatic gear model drives both the instruments and audio. Gear ratios, revs, exhaust and clutch timing are approximations and do not change the existing acceleration curves. Sport profiles can burble on a loaded shift or lift. The Danfo emits a small exhaust puff on gear changes. Drifting, braking, lateral slip and wetness control tread and tyre sounds. To bound mobile audio work, the nearest moving traffic vehicle within 33 metres has a directional engine with Doppler shift. Exterior filtering includes traffic, engine, tyres, horn, weather and collision sounds. The radio stays separate.
+
+[Engine comparison](docs/engine-preview.mp3) uses scripted inputs rendered with Web Audio and 5 dB of preview gain. Each seven-second segment includes acceleration, braking, a short skid, cabin entry and a horn. The order is Supra, GTD, Danfo, Range Rover, G 63, Camry and patrol. The preview is excluded from the game download.
+
+Run npm test, build the static site and serve dist on port 3033. Run node tests/road-audio-browser.mjs to check levels, insulation and stereo placement. Set PCM to an output file for raw 44.1 kHz mono signed 16-bit little-endian samples. Run node tests/cockpit-browser.mjs with and without PHONE=1 for the in-game controls.

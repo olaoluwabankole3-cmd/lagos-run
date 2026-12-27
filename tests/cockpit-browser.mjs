@@ -14,6 +14,7 @@ window.driveSetup=()=>{
 window.driverCheck=()=>({driving:driverCamera&&canDriveView(),near:camera.near,travel,
     mirror:!!carModel.getObjectByName('Rear-view mirror')?.children.some(n=>n.material.map?.isRenderTargetTexture),
     panel:carModel.getObjectByName('Driver instruments')?.children.find(n=>n.material.map?.isCanvasTexture)?.material.map.version??0,
+    horn:hornHeld,audio:audioContext?.state,
     inside:camera.position.distanceTo(player.position)<2.4,
     glass:(()=>{let g;carModel.traverse(o=>{if(o.material?.name==='Safety glazing')g=o.material.opacity});return g})()});
 `}));
@@ -33,9 +34,18 @@ try{
  if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+'/inside'+Number(phone)+'.jpg'});
  assert.ok(inside.driving&&inside.inside&&inside.glass<.2);
  assert.ok(inside.mirror&&inside.panel>0);
+ if(phone){
+   const bounds=await page.locator('#touchHorn').boundingBox();
+   assert.ok(bounds&&bounds.y>=0&&bounds.x>=0);
+   await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();
+ }else await page.keyboard.down('h');
+ await tick();
+ const honking=await page.evaluate(()=>window.driverCheck());
+ assert.ok(honking.horn&&honking.audio==='running');
+ if(phone)await page.mouse.up();else await page.keyboard.up('h');
  await page.keyboard.down('w');await tick();await tick();await page.keyboard.up('w');
  const moving=await page.evaluate(()=>window.driverCheck());
- assert.ok(moving.panel>inside.panel);
+ assert.ok(!moving.horn&&moving.panel>inside.panel);
  await toggle();await tick();
  const outside=await page.evaluate(()=>window.driverCheck());
  console.log(outside);
