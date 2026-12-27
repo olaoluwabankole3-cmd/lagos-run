@@ -1107,6 +1107,7 @@ function groundPassable(x,z,height,radius=.22,useLanding=false) {
 }
 const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
+  if(quayOfficer?.visible&&Math.hypot(x-quayOfficer.position.x,z-quayOfficer.position.z)<.66)return false;
   if(quay.locals.some(({avatar:a})=>a.visible&&Math.hypot(x-a.position.x,z-a.position.z)<.67))return false;
   if(!allowOwnBike&&touchesCycle(x,z,pedestrianRadius,height)) return false;
   if(height<1.45&&touchesCar(x,z,pedestrianRadius)) return false;
@@ -2093,7 +2094,157 @@ function patrolStreets(dt){
 function dispatchNotice(copy,seconds){
   notice.textContent=copy;notice.hidden=false;noticeUntil=worldTime+seconds;
 }
-const reportNames={crash:'Collision',takeover:'Vehicle taken',alarm:'Disturbance'};
+// Àjàlá Quay: one incident owns the register, alarm and responding foot patrol.
+let robbery=null,demandTime=0,quayOfficer=null,alarmLamp=null;
+for(const s of quay.commerce.stores.values())s.history=life.shopHistory(s.site.id);
+function shopAtPlayer(){
+  const x=player.position.x-centerX,z=player.position.z-shoreZ;
+  if(z<20||z>52||Math.abs(x)>34)return;
+  for(const s of quay.commerce.stores.values()){
+    if(Math.abs(x-s.site.x)<(s.till<30?6.8:4.44)&&z>(s.till<30?20:40)&&z<s.till+4.3)return s;
+  }
+}
+function registerTarget(){
+  if(travel!=='foot'||lift||onFloor()||changingPose()||boarding||crossing||spar||clinch||
+    hands.move||life.duty||marinaJob.step||Math.cos(yaw)>-.5||v.length()>1.1)return;
+  const s=shopAtPlayer();
+  if(!s||!openAt(s.site,save.minute)||Math.abs(player.position.x-centerX-s.site.x)>1.15)return;
+  const gap=shoreZ+s.till-player.position.z;
+  if(gap<.55||gap>2.05||life.shopHistory(s.site.id).until>Date.now())return;
+  if(robbery)return robbery.store===s&&!robbery.abort&&!robbery.paid?s:null;
+  if(mode==='free'&&!desk.pending&&!s.duration&&speech.hidden&&!district.dialog.open&&
+      !(s.site===records&&life.district.records.owned))return s;
+}
+function quaySight(a,b){
+  const d=Math.hypot(a.x-b.x,a.z-b.z);
+  if(d>19||Math.abs(b.y-a.y)>3)return false;
+  for(let i=.12;i<d;i+=.14){
+    if(quay.blocked(a.x+(b.x-a.x)*i/d,a.z+(b.z-a.z)*i/d,.075,quayHeight+1.44))return false;
+  }
+  return true;
+}
+function startReport(s,resume=false){
+  const source=player.position.clone(),room=quay.shops.rooms.find(r=>r.v===s.site);
+  const witness=quay.commerce.customers.find(p=>p.shop===s.site&&p.avatar.visible&&
+    p.state!=='sit'&&quaySight(p.avatar.position,source));
+  if(!resume&&!life.reportShop(s.site.id,driverId(),!!witness))return;
+  const a=life.incident;
+  robbery=s.incident={source,store:s,room,witness,time:resume?4.6:0,paid:a.paid,abort:resume&&!a.paid,
+    pulse:0,sight:0,seen:false,goal:source.clone(),deployed:false};
+  s.duration=3;s.alarm=0;
+  if(!alarmLamp){
+    alarmLamp=new T.Mesh(new T.BoxGeometry(.23,.105,.1),new T.MeshBasicMaterial({color:0xff3422}));
+    scene.add(alarmLamp);
+  }
+  alarmLamp.position.set(centerX+s.site.x,quayHeight+1.14,shoreZ+s.till+.17);
+  const level=a.witness?2:1;
+  if(resume){
+    chase(level,source);dispatchNotice('Outstanding report · '+s.site.name,3);
+  }else{
+    desk.notify('robbery',source,worldTime,{caller:witness?.name||'Security desk',amount:level});
+    dispatchNotice(s.clerk.name+(life.shopHistory(s.site.id).count>1?' · “You again? Please, leave us alone!”':' · “Easy! Let me get the cash.”'),2.2);
+  }
+}
+function alarmTone(e){
+  if(audioContext?.state!=='running')return;
+  const d=player.position.distanceTo(e.source);
+  if(d>33)return;
+  const c=audioContext,t=c.currentTime,osc=c.createOscillator(),gain=c.createGain();
+  osc.frequency.setValueAtTime(720,t);osc.frequency.linearRampToValueAtTime(1250,t+.19);
+  gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.044/(1+d*.36),t+.025);
+  gain.gain.exponentialRampToValueAtTime(.0001,t+.32);
+  osc.connect(gain).connect(audioRoad.exterior);osc.start(t);osc.stop(t+.34);
+}
+function updateRegister(dt){
+  const down=heldKey('Digit6');
+  if(!robbery){
+    const s=down&&registerTarget();
+    demandTime=s?demandTime+dt:0;
+    if(demandTime>=.9){startReport(s);demandTime=0;}
+    return;
+  }
+  const e=robbery;
+  e.time+=dt;
+  if(e.time<12&&e.time>=e.pulse){alarmTone(e);e.pulse=e.time+.72;}
+  alarmLamp.visible=e.time<12&&e.pulse-e.time>.38;
+  if(!e.abort&&!e.paid){
+    if(!down||registerTarget()!==e.store){
+      e.abort=true;dispatchNotice('Left empty-handed · Alarm active',2);
+    }else if(e.time>=4.2){
+      const amount=life.handover();
+      e.paid=true;
+      dispatchNotice('₦'+amount+' taken · Security alarm active',2);
+    }
+  }
+}
+function makeQuayOfficer(){
+  const a=(cast[4]??tomi??resident)?.userData.civilian?.({index:43})??makePerson({shirt:0x132541});
+  const shadow=makeContactShadow(.94,1.22,.53);shadow.position.y=.026;a.add(shadow);
+  const patch=document.createElement('canvas');patch.width=256;patch.height=80;
+  const ctx=patch.getContext('2d');ctx.fillStyle='#142034';ctx.fillRect(0,0,256,80);
+  ctx.fillStyle='#fff';ctx.font='bold 58px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',128,61);
+  const mat=new T.MeshBasicMaterial({map:new T.CanvasTexture(patch)});
+  const vest=new T.Mesh(new T.BoxGeometry(.43,.42,.32),new T.MeshStandardMaterial({color:0x152239}));
+  vest.position.y=1.27;a.add(vest);
+  for(const sign of [-1,1]){
+    const label=new T.Mesh(new T.PlaneGeometry(.34,.106),mat);
+    label.position.set(0,.065,sign*.162);label.rotation.y=sign<0?Math.PI:0;vest.add(label);
+  }
+  scene.add(a);return a;
+}
+function footResponse(dt,pos){
+  const e=robbery;
+  if(!e||e.time<(life.incident.witness?4.1:4.8))return Infinity;
+  const room=e.room,x=centerX+room.x,z=shoreZ+room.z;
+  const a=quayOfficer??=makeQuayOfficer(),p=a.position;
+  if(!e.deployed){
+    a.visible=false;
+    for(const offset of (life.incident.witness?[-7,7,-4,4,0]:[-4,4,0])){
+      if(!quay.stands(x+offset,z-2,.3))continue;
+      p.set(x+offset,quayHeight,z-2);a.visible=e.deployed=true;break;
+    }
+    if(!e.deployed)return Infinity;
+    dispatchNotice('Quay patrol · “Stop! Stay where you are!”',2);
+  }
+  room.response=Math.hypot(p.x-x,p.z-z)<2.45;
+  if((e.sight-=dt)<=0){
+    e.sight=.1;e.seen=quaySight(p,pos);
+    if(e.seen)e.goal.copy(pos);
+  }
+  // Align with the opening on either side before crossing the sliding doors.
+  let gx=e.goal.x,gz=e.goal.z;
+  if((p.z-z)*(gz-z)<0){
+    gx=x;
+    if(Math.abs(p.x-x)>.26)gz=z+Math.sign(p.z-z)*1.45;
+    else gz=z-Math.sign(p.z-z)*.95;
+  }
+  const dx=gx-p.x,dz=gz-p.z,d=Math.hypot(dx,dz),gap=p.distanceTo(pos);
+  const turn=Math.atan2(-dx,-dz)-a.rotation.y;
+  a.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-11*dt));
+  let speed=0;
+  if(d>.09&&(!e.seen||gap>1.16)){
+    for(const off of [0,.54,-.54,1.12,-1.12]){
+      const angle=Math.atan2(dx,dz)+off,step=Math.min(d,3.85*dt);
+      const nx=p.x+Math.sin(angle)*step,nz=p.z+Math.cos(angle)*step;
+      if(!quay.stands(nx,nz,.28)||quay.commerce.customers.some(c=>c.avatar.visible&&
+         Math.hypot(c.avatar.position.x-nx,c.avatar.position.z-nz)<.59))continue;
+      p.set(nx,quayHeight,nz);speed=step/dt;break;
+    }
+  }
+  a.userData.animate(worldTime,speed,dt,speed?'Run':'Idle');
+  return e.seen?gap:Infinity;
+}
+function closeReport(caught){
+  if(!robbery)return 0;
+  const {store,room}=robbery;
+  room.response=false;
+  store.incident=null;store.alarm=0;store.duration=2.6;
+  if(quayOfficer)quayOfficer.visible=false;
+  alarmLamp.visible=false;robbery=null;
+  return life.settleShop(caught);
+}
+
+const reportNames={robbery:'Shop alarm',crash:'Collision',takeover:'Vehicle taken',alarm:'Disturbance'};
 function streetIncident(point,kind,amount=1,direct=false,injured=null){
   if(quayDeck(point.x,point.z))quay.commerce.alert(point,amount);
   witness(crowd,point,worldTime,kind,true);
@@ -3151,6 +3302,8 @@ function talk() {
   const pickup=nearestFare();
   if(pickup)return takeFare(pickup);
   const place=marketContact();
+  const shop=shopAtPlayer();
+  if(shop&&(robbery||life.shopHistory(shop.site.id).until>Date.now()))return boardingHint('Service suspended · Police investigation');
   if(place)return district.interact(place);
   if(atWorks())return atBay()?openGarage():boardingHint('Stop in the service bay');
   if(atPumps()){
@@ -3364,7 +3517,14 @@ function enterCity(){
   changeOutfit(life.profile(driverId()).outfit);
   applyGraphics();
   quay.setSuite(life.district.suite);
-  if(life.district.suite.spawn&&!life.district.order&&save.completed)visitStop(true,'suite');
+  if(life.incident){
+    visitStop(true);
+    const s=[...quay.commerce.stores.values()].find(s=>s.site.id===life.incident.id);
+    player.position.set(centerX+s.site.x,quayHeight,shoreZ+(s.till<30?18.5:38.5));
+    quay.update(0,worldTime,save.minute,player.position);
+    startReport(s,true);
+    followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+  }else if(life.district.suite.spawn&&!life.district.order&&save.completed)visitStop(true,'suite');
   else if(life.air.spawn&&!life.district.order&&save.completed)visitStop(true,true);
   else resumeJourney();
   persist();
@@ -3475,7 +3635,7 @@ get('savePhoto').onclick=()=>{
   });
 };
 const movesByKey={Digit5:'spar',KeyN:'grab',Digit4:'style',KeyK:'jab',KeyO:'dodge',KeyY:'reload',KeyQ:'fire'};
-const driveKeys = new Set(['KeyU',...Object.keys(movesByKey),'KeyH','KeyJ','KeyM','KeyG','KeyF','KeyE','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
+const driveKeys = new Set(['Digit6','KeyU',...Object.keys(movesByKey),'KeyH','KeyJ','KeyM','KeyG','KeyF','KeyE','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
 if(impactTrial)driveKeys.add('KeyN');
 addEventListener('keydown',e=>{
   if(intro.open||!active||controls.open||controlsPaused())return;
@@ -4105,11 +4265,12 @@ function rideCycle(dt,gas,brake,input,hand,poseDT=dt) {
 }
 function endPursuit(surrender){
   if(mode!=='chase')return;
+  const seized=closeReport(true);
   const fine=life.penalty(driverId(),heat*(surrender?25:50));
   stopChase();
   mode='caught';
   get('phase').textContent=surrender?'SURRENDERED':'BUSTED';
-  get('objective').textContent='Fine ₦'+fine+'  ·  −2 reputation';
+  get('objective').textContent=(seized?'₦'+seized+' recovered · ':'')+'Fine ₦'+fine+'  ·  −2 reputation';
   get('detail').textContent=touchDevice.matches?'Pause → Return to checkpoint':'Press R to return to your checkpoint';
 }
 function pursuit(dt,pos) {
@@ -4147,11 +4308,16 @@ function pursuit(dt,pos) {
     helicopter.userData.spin(worldTime);
     if(scan&&helicopter.position.distanceTo(pos)<58&&clearLine(helicopter.position,pos))inSight=true;
   }
+  const footGap=footResponse(dt,pos);
+  if(Number.isFinite(footGap))inSight=true;
   if(scan&&inSight)lastSeen.copy(pos);
-  wanted.step(dt,{visible:inSight,near:distance<4.8,stopped:v.length()<1.2&&!boarding});
+  wanted.step(dt,{visible:inSight,near:distance<4.8||footGap<1.85,stopped:v.length()<1.2&&!boarding});
   if(state.stage==='caught')return endPursuit(false);
   if(state.stage==='clear'){
+    const shopCase=!!robbery;
+    closeReport(false);
     stopChase();
+    if(shopCase){dispatchNotice('Patrol lost · Shop temporarily suspended',3);return;}
     if(marinaJob.step||life.duty||district.local()||district.guide()||courseRide){
       boardingHint('Patrol lost');return;
     }
@@ -4393,7 +4559,9 @@ function simulation(dt,poseDT=dt) {
   monitor.mark("otherSimulation");
   changeLights(worldTime);
   advanceTraffic(dt);
+  updateRegister(dt);
   processCalls();
+  if(robbery&&!desk.pending&&mode==='free')chase(2,robbery.source);
   if(mode==='chase') pursuit(dt,pos);
   else patrolStreets(dt);
   monitor.mark('traffic');
@@ -5169,7 +5337,9 @@ function hud() {
     reachProp()&&!closestOpponent(.99);
   write(get('touchGrab'),clinch?'Let go':opening?'Disarm':propReady?'Push':'Grab');
   write(get('touchSpar'),spar?'End':'Spar');
-  get('touchSpar').hidden=!!clinch;
+  const tillTarget=registerTarget();
+  get('touchSpar').hidden=!!clinch||!!tillTarget;
+  get('touchRob').hidden=!tillTarget;
 
   write(get('touchStyle'),styles[hands.style]);
   write(get('combatInfo'),clinch?(touchDevice.matches?'Clinch':'K Push · O Trip · N Release'):hands.move==='reload'?'Reloading':hands.parry?'Counter now':hands.guard>.55?'Blocking':hands.move==='dodge'?'Dodge':
@@ -5212,6 +5382,17 @@ function hud() {
   if(pickup&&worldTime>=hintExpiry){
     get('touchTalk').hidden=false;get('touchTalk').textContent='Pick up';
     get('actionHint').textContent=(touchDevice.matches?'':'E · ')+'Pick up '+pickup.name;
+  }
+  if(tillTarget){
+    const label=touchDevice.matches?'Fight → Hold Rob':'Hold 6 · Rob';
+    get('actionHint').textContent=robbery?'Hold for cash · '+Math.min(99,Math.floor(100*robbery.time/4.2))+'%':
+      demandTime?'Demanding cash · '+Math.floor(100*demandTime/.9)+'%':label+'   /   '+(touchDevice.matches?'Talk':'E · Talk');
+  }else if(onFoot&&!circuit){
+    const shop=shopAtPlayer();
+    if(shop&&(robbery||life.shopHistory(shop.site.id).until>Date.now())){
+      get('touchTalk').hidden=true;
+      get('actionHint').textContent=robbery?'Security alarm · Police responding':'Service suspended · Police investigation';
+    }
   }
   if(crossing){
     get('rideMode').textContent=crossing.rail?'M1 Shuttle':'Quay Line 01';

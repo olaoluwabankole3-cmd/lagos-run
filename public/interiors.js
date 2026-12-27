@@ -142,7 +142,7 @@ export function fitShops(scene,root,entries,lights,people,blocked){
     for(const q of rooms){
       const near=Math.abs(x-q.x)<q.w+.4&&Math.abs(z-q.z)<2.25;
       const clear=!q.shutter.visible;
-      const occupied=near||people.some(p=>p.avatar.visible&&p.stages&&
+      const occupied=q.response||near||people.some(p=>p.avatar.visible&&p.stages&&
         Math.abs(p.avatar.position.x-centerX-q.x)<q.w+.18&&Math.abs(p.avatar.position.z-shoreZ-q.z)<.43);
       const before=q.hold;
       q.hold=clear&&occupied?.86:Math.max(0,q.hold-dt);

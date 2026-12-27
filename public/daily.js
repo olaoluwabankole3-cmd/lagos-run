@@ -286,7 +286,8 @@ export function dailyRig(actor,reach){
         spine.rotateZ(shock*.11*(plan.side||1));
         for(const [i,[,,,upper,lower,hand]] of limbs.entries()){
           const side=i?1:-1;
-          const weight=Math.max(i?carry:transfer,shock);
+          const raised=plan.raised||0;
+          const weight=Math.max(i?carry:transfer,shock,raised);
           if(!weight)continue;
           const aim=v(.26*side,(i?1.152:1.01)/actor.scale.y,-.29);
           if(i&&carry){
@@ -296,6 +297,7 @@ export function dailyRig(actor,reach){
             aim.lerp(actor.worldToLocal(plan.till.clone()).add(v(0,.018,.096)),transfer);
           }
           if(shock)aim.lerp(v(side*.195,(plan.seated?1.06:1.52)-(i&&carry?.33:0),-.28),shock);
+          if(raised)aim.lerp(v(side*.34,1.68+.024*Math.sin(17*t+side),-.24),raised);
           const palm=hand.getWorldQuaternion(new T.Quaternion());
           reach(upper,lower,hand,world(local(hand).lerp(aim,weight)),direction(v(side*.67,-1,.26)));
           const axis=direction(v(1,0,0));

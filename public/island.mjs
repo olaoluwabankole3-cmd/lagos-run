@@ -30,6 +30,18 @@ export function islandLife(storage,otherIncome=()=>0){
     registration:['car','bus'].includes(stored?.registration?.style)&&Number.isInteger(stored.registration.color)?
       {style:stored.registration.style,color:stored.registration.color&0xffffff}:null,
     cars:Array.from({length:7},(_,i)=>vehicle(i))};
+  const amounts={mart:145,records:185,kitchen:105,cloth:165,bank:320};
+  const record=data.incidents={active:null,shops:{}};
+  for(const id of Object.keys(amounts)){
+    const old=stored?.incidents?.shops?.[id];
+    record.shops[id]={
+      count:Number.isSafeInteger(old?.count)?Math.max(0,old.count):0,
+      until:Number.isSafeInteger(old?.until)?Math.min(Date.now()+180000,old.until):0,
+      outcome:['caught','escaped','abandoned'].includes(old?.outcome)?old.outcome:null
+    };
+    const pending=stored?.incidents?.active;
+    if(pending?.id===id)record.active={id,paid:pending.paid===true,witness:pending.witness===true};
+  }
   data.passenger=passengerState(stored?.passenger);
   data.story=readQuayStory(stored?.story,data.district.orders);
   data.air=readAir(stored?.air,data.story.stage==='done');
@@ -45,6 +57,32 @@ export function islandLife(storage,otherIncome=()=>0){
     data.balance-=price;dirty=true;save();return true;
   }
   return {
+    get incident(){return record.active;},
+    shopHistory(id){return record.shops[id];},
+    reportShop(id,driver,witness){
+      if(record.active||!Object.hasOwn(amounts,id)||record.shops[id].until>Date.now())return false;
+      record.active={id,witness:!!witness,paid:false};
+      record.shops[id].count++;
+      this.reputation(driver,-(witness?4:3));
+      dirty=true;save();return true;
+    },
+    handover(){
+      const a=record.active;
+      if(!a||a.paid)return 0;
+      a.paid=true;
+      data.balance+=amounts[a.id];
+      dirty=true;save();return amounts[a.id];
+    },
+    settleShop(caught){
+      const a=record.active;
+      if(!a)return 0;
+      const shop=record.shops[a.id];
+      const seized=caught&&a.paid?Math.min(amounts[a.id],Math.max(0,this.cash)):0;
+      data.balance-=seized;
+      shop.outcome=caught?'caught':a.paid?'escaped':'abandoned';
+      shop.until=Date.now()+Math.min(180000,60000+30000*shop.count);
+      record.active=null;dirty=true;save();return seized;
+    },
     get air(){return data.air;},
     get run(){return run;},
     cancelRun(){run=null;},

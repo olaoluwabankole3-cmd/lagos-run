@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {islandLife} from '../public/island.mjs';
+
+test('Alarm survives reload and surrender recovers only the stolen money',()=>{
+  let json;
+  const storage={getItem:()=>json,setItem:(_,s)=>{json=s}};
+  const load=()=>islandLife(storage,()=>500);
+  let life=load();
+  assert.equal(life.reportShop('mart',0,true),true);
+  life=load();
+  assert.equal(life.incident.witness,true);
+  assert.equal(life.profile(0).reputation,46);
+  assert.equal(life.reportShop('bank',0,false),false);
+  assert.equal(life.handover(),145);
+  life=load();
+  assert.equal(life.handover(),0);
+  assert.equal(life.cash,645);
+  assert.equal(life.settleShop(true),145);
+  life=load();
+  assert.equal(life.cash,500);
+  assert.equal(life.incident,null);
+  assert.equal(life.shopHistory('mart').outcome,'caught');
+  assert.equal(life.reportShop('mart',0,true),false);
+  assert.equal(life.reportShop('cloth',1,false),true);
+  assert.equal(life.settleShop(false),0);
+  assert.equal(load().shopHistory('cloth').outcome,'abandoned');
+  assert.equal(load().profile(1).reputation,47);
+});
+test('Successful escape, repeat incident and malformed save',()=>{
+  let json=JSON.stringify({incidents:{active:{id:'unknown',paid:true}}});
+  const storage={getItem:()=>json,setItem:(_,s)=>{json=s}};
+  const load=()=>islandLife(storage);
+  const life=load();
+  assert.equal(life.handover(),0);
+  assert.equal(life.reportShop('bank',1,false),true);
+  assert.equal(life.handover(),320);
+  life.settleShop(false);
+  assert.equal(load().cash,320);
+  const save=JSON.parse(json);
+  assert.equal(save.incidents.shops.bank.outcome,'escaped');
+  save.incidents.shops.bank.until=0;
+  json=JSON.stringify(save);
+  assert.equal(load().reportShop('bank',1,true),true);
+  assert.equal(load().shopHistory('bank').count,2);
+});

@@ -172,12 +172,39 @@ export function shopLife(scene,resident,locals,blocked){
     setTask(a,{kind:'shop',start:0,seated:seated(p),rise,carry:p.carry?1:0,flinch,
       look:Math.atan2(Math.sin(angle),Math.cos(angle)),side:p.side||1},t);
   }
+  function cooperate(s,dt,player){
+    const {clerk:c,incident:event,till,site}=s,t=event.time;
+    s.source=event.source;s.alarm=t;s.duration=t+3;
+    for(const p of locals){
+      if(p.shop!==site||p===c)continue;
+      p.speed=0;
+      if(p===event.witness&&t>1&&t<8.5&&!seated(p)){
+        setTask(p.avatar,{kind:'phone',start:0,end:7.5},t-1);
+      }else if(!seated(p)&&t>1.2&&!p.carry){
+        const h=p.avatar.position;
+        face(p.avatar,Math.atan2(h.x-event.source.x,h.z-event.source.z),dt);
+        setTask(p.avatar,{kind:'shop',start:0,raised:.72+.08*Math.sin(t+p.phase),flinch:.22},t);
+      }else alarmPose(p,s);
+    }
+    const x=site.x;
+    if(t>1&&!event.abort)walk(c,point(x,0,till+.87),dt,player);
+    else c.speed=0;
+    if(!c.speed)face(c.avatar,0,dt);
+    const pass=event.abort?0:smooth(t,2.6,3.26)*(1-smooth(t,4.05,4.64));
+    const target=point(x-.16,1.02,till+.32-.55*smooth(t,3.25,4));
+    event.target=target;
+    setTask(c.avatar,{kind:'shop',start:0,raised:smooth(t,.14,.61)*(1-pass),
+      receive:pass,till:target,flinch:.38*smooth(t,.04,.24)*(1-smooth(t,.3,.8))},t);
+  }
+  const bundle=note();
+  bundle.scale.set(1.25,4,1.25);bundle.visible=false;scene.add(bundle);
   function update(dt,minute,player,near){
     for(const s of stores.values()){
       const {clerk:c,line,site,lane,till}=s;
       const active=near&&openAt(site,minute)&&Math.abs(player.x-centerX-site.x)<32&&Math.abs(player.z-shoreZ-till)<32;
       s.active=active;
       if(!active)continue;
+      if(s.incident){cooperate(s,dt,player);continue;}
       if(s.duration){
         c.speed=0;
         s.alarm+=dt;
@@ -186,6 +213,16 @@ export function shopLife(scene,resident,locals,blocked){
           continue;
         }
         s.duration=0;
+      }
+      if(s.history?.until>Date.now()){
+        c.speed=0;
+        for(const p of locals)if(p.shop===site&&!p.diner){
+          p.speed=0;
+          p.watchTime=(p.watchTime||0)+dt;
+          if(!seated(p))face(p.avatar,Math.atan2(p.avatar.position.x-player.x,p.avatar.position.z-player.z),dt*.4);
+          setTask(p.avatar,{kind:'shop',start:0,wait:true,seated:seated(p),carry:p.carry?1:0},p.watchTime);
+        }
+        continue;
       }
       for(const p of customers)if(p.shop===site)step(p,dt,player);
       const head=line[0],a=c.avatar;
@@ -198,6 +235,13 @@ export function shopLife(scene,resident,locals,blocked){
     }
   }
   function display(){
+    bundle.visible=false;
+    for(const s of stores.values()){
+      const e=s.incident;
+      if(e&&s.active&&!e.abort&&e.target&&e.time>3.1&&!e.paid){
+        bundle.visible=true;bundle.position.copy(e.target);
+      }
+    }
     for(const p of customers){
       const {item,cash,avatar:a,store:s}=p;
       if(!s.active){item.visible=cash.visible=false;continue;}
@@ -212,7 +256,7 @@ export function shopLife(scene,resident,locals,blocked){
         if(p.state==='browse')item.rotateX(.3*Math.sin(3*p.t));
       }else{item.position.copy(p.shelf);item.rotation.set(0,0,0);}
       // An interruption freezes the exchange. A note already on the counter stays there.
-      cash.visible=a.visible&&p.state==='pay'&&p.t>.12&&p.t<2.16;
+      cash.visible=!(s.history?.until>Date.now())&&!s.incident&&a.visible&&p.state==='pay'&&p.t>.12&&p.t<2.16;
       if(cash.visible){
         const hand=p.t<1.18?a:s.clerk.avatar;
         hand.getObjectByName('wristL')?.getWorldPosition(cash.position);
@@ -223,6 +267,7 @@ export function shopLife(scene,resident,locals,blocked){
     }
   }
   function hide(){
+    bundle.visible=false;
     for(const p of customers)p.item.visible=p.cash.visible=false;
   }
   function reset(){
