@@ -1,3 +1,4 @@
+import {readCare,recover,treat,settle} from './care.mjs';
 import {passengerState,ticketAction} from './terminal.mjs';
 import {claimFlight} from './flight.mjs';
 import {payRide} from './ikeja.mjs';
@@ -23,7 +24,7 @@ export function islandLife(storage,otherIncome=()=>0){
   function profile(id){
     const source=stored?.drivers?.[id];
     const read=(key,max=1e9,fallback=0)=>Number.isFinite(source?.[key])?Math.max(0,Math.min(max,source[key])):fallback;
-    return {reputation:read('reputation',100,50),driven:read('driven'),run:read('run'),energy:read('energy',1,1),outfit:Math.floor(read('outfit',stored?.district?.prints===true?4:3)),fares:Math.floor(read('fares'))};
+    return {health:readCare(source?.health),reputation:read('reputation',100,50),driven:read('driven'),run:read('run'),energy:read('energy',1,1),outfit:Math.floor(read('outfit',stored?.district?.prints===true?4:3)),fares:Math.floor(read('fares'))};
   }
   const visited=new Set(Array.isArray(stored?.visited)?stored.visited.filter(i=>Number.isInteger(i)&&i>=0&&i<4096):[]);
   const data={linkPaid:stored?.linkPaid===true,district:districtState(stored?.district),visited:[...visited],drivers:[profile(0),profile(1)],balance:Number.isSafeInteger(stored?.balance)?stored.balance:0,
@@ -237,6 +238,23 @@ export function islandLife(storage,otherIncome=()=>0){
     get districts(){return visited;},
     reputation(id,change){
       const p=data.drivers[id];p.reputation=Math.max(0,Math.min(100,p.reputation+change));dirty=true;
+    },
+    recover(id,body,dt,speed){
+      const c=data.drivers[id].health;
+      if(!c.injury&&!body.hurt)return;
+      const fresh=body.hurt>c.injury+.05;
+      recover(c,body,dt,speed);dirty=true;
+      if(fresh)save();
+    },
+    treat(id,body,ride){
+      const fee=treat(data.drivers[id].health,body,ride);
+      if(fee){dirty=true;save()}
+      return fee;
+    },
+    payHospital(id){
+      const n=settle(data.drivers[id].health,this.cash);
+      if(n){data.balance-=n;dirty=true;save()}
+      return n;
     },
     profile:id=>data.drivers[id],
     dress(id,tint){

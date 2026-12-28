@@ -1,3 +1,4 @@
+import {hospital,trolley,recline} from '/hospital.js';
 import {severity,dispatch as dispatchAid,advance as advanceAid,diversion,roadsideFix} from '/incident.mjs';
 import {responseVehicle} from '/response.js';
 import {registration,screening} from '/inspection.mjs';
@@ -1302,6 +1303,8 @@ function separateBody(pos,s){
   for(const r of police)push(r.car,'police');
 }
 const coasting=new Map();
+let roadsideBed;
+const wards=[null,null];
 const incidents=new Map(),fleetAid=new Map();
 let attending=null,truck=null,responder=null,disabledTime=0;
 function reportImpact(body,delta){
@@ -1315,11 +1318,13 @@ function reportImpact(body,delta){
   record.actualSpeed=0;body.userData.driveArt(0,0,0,1);
 }
 function clearAid(){
+  if(roadsideBed)roadsideBed.visible=false;
   if(truck)truck.root.visible=false;
   if(responder)responder.visible=false;
   truck=attending=null;
 }
 function resetAid(){
+  wards.fill(null);
   for(const r of incidents.keys()){
     r.car.rotation.x=0;r.car.position.y=groundHeight(r.car.position.x,r.car.position.z);
     r.car.userData.door?.(-1,0);
@@ -1456,6 +1461,7 @@ function updateAid(dt){
   }
   if(phase==='work'&&start)alertAid(med?'Paramedic treating driver':tow?'Securing vehicle for recovery':'Mechanic checking engine');
   if(med){
+    truck.open(phase==='return'?Math.min(1,u*4):phase==='depart'?Math.max(0,1-u*6):0);
     if(phase==='work'){
       car.userData.door?.(side,Math.min(1,u*5));
       if(u>.25){
@@ -1471,11 +1477,24 @@ function updateAid(dt){
     }
     if(phase==='return'){
       car.userData.door?.(side,Math.max(0,1-u*5));
-      driver.position.copy(j.offset(6.2*ease,side*1.33));
-      driver.rotation.set(-.18,j.yaw,.08+.05*Math.sin(worldTime*6));
-      driver.userData.animate?.(worldTime,1.2,dt,'Walk');
+      roadsideBed??=trolley(scene);roadsideBed.visible=true;
+      roadsideBed.position.copy(j.offset(1.1+5.1*ease,side*1.57));
+      roadsideBed.rotation.y=j.yaw;
+      recline(driver,roadsideBed,worldTime);
+      responder.position.copy(j.offset(5.1*ease,side*1.57));
+      for(const hand of [-1,1]){
+        const grip=j.offset(.13+5.1*ease,side*1.57+hand*.28);grip.y+=.97;
+        reachFor(responder,hand,grip,1);
+      }
     }
-    if(phase==='depart'){driver.visible=false;if(start)alertAid('Driver transported · Recovery en route')}
+    if(phase==='depart'){
+      driver.visible=false;if(roadsideBed)roadsideBed.visible=false;
+      if(start){
+        const site=viDeck(car.position.x,car.position.z)?1:0;
+        wards[site]={driver,until:worldTime+75};
+        alertAid('Driver transferred to '+hospitalNames[site]);
+      }
+    }
   }
   if(tow){
     const lift=phase==='work'?ease:phase==='return'||phase==='depart'?1:0;
@@ -4711,6 +4730,47 @@ function dismount(u){
 const compounds=[];
 const layouts=[];
 let divisionView=null,stationSet=null;
+const clinics=[],hospitalNames=['Island General','Victoria Medical'];
+function medicalAccess(){
+  return !divisionView&&!custodyView&&!life.duty&&!boarding&&!crossing&&!desk.pending&&!fare&&!courseRide&&
+    mode==='free'&&(travel==='car'||travel==='foot')&&!spar&&!clinch&&!marinaJob.step;
+}
+function visitHospital(index,ride=false){
+  if(!medicalAccess())return;
+  const id=driverId(),c=life.profile(id).health;
+  if(ride&&(!c.injury||c.treated))return;
+  streetMap.close();releaseControls();v.set(0,0,0);spin=0;
+  if(travel==='foot'){resetFootMotion();lowerHands()}
+  setTask(avatar,null,0);releaseRider(avatar);
+  divisionView={hospital:true,id:index};
+  stationSet=clinics[index]??=hospital({second:index===1,life,click:soundHit,
+    staff:i=>(cast[[4,5,7,0][i]]??tomi??resident)?.userData.civilian?.({index:80+i})??makePerson({}),
+    shadow:()=>makeContactShadow(.87,1.1,.54)});
+  const patient=wards[index];
+  stationSet.enter(avatar,id,ride,patient?.until>worldTime?patient.driver:null);
+  get('stationHud').hidden=false;document.body.classList.add('insideDivision');
+  write(get('stationTitle'),hospitalNames[index]+' · Lagos');
+  write(get('stationExit'),'Return to city');get('stationExit').hidden=ride;
+  pad.classList.remove('driving');write(get('stickLabel'),'Move');
+  radio.play(audioContext,false);audioRoad?.update(null,false,false);
+  if(engineGain)engineGain.gain.setTargetAtTime(0,audioContext.currentTime,.05);
+}
+function leaveHospital(){
+  if(stationSet.busy())return;
+  stationSet.quiet();divisionView=stationSet=null;
+  get('stationHud').hidden=true;document.body.classList.remove('insideDivision');
+  write(get('stationExit'),'Leave station');releaseControls();
+  player.add(avatar);releaseRider(avatar);
+  if(travel==='car'){
+    riderPose(avatar,currentSpec().style,1,-1,carModel);
+    pad.classList.add('driving');
+  }
+  followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+  persist();
+}
+for(const [i,key] of ['islandCare','viCare'].entries())get(key).onclick=()=>visitHospital(i);
+get('callEMS').onclick=()=>visitHospital(viDeck(player.position.x,player.position.z)?1:0,true);
+
 function stationEntrance(){
   if(travel!=='foot'||mode!=='free'||boarding||crossing||marinaJob.step||life.duty||fare||courseRide||
     desk.pending||changingPose()||onFloor()||spar||clinch||hands.move||!speech.hidden)return -1;
@@ -4760,6 +4820,7 @@ function showStation(inside,released=false){
 }
 function leaveDivision(car){
   if(!divisionView)return;
+  if(divisionView.hospital)return leaveHospital();
   if(divisionView.inspection)return endInspection(false);
   const {id:index,walkIn}=divisionView;stationSet.quiet();divisionView=null;
   releaseControls();get('stationHud').hidden=true;document.body.classList.remove('insideDivision');
@@ -4795,6 +4856,7 @@ function stationFrame(dt){
   const z=Number(heldKey('KeyS')||heldKey('ArrowDown'))-Number(heldKey('KeyW')||heldKey('ArrowUp'));
   const info=stationSet.frame(dt,x+stick.amount*Math.sin(stick.bearing),z-stick.amount*Math.cos(stick.bearing),
     stick.amount>.85||heldKey('ShiftLeft')||heldKey('ShiftRight'));
+  if(divisionView.hospital)get('stationExit').hidden=stationSet.busy();
   const button=get('stationAction');button.hidden=!info.action;
   write(button,(mobile?'':'E · ')+info.action);write(get('stationLine'),info.line);
   renderer.setRenderTarget(null);renderer.clear();renderer.render(stationSet.room,stationSet.lens);
@@ -5372,7 +5434,10 @@ function simulation(dt,poseDT=dt) {
   winded=energy<=.001||winded&&energy<.24;
   const health=condition(avatar);
   health.controlled=true;health.energy=energy;
+  const oldInjury=life.profile(driverId()).health.injury;
   advanceBody(health,dt,travel==='foot'&&!crossing?v.length():0);
+  life.recover(driverId(),health,dt,travel==='foot'?v.length():0);
+  if(health.hurt>=.4&&oldInjury<.4&&mode==='free')dispatchNotice('Injured · Map → Call ambulance',4);
   if(travel==='foot'&&!crossing&&!boarding)breathing(health);
   monitor.mark("otherSimulation");
   tickCoasting(dt);
@@ -5603,6 +5668,11 @@ function missionMap(){
   };
   const locked=!!life.duty||!!boarding||desk.pending>0||mode==='chase';
   for(const button of streetMap.querySelectorAll('.places button'))button.disabled=locked;
+  const care=life.profile(driverId()).health;
+  get('callEMS').hidden=!care.injury||care.treated;
+  for(const key of ['islandCare','viCare','callEMS'])get(key).disabled=!medicalAccess();
+  write(get('careStatus'),care.injury?'Recovery '+Math.round(100*(1-care.injury))+'% · ₦'+(care.transport+care.care)+' due':
+    care.transport+care.care?'Medical balance · ₦'+(care.transport+care.care):'Medical services');
   for(const [id,key] of ['visitCentral','visitPort'].entries()){
     get(key).disabled=locked||!!fare||!!courseRide||mode!=='free';
     write(get(key),divisions[id]+' Police'+(life.towTicket(id)?' · Impound':''));

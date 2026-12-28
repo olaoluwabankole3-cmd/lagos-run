@@ -8,7 +8,7 @@ function tailoring(name,blue,team){
   if(cloth.has(key))return cloth.get(key);
   const c=document.createElement('canvas');c.width=c.height=1024;
   const g=c.getContext('2d');
-  const base=team==='EMS'?'#087363':team?'#e6701e':blue?'#6898b4':'#242d39',edge=blue?'#92b2c7':'#3b4553';
+  const base=team==='DOCTOR'?'#e5edef':team==='NURSE'?'#298694':team==='EMS'?'#087363':team?'#e6701e':blue?'#6898b4':'#242d39',edge=blue?'#92b2c7':'#3b4553';
   function rect(x,y,w,h,fill){g.fillStyle=fill;g.fillRect(x,y,w,h);}
   function shape(points,fill){
     g.beginPath();points.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=fill;g.fill();
@@ -40,7 +40,7 @@ function tailoring(name,blue,team){
   rect(462,801,88,68,'#af9257');rect(470,810,72,50,'#1b2124');rect(504,831,43,8,'#bd9c53');
   for(let x of [224,357,651,797])rect(x,794,29,92,'#262e34');
   if(team){
-    for(const y of [495,644]){
+    for(const y of (team==='DOCTOR'||team==='NURSE')?[]:[495,644]){
       rect(0,y,1024,78,'#d5f13a');rect(0,y+15,1024,48,'#eaf1e1');
     }
     rect(293,94,440,127,'#172634');g.fillStyle='#ffffff';g.font='900 94px Arial';g.fillText(team,513,191,420);
@@ -67,7 +67,7 @@ function beret(actor,tomi){
 export function uniform(actor,role=0){
   const tomi=!Number.isInteger(actor.userData.citizen);
   const blue=role===0||role===3;
-  const team=role===6?'EMS':role===7?'RECOVERY':'';
+  const team=role===6?'EMS':role===7?'RECOVERY':role===8?'DOCTOR':role===9?'NURSE':'';
   const patch=tailoring(team||['OKAFOR','ADEYEMI','BELLO','UDOH','DANLADI','BALOGUN'][role%6],blue,team);
   actor.traverse(n=>{
     if(!n.isMesh||!n.material)return;
@@ -105,8 +105,8 @@ export function uniform(actor,role=0){
           if(y> .968 && y<1.024 && ax<.205 && pattern.z>.11)tint=vec3(.007);
           if(ax>.252 && ax<.309 && yTailor>1.402&&yTailor<1.444)
             tint=abs(ax-.28)<.013?vec3(.85):vec3(.006,.22,.107);
-          ${team?`if(!pants&&y>1.03&&y<1.55&&ax<.22)tint=linen;
-          if(sleeve)tint=${role===6?'vec3(.004,.16,.11)':'vec3(.85,.22,.018)'};
+          ${team?`if(!pants&&y>1.03&&y<1.55&&ax<.22)tint=pattern.z>.11?texture2D(sewn,vec2(.5+pattern.x/.76,(y-.86)/.76)).rgb:linen;
+          if(sleeve)tint=${role===8?'vec3(.85,.9,.93)':role===9?'vec3(.03,.22,.34)':role===6?'vec3(.004,.16,.11)':'vec3(.85,.22,.018)'};
           if(y>.35&&y<.397&&ax<.23)tint=vec3(.72,.81,.58);`:''}
           diffuseColor.rgb=tint*folds;}
         }
