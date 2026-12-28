@@ -194,6 +194,18 @@ export function compound({central,officer,car,shadow,click,world,daylight}){
     box(x,7.2,16.94,.1,.1,2,steel);
     box(x,7.13,15.92,.42,.12,.78,0xffefb4);
   }
+  // Continue the street beyond both shoulders of the vehicle inspection bay.
+  for(const side of [-1,1]){
+    for(let k=0;k<5;k++){
+      const x=side*21,z=3+k*3.6,h=6+(k%3)*2;
+      box(x,h/2,z,5,h,3.58,k%2?wall:brick);
+      for(let j=1;j<h;j+=3){
+        box(side*18.46,j+.56,z,.12,1.6,2.23,glass);
+        box(side*18.29,j+1.46,z,.51,.12,2.61,white);
+      }
+    }
+    box(side*15.4,.58,7.25,6.6,1.16,.3,wall);
+  }
   const pole=-booth*5.4;
   block(pole,-6,.09,.09,7,steel);
   const flag=new T.Mesh(new T.PlaneGeometry(2,1,24,2),new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true}));
@@ -223,8 +235,8 @@ export function compound({central,officer,car,shadow,click,world,daylight}){
     guardLight.intensity=dark?27:6;porch.intensity=dark?44:7;
     baked.material.opacity=.16+.42*light;
     finish(0xffefb4).emissive.setHex(0xffda83).multiplyScalar(dark?2:.3);
-    hero=actor;room.add(hero);hero.visible=true;hero.rotation.set(0,returning?Math.PI:0,0);
-    hero.position.set(returning?entry:0,0,returning?-6.55:10.7);
+    if(actor){hero=actor;room.add(hero);hero.visible=true;hero.rotation.set(0,returning?Math.PI:0,0);
+    hero.position.set(returning?entry:0,0,returning?-6.55:10.7);}
     time=pace=hold=progress=delay=expiry=0;opening=false;line='';
     walker.position.set(route[0][0],0,route[0][1]);next=1;pause=.6;
     left.position.x=right.position.x=0;front.visible=!returning;
@@ -330,5 +342,5 @@ export function compound({central,officer,car,shadow,click,world,daylight}){
       spot==='security'&&text!=='Check in at security'?text:outbound?(p.z>6.38?'Continue to the street':'Walk to the centre gate to leave'):p.z>6?'Approach the security checkpoint':
       'Reception '+(entry>0?'ahead to the right':'ahead to the left')+' · Street behind you'};
   }
-  return {room,lens,frame,enter,zone,interact,quiet};
+  return {room,lens,walker,frame,enter,zone,interact,quiet};
 }

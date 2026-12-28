@@ -38,8 +38,10 @@ window.checkResponse=()=>{
   // Isolate arrest range from traffic routing by placing a unit beside a stationary car.
   const unit=police[0];
   unit.car.position.copy(player.position).add(new T.Vector3(3*Math.cos(yaw),0,-3*Math.sin(yaw)));
-  unit.car.visible=true;unit.yaw=yaw;
+  unit.car.visible=true;unit.car.rotation.y=unit.yaw=yaw+Math.PI;
   tickFor(2);
+  check(unit.detail&&unit.driver.parent===scene&&mode==='chase','officer at the vehicle');
+  tickFor(5);
   check(mode==='caught'&&life.cash===Math.max(0,before-150),'arrest');
   return result;
 };

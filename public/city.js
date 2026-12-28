@@ -301,6 +301,44 @@ function cabin(group,paint,bus,gtd){
   group.userData.wheel=steering;
 }
 
+// All plate meshes on the same vehicle share one registration, even when
+// the garage replaces a low-detail shell with the downloaded body.
+export function setRegistration(car,id,style){
+  if(car.userData.registration===id)return;
+  car.userData.registration=id;
+  const texture=canvasTexture(256,80,g=>{
+    g.fillStyle='#f4f4e7';g.fillRect(0,0,256,80);
+    g.strokeStyle='#167147';g.lineWidth=5;g.strokeRect(3,3,250,74);
+    g.fillStyle='#167147';g.textAlign='center';g.font='bold 15px Arial';
+    g.fillText('LAGOS',128,19);
+    g.fillStyle='#18356c';g.font='bold 42px Arial';g.fillText(id,128,57,229);
+    g.fillStyle='#167147';g.font='bold 11px Arial';g.fillText('CENTRE OF EXCELLENCE',128,72);
+  });
+  const placed=new Set();
+  car.traverse(m=>{
+    if(m.material?.map!==plateTexture&&!m.userData.registrationFace)return;
+    if(m.userData.registrationFace)m.material.map.dispose();
+    m.userData.registrationFace=true;m.material.map=texture;
+    placed.add(Math.sign(m.position.z));
+    if(m.position.z<0)m.rotation.y=Math.PI;
+  });
+  const shell=car.getObjectByName('body');
+  for(const side of [-1,1]){
+    if(placed.has(side))continue;
+    const y=style==='bus'?.56:style==='supra'?.43:.61;
+    let z=side*(style==='bus'?2.57:2.22);
+    if(shell){
+      shell.updateWorldMatrix(true,false);
+      const origin=car.localToWorld(new T.Vector3(0,y,side*3.6));
+      const ray=new T.Raycaster(origin,new T.Vector3(0,0,-side).transformDirection(car.matrixWorld));
+      const hit=ray.intersectObject(shell,false)[0];
+      if(hit)z=car.worldToLocal(hit.point).z+side*.025;
+    }
+    const m=component(car,new T.MeshBasicMaterial({map:texture}),0,y,z,.47,.15,.022);
+    m.userData.registrationFace=true;if(side<0)m.rotation.y=Math.PI;
+  }
+}
+
 export function makeCar(color, style='car') {
   return fitGlazing(buildVehicle(color,style),style);
 }

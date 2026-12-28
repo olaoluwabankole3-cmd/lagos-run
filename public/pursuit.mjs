@@ -79,6 +79,8 @@ export function description(mode,label,outfit,velocity){
 }
 export function identified(report,actual,unseen,distance,air=false){
   if(!report||unseen<1.5)return true;
+  // When visual contact breaks, a confirmed registration outranks a paint match.
+  if(!air&&report.plate&&actual.plate&&distance<=35)return report.plate===actual.plate;
   if(report.mode===actual.mode&&report.label===actual.label)return true;
   // An aircraft can follow a switch it observed, but cannot identify a new driver.
   if(air)return false;

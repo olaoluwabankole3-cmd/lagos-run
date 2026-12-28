@@ -51,7 +51,7 @@ const files = new Map([
     const path='/visuals/'+shot+'-'+pass+'.jpg';
     return [path,['public'+path,'image/jpeg']];
   })),
-  ...['recovery.mjs','dead-air.mjs','air-scenes.js','crew.js','quay-stories.mjs','pursuit.mjs'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
+  ...['recovery.mjs','dead-air.mjs','air-scenes.js','crew.js','quay-stories.mjs','pursuit.mjs','inspection.mjs','inspection-view.js'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
   ['/monitor.mjs', ['public/monitor.mjs', 'text/javascript']],
   ['/render-budget.js', ['public/render-budget.js', 'text/javascript']],
   ['/models/actor-lod.bin', ['public/models/actor-lod.bin', 'application/octet-stream']],
@@ -189,6 +189,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/clinch.mp4','dist/clinch.mp4');
   await copyFile('docs/group.mp4','dist/group.mp4');
   await copyFile('docs/aftermath.mp4','dist/aftermath.mp4');
+  for(const shot of ['papers','search'])await copyFile('docs/inspection-'+shot+'.jpg','dist/inspection-'+shot+'.jpg');
   for(const shot of ['entry','reception','gate','interview','yard','central','central-desk','central-cells','broad-exterior','marina-exterior','broad-court','marina-court'])await copyFile('docs/station-'+shot+'.jpg','dist/station-'+shot+'.jpg');
   for(const shot of ['browse','cash','queue','shock','meal'])await copyFile('docs/shopping-'+shot+'.jpg','dist/shopping-'+shot+'.jpg');
   for(const shot of ['front','inside','dark'])await copyFile('docs/shop-'+shot+'.jpg','dist/shop-'+shot+'.jpg');

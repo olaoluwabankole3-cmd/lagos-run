@@ -572,3 +572,4 @@ body.insideDivision>:not(#stage,#stationHud,#cityTouch,dialog),body.insideDivisi
 #stationExit{top:max(12px,env(safe-area-inset-top))}
 #stationHud #stationAction{bottom:max(32px,env(safe-area-inset-bottom));background:#ffcb68;color:#0f231d}
 [data-car][data-hold]::after{content:attr(data-hold);display:block;color:#ffce79;font-size:12px}
+body.inspecting #cityTouch{display:none!important}
