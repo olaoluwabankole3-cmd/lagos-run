@@ -621,3 +621,13 @@ Visit during shared opening hours (09:00–18:00). At Quay Fresh, watch from the
 These are ambient routines. They do not spend the player's money, change owned shop stock or require the player to queue. Items follow the shopper’s wrist. The note changes hands at the counter, and the transaction is counted once. A nearby impact in a business pauses its routine. Customers and staff turn or brace, then return to the interrupted action. The routines use fixed shop routes and reserved kitchen seating. They do not choose arbitrary chairs or find a new path around someone blocking an aisle.
 
 Run npm test and serve the static build on port 3000. Run node tests/shopping-browser.mjs for repeated transactions, interruption, item tracking, head pose and seating checks. CAPTURE=1 saves staged in-engine stills in the parent directory. The review stills are separate from the offline game. Use the food, records, interiors and quay browser tests for player routes, purchases, interaction and reload coverage.
+
+## Phase 12.27 • Police divisions
+
+Choose Broad Street Police or Old Marina Police on the map in free roam. On foot, stand on the gold ring under either police marker and press E or tap Enter. Walk with WASD, arrows or the touch stick. E or the contextual button speaks to a staff member. Escape and Leave station return to the street.
+
+Reception grants a visitor pass for the empty cell. The neighbouring cell stays locked. The interview room has a sliding door. A custody release starts in the open cell. These are instanced interiors with a common layout. Outside simulation pauses during the visit.
+
+Driving a personal car at booking can send it to the local vehicle bay. Each division serves its oldest outstanding vehicle first. Up to five vehicles can be held at once, leaving a standard car for missions. Borrowed cars and bikes are excluded. Visit reception to verify ownership. The yard charges ₦50 for early pickup, waived after two real minutes from booking or by signing an ownership statement in Interview 01. Pickup uses the regular garage driving spawn. The game saves vehicle holds and paperwork with the island profile.
+
+Run npm test, then npm run build:static. Serve dist on localhost port 3000 and run node tests/station-browser.mjs. Set TOUCH=1 to check the mobile layout and controls in Chromium.

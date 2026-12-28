@@ -52,3 +52,31 @@ test('Recovery precedes surrender fine and release after expiry is free',()=>{
   assert.equal(a.load().cash,450);
   assert.equal(a.load().incident,null);
 });
+
+test('Impound requires correct station, ID and release before a single payment',()=>{
+  const a=account(500);
+  let life=a.load();
+  life.book(0,1,false,1,0,0);
+  assert.equal(life.heldCar(0).station,1);
+  assert.equal(life.verifyCar(0),false);
+  assert.equal(life.reclaim(1,0),false);
+  a.expire();life=a.load();life.discharge();
+  assert.equal(life.reclaim(1,0),false);
+  assert.equal(life.verifyCar(1),true);
+  assert.equal(a.load().reclaim(1,1),false);
+  assert.equal(a.load().reclaim(1,0),true);
+  assert.equal(a.load().reclaim(1,0),false);
+  assert.equal(a.load().cash,400);
+});
+test('Interview clearance allows recovery with no cash and survives reload',()=>{
+  const a=account(0);
+  a.load().book(1,2,true,0,0,5);
+  a.expire();a.load().discharge();
+  assert.equal(a.load().statement(0,5),false);
+  a.load().verifyCar(0);
+  assert.equal(a.load().reclaim(0,5),false);
+  assert.equal(a.load().statement(0,5),true);
+  assert.equal(a.load().reclaim(0,5),true);
+  assert.equal(a.load().cash,0);
+  assert.equal(a.load().heldCar(5),undefined);
+});

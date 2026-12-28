@@ -46,6 +46,15 @@ export function islandLife(storage,otherIncome=()=>0){
   data.story=readQuayStory(stored?.story,data.district.orders);
   data.air=readAir(stored?.air,data.story.stage==='done');
   if(data.district.suite.spawn)data.air.spawn=false;
+  // Keep one standard vehicle available for missions and failed pickups.
+  data.impounds=[];
+  for(const entry of Array.isArray(stored?.impounds)?stored.impounds:[]){
+    if(!Number.isInteger(entry?.car)||entry.car<0||entry.car>6||
+      (entry.car===2&&!data.registration)||![0,1].includes(entry.station)||
+      data.impounds.length>=5||data.impounds.some(t=>t.car===entry.car))continue;
+    data.impounds.push({car:entry.car,station:entry.station,verified:entry.verified===true,
+      until:Number.isSafeInteger(entry.until)?Math.min(entry.until,Date.now()+120000):0});
+  }
   const booking=stored?.custody;
   const holdSeconds=(level,surrender)=>(surrender?12:18)+level*6;
   data.custody=null;
@@ -67,13 +76,37 @@ export function islandLife(storage,otherIncome=()=>0){
     data.balance-=price;dirty=true;save();return true;
   }
   return {
+    heldCar(index){return data.impounds.find(t=>t.car===index);},
+    towTicket(station){return data.impounds.find(t=>t.station===station);},
+    verifyCar(station){
+      const ticket=this.towTicket(station);
+      if(!ticket)return false;
+      ticket.verified=true;dirty=true;save();return true;
+    },
+    statement(station,car){
+      const ticket=this.towTicket(station);
+      if(!ticket?.verified||ticket.car!==car||data.custody)return false;
+      ticket.until=0;dirty=true;save();return true;
+    },
+    reclaim(station,car){
+      const ticket=this.towTicket(station);
+      if(data.custody||!ticket||ticket.car!==car||!ticket.verified)return false;
+      const fee=ticket.until>Date.now()?50:0;
+      if(fee&&this.cash<fee)return false;
+      data.balance-=fee;data.impounds.splice(data.impounds.indexOf(ticket),1);
+      dirty=true;save();return true;
+    },
     get custody(){return data.custody;},
-    book(driver,level,surrender,station,seized=0){
+    book(driver,level,surrender,station,seized=0,car=null){
       if(data.custody)return data.custody;
       level=Math.max(1,Math.min(5,Math.round(level)||1));
       const fine=Math.min(Math.max(0,this.cash),level*(surrender?25:50));
       this.reputation(driver,-2);
       data.balance-=fine;
+      if(Number.isInteger(car)&&car>=0&&car<7&&(car!==2||data.registration)&&
+        data.impounds.length<5&&!this.heldCar(car)){
+        data.impounds.push({car,station,verified:false,until:Date.now()+120000});
+      }
       data.custody={level,surrender,station,fine,seized,until:Date.now()+1000*holdSeconds(level,surrender)};
       dirty=true;save();return data.custody;
     },
@@ -221,7 +254,7 @@ export function islandLife(storage,otherIncome=()=>0){
       return pay(200);
     },
     sell(){
-      if(!data.registration)return false;
+      if(!data.registration||this.heldCar(2))return false;
       data.registration=null;data.balance+=140;dirty=true;save();return true;
     },
     get linkPaid(){return data.linkPaid;},

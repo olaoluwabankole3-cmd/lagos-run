@@ -1,3 +1,4 @@
+import {divisionScene} from '/division.js';
 import {initiative,contactLoad,evasive,styles,recoilStep,fighter,begin,impact,tickFight,pose,facing} from './combat.mjs';
 import {condition,exert,reactToBlow,changeShirt,advanceBody,mobility,strike,clearCondition} from '/condition.mjs';
 import {cameraRig,overhead} from '/camera-rig.mjs';
@@ -1462,7 +1463,7 @@ function driveSweep(dt,style,isBoat){
 
 
 if(!document.body.hasAttribute('data-solo'))controllerLink('/input?role=game',message=>{
-  if(custodyView)return;
+  if(custodyView||divisionView)return;
   if(message.type==='input'&&controlsPaused())return;
   if (message.type==='input') {
     phone=message;
@@ -1960,12 +1961,17 @@ function refreshWorkshop(){
   get('registerCar').hidden=!!reg||!canRegister;
   get('registerCar').disabled=life.cash<200||mode!=='free'||!!life.duty||v.length()>.5;
   get('sellCar').hidden=!reg;
-  get('sellCar').disabled=!!life.duty||carIndex===2;
+  get('sellCar').disabled=!!life.duty||carIndex===2||!!life.heldCar(2);
   get('slotInfo').textContent=reg?(carIndex===2?'Select another car before selling':garage[2].name+' · 1/1 bay used'):
     canRegister?(v.length()>.5?'Stop to register':mode!=='free'?'Return to free roam':currentSpec().name+' · 0/1 bay used'):
     '1 open bay · Bring a street saloon or danfo to register it.';
   localServices(car,wear);
-  for(const button of garageDialog.querySelectorAll('[data-car]'))button.disabled=!!life.duty;
+  for(const button of garageDialog.querySelectorAll('[data-car]')){
+    const hold=life.heldCar(Number(button.dataset.car));
+    button.disabled=!!life.duty||!!hold;
+    if(hold)button.dataset.hold=divisions[hold.station]+' · Impounded';
+    else delete button.dataset.hold;
+  }
 }
 for(const action of ['repair','fill','tune'])get(action).onclick=()=>{
   if(action==='repair'&&!crashes.state(carModel))return;
@@ -1992,6 +1998,10 @@ function reset(atMarina=false,atTrial=false,resume=false) {
   readyBisi();
   resetCrashes();
   resetFleet();
+  if(life.heldCar(carIndex)){
+    const spare=garage.findIndex((spec,i)=>spec&&i!==2&&!life.heldCar(i));
+    travel='foot';parked.visible=false;setCar(spare);
+  }
   shots.forEach(({pulse})=>scene.remove(pulse));
   shots.length=0;
   lowerHands();endRound();hands=fighter();fightPad=false;
@@ -2184,8 +2194,8 @@ function updateRegister(dt){
     }
   }
 }
-function makeQuayOfficer(){
-  const a=(cast[4]??tomi??resident)?.userData.civilian?.({index:43})??makePerson({shirt:0x132541});
+function makeQuayOfficer(variant=0){
+  const a=(cast[[4,1,6,0,7,3][variant]??4]??tomi??resident)?.userData.civilian?.({index:43+variant})??makePerson({shirt:0x132541});
   const shadow=makeContactShadow(.94,1.22,.53);shadow.position.y=.026;a.add(shadow);
   uniform(a);
   scene.add(a);return a;
@@ -2195,11 +2205,24 @@ function uniform(a){
   const ctx=patch.getContext('2d');ctx.fillStyle='#142034';ctx.fillRect(0,0,256,80);
   ctx.fillStyle='#fff';ctx.font='bold 58px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',128,61);
   const mat=new T.MeshBasicMaterial({map:new T.CanvasTexture(patch)});
-  const vest=new T.Mesh(new T.BoxGeometry(.43,.42,.32),new T.MeshStandardMaterial({color:0x152239}));
+  const cloth=new T.MeshStandardMaterial({color:0x172432,roughness:.82});
+  const shell=new T.BoxGeometry(.434,.45,.411,6,4,6);
+  const verts=shell.attributes.position;
+  for(let i=0;i<verts.count;i++){
+    const x=verts.getX(i),z=verts.getZ(i),y=verts.getY(i);
+    verts.setX(i,x*(1-.19*(z/.206)**4+.18*y));
+    verts.setZ(i,z*(1-.17*(x/.217)**4));
+  }
+  shell.computeVertexNormals();
+  const vest=new T.Mesh(shell,cloth);
+  for(const side of [-1,1]){
+    const strap=new T.Mesh(new T.BoxGeometry(.072,.098,.26),cloth);
+    strap.position.set(side*.133,.224,0);vest.add(strap);
+  }
   vest.position.y=1.27;a.add(vest);
   for(const sign of [-1,1]){
     const label=new T.Mesh(new T.PlaneGeometry(.34,.106),mat);
-    label.position.set(0,.065,sign*.162);label.rotation.y=sign<0?Math.PI:0;vest.add(label);
+    label.position.set(0,.065,sign*.208);label.rotation.y=sign<0?Math.PI:0;vest.add(label);
   }
   a.userData.patrolVest=vest;
 }
@@ -3357,6 +3380,8 @@ function shopSwitch(){
 }
 function talk() {
   if(boarding||crossing||district.dialog.open)return;
+  const point=stationEntrance();
+  if(point!==-1)return visitDivision(point,false,true);
   if(fare)return;
   const circuit=shopSwitch();
   if(circuit){
@@ -3441,7 +3466,7 @@ get('closeGarage').onclick=()=>garageDialog.close();
 for(const button of garageDialog.querySelectorAll('[data-car]')) {
   button.onclick=async()=>{
     const index=Number(button.dataset.car),spec=garage[index];
-    if(!spec)return;
+    if(!spec||life.heldCar(index))return;
     if(!fleetReady(spec.style)&&['range','g63','car','bus'].includes(spec.style)){
       const label=button.innerHTML;
       button.disabled=true;button.textContent='Loading '+spec.name+'…';
@@ -3499,7 +3524,7 @@ get('visitMotorbike').onclick=()=>{streetMap.close();reset(true);visitMotorbikeP
 let lastViewTap=null;
 stage.addEventListener('contextmenu',event=>event.preventDefault());
 stage.addEventListener('pointerdown',event=>{
-  if(!active||orbitDrag||clockDialog.open||controlsPaused())return;
+  if(divisionView||!active||orbitDrag||clockDialog.open||controlsPaused())return;
   if(photoMode||event.button===2||event.pointerType==='touch') {
     orbitDrag={pointer:event.pointerId,x:event.clientX,y:event.clientY,distance:0,start:event.timeStamp};
     stage.setPointerCapture(event.pointerId);
@@ -3705,6 +3730,14 @@ const movesByKey={Digit5:'spar',KeyN:'grab',Digit4:'style',KeyK:'jab',KeyO:'dodg
 const driveKeys = new Set(['Digit6','KeyU',...Object.keys(movesByKey),'KeyH','KeyJ','KeyM','KeyG','KeyF','KeyE','KeyP','KeyT','KeyV','ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyR','KeyX','KeyZ','KeyC','KeyL']);
 if(impactTrial)driveKeys.add('KeyN');
 addEventListener('keydown',e=>{
+  if(divisionView){
+    if(controlsPaused())return;
+    e.preventDefault();
+    if(!e.repeat&&e.code==='KeyE')stationAction();
+    else if(e.code==='Escape')leaveDivision();
+    else keys.add(e.code);
+    return;
+  }
   if(custodyView){
     if(e.code==='KeyB'&&!e.repeat)discharge(true);
     return;
@@ -4413,7 +4446,103 @@ function dismount(u){
   return true;
 }
 // Shared booking-room set, loaded only when an arrest reaches custody.
+let divisionView=null,stationSet=null;
+function stationEntrance(){
+  if(travel!=='foot'||mode!=='free'||boarding||crossing||marinaJob.step||life.duty||fare||courseRide||
+    desk.pending||changingPose()||onFloor()||spar||clinch||hands.move||!speech.hidden)return -1;
+  return stationDoors.findIndex(p=>p.distanceToSquared(player.position)<2.1**2);
+}
+const yardModels=new Map();
+function visitDivision(id,released=false,walkIn=false){
+  if(divisionView||custodyView||(!released&&(mode!=='free'||life.duty||desk.pending||boarding||crossing||fare||courseRide)))return;
+  streetMap.close();releaseControls();
+  if(walkIn){
+    v.set(0,0,0);resetFootMotion();lowerHands();setTask(avatar,null,0);
+  }else reset(true);
+  stationSet??=divisionScene({officer:makeQuayOfficer,
+    visitor:i=>(cast[i===2?2:5]??tomi??resident)?.userData.civilian?.({index:29+i})??makePerson({}),
+    shadow:(w=1,d=1.14)=>makeContactShadow(w,d,.54),life,garage,click:soundHit,
+    vehicle:i=>{
+      const {style,color}=garage[i];
+      if(!yardModels.has(style))yardModels.set(style,makeCar(color,style));
+      const model=yardModels.get(style);finishBody(model,life.car(i).finish,color);
+      return model;
+    }});
+  divisionView={id,walkIn};
+  stationSet.enter(id,divisions[id],avatar,released);
+  get('stationTitle').textContent=divisions[id]+' Division';
+  get('stationHud').hidden=false;document.body.classList.add('insideDivision');
+  pad.classList.remove('driving');write(get('stickLabel'),'Move');
+  radio.play(audioContext,false);audioRoad?.update(null,false,false);
+  if(engineGain)engineGain.gain.setTargetAtTime(0,audioContext.currentTime,.05);
+}
+function leaveDivision(car){
+  if(!divisionView)return;
+  const {id:index,walkIn}=divisionView;stationSet.quiet();divisionView=null;
+  releaseControls();get('stationHud').hidden=true;document.body.classList.remove('insideDivision');
+  avatar.removeFromParent();setTask(avatar,null,0);
+  if(walkIn&&car==null){
+    mountAvatarOnFoot();resetFootMotion();lookYaw=lookPitch=0;
+    followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+    persist();return;
+  }
+  reset(true);
+  if(car!=null){
+    setCar(car);reset();dispatchNotice(garage[car].name+' · Released to you',3);
+  }else{
+    const base=index?marina:spawn;
+    const outside=footSpaceIsFree(stationDoors[index].x,stationDoors[index].z,stationDoors[index].y)?stationDoors[index]:nearestLanding(stationDoors[index]);
+    if(outside)player.position.copy(outside);
+    yaw=base.yaw;player.rotation.y=yaw;
+    followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+    dispatchNotice(divisions[index]+' · Lagos Island',2);
+  }
+  persist();
+}
+function stationAction(){
+  if(!divisionView)return;
+  const result=stationSet.interact();
+  if(result?.leave)leaveDivision(result.car);
+}
+function stationFrame(dt){
+  const x=Number(heldKey('KeyD')||heldKey('ArrowRight'))-Number(heldKey('KeyA')||heldKey('ArrowLeft'));
+  const z=Number(heldKey('KeyS')||heldKey('ArrowDown'))-Number(heldKey('KeyW')||heldKey('ArrowUp'));
+  const info=stationSet.frame(dt,x+stick.amount*Math.sin(stick.bearing),z-stick.amount*Math.cos(stick.bearing),
+    stick.amount>.85||heldKey('ShiftLeft')||heldKey('ShiftRight'));
+  const button=get('stationAction');button.hidden=!info.action;
+  write(button,(mobile?'':'E · ')+info.action);write(get('stationLine'),info.line);
+  renderer.setRenderTarget(null);renderer.clear();renderer.render(stationSet.room,stationSet.lens);
+}
+get('stationExit').onclick=()=>leaveDivision();
+get('stationAction').onclick=stationAction;
+for(const [id,key] of ['visitCentral','visitPort'].entries())get(key).onclick=()=>visitDivision(id);
+
 const divisions=['Broad Street','Old Marina'];
+// Curbside wayfinding for players approaching the division on foot.
+const stationDoors=[spawn,marina].map((base,id)=>{
+  let p;
+  for(const ahead of [9,12,7,-8,-12,5]){
+    for(const side of [5.2,-5.2,4.2,-4.2,3.2,-3.2]){
+      const q=broadPoint(base,ahead,side);
+      if(blocked(q.x,q.z,.76)||touchesCycle(q.x,q.z,.8,0))continue;
+      p=q;break;
+    }
+    if(p)break;
+  }
+  p??=broadPoint(base,2,0);p.y=groundHeight(p.x,p.z);
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#132d33';ctx.fillRect(0,0,512,128);
+  ctx.fillStyle='#ffd779';ctx.fillRect(0,0,10,128);
+  ctx.textAlign='center';ctx.font='bold 39px Arial';ctx.fillText('POLICE',256,49);
+  ctx.fillStyle='white';ctx.font='bold 32px Arial';ctx.fillText(divisions[id].toUpperCase()+' DIVISION',256,100);
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  const sign=new T.Sprite(new T.SpriteMaterial({map}));
+  sign.position.copy(p);sign.position.y+=2.49;sign.scale.set(2.8,.7,1);
+  const ring=new T.Mesh(new T.RingGeometry(.83,.91,36),new T.MeshBasicMaterial({color:0xffcb68,side:T.DoubleSide}));
+  ring.position.copy(p);ring.position.y+=.05;ring.rotation.x=-Math.PI/2;
+  scene.add(sign,ring);return p;
+});
 let bookingRoom=null,custodyView=null;
 function buildBookingRoom(){
   const room=new T.Scene(),lens=new T.PerspectiveCamera(44,1,.035,35);
@@ -4519,13 +4648,7 @@ function custodyFrame(dt){
     avatar.removeFromParent();custodyView=null;
     releaseControls();
     document.body.classList.remove('inCustody');get('booking').hidden=true;
-    reset(true);
-    const base=c.record.station?marina:spawn;
-    const target=nearestLanding(new T.Vector3(base.x,0,base.z));
-    if(target)player.position.copy(target);
-    yaw=base.yaw;player.rotation.y=yaw;
-    followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
-    dispatchNotice('Released · '+divisions[c.record.station],3);persist();return;
+    visitDivision(c.record.station,true);persist();return;
   }
   const bail=get('postBail');
   write(get('custodyStatus'),c.exit?'Released':waiting?'Detention · '+life.remaining+'s to release':t<2.6?'Being handcuffed':'Booking');
@@ -4568,7 +4691,7 @@ function custodyFrame(dt){
 function endPursuit(surrender){
   if(mode!=='chase')return;
   const p=player.position,dist=b=>Math.hypot(p.x-b.x,p.z-b.z);
-  life.book(driverId(),heat,surrender,Number(dist(marina)<dist(spawn)),closeReport(true));
+  life.book(driverId(),heat,surrender,Number(dist(marina)<dist(spawn)),closeReport(true),travel==='car'&&!borrowed?carIndex:null);
   stopChase();persist();showCustody();
 }
 function pursuit(dt,pos) {
@@ -5108,6 +5231,10 @@ function missionMap(){
   };
   const locked=!!life.duty||!!boarding||desk.pending>0||mode==='chase';
   for(const button of streetMap.querySelectorAll('.places button'))button.disabled=locked;
+  for(const [id,key] of ['visitCentral','visitPort'].entries()){
+    get(key).disabled=locked||!!fare||!!courseRide||mode!=='free';
+    write(get(key),divisions[id]+' Police'+(life.towTicket(id)?' · Impound':''));
+  }
 }
 function storyDestination(){
   if(mode==='safeHouse')return safeHouse;
@@ -5767,6 +5894,11 @@ function hud() {
     write(use,onFoot?(nearby?.record?.occupied?'Take over':nearby&&isRoadCar(nearby.type)?'Enter':nearby&&cycleSpecs[nearby.type]?'Mount':'Board'):courseResult==='missed'?'Retry':'Exit');
     if(!speech.hidden&&!canCollect)write(get('touchTalk'),'Close');
   }
+  const stationId=stationEntrance();
+  if(stationId!==-1){
+    get('touchTalk').hidden=false;write(get('touchTalk'),'Enter');
+    write(get('actionHint'),(mobile?'':'E · ')+'Enter '+divisions[stationId]+' Division');
+  }
   const wear=travel==='car'?crashes.state(carModel):travel==='boat'?crashes.state(vessel.model):null;
   const status=get('condition');
   status.hidden=!wear;
@@ -5961,6 +6093,7 @@ function runFrame(time) {
     trialDevice.update(time,playing);
   }
   if(stopped){resolution.reset();accumulator=0;requestAnimationFrame(frame);return;}
+  if(divisionView){stationFrame(dt);requestAnimationFrame(frame);return;}
   if(custodyView){custodyFrame(dt);requestAnimationFrame(frame);return;}
   if(active&&!controls.open&&!district.dialog.open&&!photoMode&&!clockDialog.open&&!pairing.open&&!streetMap.open&&!garageDialog.open) {
     save.minute=dayMinute(save.minute+dt*timeScale/60);
@@ -6223,6 +6356,7 @@ const party=crewClient({scene,player,leads:[tomi,tare],indices,cycling,
   identity:()=>({name:save.playerName,lead:driverId(),travel:(crossing?.flight||crossing?.shuttle)?'foot':crossing?.rail?'foot':crossing?'ferry':travel,yaw})});
 function collectVI(site){
   const x=site.x+10,z=568,spec=garage[site.car];
+  if(life.heldCar(site.car))return 'Vehicle held at '+divisions[life.heldCar(site.car).station]+' Division.';
   if(dispatchLocksCar()||life.duty||boarding||travel!=='foot'||mode!=='free')return 'Finish your active job first.';
   const visible=parked.visible;
   parked.visible=false;
