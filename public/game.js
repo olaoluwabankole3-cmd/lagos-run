@@ -1,3 +1,4 @@
+import {compound} from '/compound.js';
 import {uniform} from '/uniform.js';
 import {divisionScene} from '/division.js';
 import {initiative,contactLoad,evasive,styles,recoilStep,fighter,begin,impact,tickFight,pose,facing} from './combat.mjs';
@@ -4417,7 +4418,7 @@ function dismount(u){
   dispatchNotice('Officer on foot · “Stop there!”',1.5);
   return true;
 }
-// Shared booking-room set, loaded only when an arrest reaches custody.
+const compounds=[];
 const layouts=[];
 let divisionView=null,stationSet=null;
 function stationEntrance(){
@@ -4432,6 +4433,27 @@ function visitDivision(id,released=false,walkIn=false){
   if(walkIn){
     v.set(0,0,0);resetFootMotion();lowerHands();setTask(avatar,null,0);
   }else reset(true);
+  divisionView={id,walkIn};
+  showStation(released,released);
+  get('stationHud').hidden=false;document.body.classList.add('insideDivision');
+  pad.classList.remove('driving');write(get('stickLabel'),'Move');
+  radio.play(audioContext,false);audioRoad?.update(null,false,false);
+  if(engineGain)engineGain.gain.setTargetAtTime(0,audioContext.currentTime,.05);
+}
+function showStation(inside,released=false){
+  const {id}=divisionView;
+  const returning=divisionView.inside===true;
+  if(divisionView.inside!=null)stationSet.quiet();
+  divisionView.inside=inside;
+  releaseControls();
+  get('stationTitle').textContent=divisions[id]+(inside?' Division':' · Checkpoint');
+  if(!inside){
+    stationSet=compounds[id]??=compound({central:id===0,officer:makeQuayOfficer,
+      car:makeCar(0xd7d8d1,'police'),shadow:makeContactShadow,click:soundHit,world:scene,
+      daylight:()=>coast.sunlight.value});
+    stationSet.enter(avatar,returning);
+    return;
+  }
   stationSet=layouts[id]??=divisionScene({central:id===0,officer:makeQuayOfficer,
     visitor:i=>(cast[i===2?2:5]??tomi??resident)?.userData.civilian?.({index:29+i})??makePerson({}),
     shadow:(w=1,d=1.14)=>makeContactShadow(w,d,.54),life,garage,click:soundHit,
@@ -4441,13 +4463,7 @@ function visitDivision(id,released=false,walkIn=false){
       const model=yardModels.get(style);finishBody(model,life.car(i).finish,color);
       return model;
     }});
-  divisionView={id,walkIn};
   stationSet.enter(id,divisions[id],avatar,released);
-  get('stationTitle').textContent=divisions[id]+' Division';
-  get('stationHud').hidden=false;document.body.classList.add('insideDivision');
-  pad.classList.remove('driving');write(get('stickLabel'),'Move');
-  radio.play(audioContext,false);audioRoad?.update(null,false,false);
-  if(engineGain)engineGain.gain.setTargetAtTime(0,audioContext.currentTime,.05);
 }
 function leaveDivision(car){
   if(!divisionView)return;
@@ -4475,6 +4491,8 @@ function leaveDivision(car){
 function stationAction(){
   if(!divisionView)return;
   const result=stationSet.interact();
+  if(result?.inside)return showStation(true);
+  if(result?.leave&&divisionView.inside&&result.car==null)return showStation(false);
   if(result?.leave)leaveDivision(result.car);
 }
 function stationFrame(dt){

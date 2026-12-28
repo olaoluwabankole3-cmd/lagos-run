@@ -99,6 +99,7 @@ const files = new Map([
   ['/shop-life.js', ['public/shop-life.js', 'text/javascript']],
   ['/uniform.js', ['public/uniform.js','text/javascript']],
   ...['white_plaster_02', 'wood_table_001', 'brick_wall_005', 'interior_tiles', 'brown_floor_tiles'].map(name=>['/'+name+'.jpg',['public/'+name+'.jpg','image/jpeg']]),
+  ['/compound.js', ['public/compound.js','text/javascript']],
   ['/division.js', ['public/division.js', 'text/javascript']],
   ['/interiors.js', ['public/interiors.js', 'text/javascript']],
   ['/quay.js', ['public/quay.js', 'text/javascript']],
@@ -188,7 +189,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/clinch.mp4','dist/clinch.mp4');
   await copyFile('docs/group.mp4','dist/group.mp4');
   await copyFile('docs/aftermath.mp4','dist/aftermath.mp4');
-  for(const shot of ['entry','reception','gate','interview','yard','central','central-desk','central-cells'])await copyFile('docs/station-'+shot+'.jpg','dist/station-'+shot+'.jpg');
+  for(const shot of ['entry','reception','gate','interview','yard','central','central-desk','central-cells','broad-exterior','marina-exterior','broad-court','marina-court'])await copyFile('docs/station-'+shot+'.jpg','dist/station-'+shot+'.jpg');
   for(const shot of ['browse','cash','queue','shock','meal'])await copyFile('docs/shopping-'+shot+'.jpg','dist/shopping-'+shot+'.jpg');
   for(const shot of ['front','inside','dark'])await copyFile('docs/shop-'+shot+'.jpg','dist/shop-'+shot+'.jpg');
   await copyFile('docs/props.mp4','dist/props.mp4');

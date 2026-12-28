@@ -48,6 +48,31 @@ try{
    });
    return ready;
  });
+ async function checkpoint(name,x){
+   const walk=(dz,n)=>page.evaluate(([dz,n])=>window.walkStation(0,dz,n),[dz,n]);
+   await shot(name+'-exterior');
+   assert.ok((await walk(-1,53))[2]>6.38);
+   assert.equal((await check())[0],'security');
+   if(process.env.TOUCH)await page.locator('#stationAction').tap();
+   else await page.keyboard.press('e');
+   await walk(0,94);
+   assert.ok((await walk(-1,8))[2]<6.38);
+   await walk(0,110);
+   assert.ok((await walk(1,10))[2]>6.38);
+   await walk(-1,75);
+   await check();await shot(name+'-court');
+   assert.equal((await check(x,-6.63,true))[0],x>0?'':'reception');
+   await check(0,5.65,true);
+   assert.equal((await check())[0],'lobby');
+   await check(0,3.8);
+   await shot(name+'-return');
+   assert.ok((await walk(-1,37))[2]<6.38);
+   assert.equal((await check(null,null,true))[0],'security');
+   await walk(0,90);
+   assert.ok((await walk(-1,28))[2]>7);
+   await check(x,-6.63,true);
+ }
+ await checkpoint('marina',2.35);
  await shot('entry');
  if(process.env.TOUCH){
    const stick=page.locator('#moveStick');
@@ -71,6 +96,9 @@ try{
  await page.keyboard.press('Escape');
  await page.keyboard.press('e');
  assert.equal(await page.evaluate(()=>!document.getElementById('stationHud').hidden),true);
+ await page.keyboard.press('Escape');
+ await page.keyboard.press('m');await page.locator('#visitCentral').click({timeout:6000});
+ await check();await checkpoint('broad',-1.8);
  await page.keyboard.press('Escape');
  const booking=await page.evaluate(()=>window.arrest());console.log(booking);
  assert.equal(booking[2],0);

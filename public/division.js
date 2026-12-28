@@ -3,11 +3,11 @@ import {exchange} from '/face.mjs';
 import {setTask} from '/daily.js';
 
 const surfaces=new Map();
-function surface(name){
+export function surface(name){
   if(!surfaces.has(name)){
     const base=document.createElement('canvas');base.width=base.height=2;
     const ctx=base.getContext('2d');
-    ctx.fillStyle=({brick_wall_005:'#9b6451',wood_table_001:'#825138',white_plaster_02:'#eeeae0',
+    ctx.fillStyle=({'road-color':'#79746f',brick_wall_005:'#9b6451',wood_table_001:'#825138',white_plaster_02:'#eeeae0',
       interior_tiles:'#dfdbcc',brown_floor_tiles:'#bb9074'})[name];
     ctx.fillRect(0,0,2,2);
     const map=new T.Texture(base);map.needsUpdate=true;
