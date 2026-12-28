@@ -3,12 +3,12 @@ import * as T from '/three.module.js';
 // Tailoring coordinates in metres, reconstructed from the two rest-pose atlases.
 // Keeping them before skinning makes stitching move with shoulders and hips.
 const cloth=new Map();
-function tailoring(name,blue){
+function tailoring(name,blue,team){
   const key=name+blue;
   if(cloth.has(key))return cloth.get(key);
   const c=document.createElement('canvas');c.width=c.height=1024;
   const g=c.getContext('2d');
-  const base=blue?'#6898b4':'#242d39',edge=blue?'#92b2c7':'#3b4553';
+  const base=team==='EMS'?'#087363':team?'#e6701e':blue?'#6898b4':'#242d39',edge=blue?'#92b2c7':'#3b4553';
   function rect(x,y,w,h,fill){g.fillStyle=fill;g.fillRect(x,y,w,h);}
   function shape(points,fill){
     g.beginPath();points.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=fill;g.fill();
@@ -34,11 +34,17 @@ function tailoring(name,blue){
   }
   rect(304,248,166,46,'#0d1825');rect(563,248,156,46,'#0d1825');
   g.fillStyle='#ffffff';g.font='bold 29px sans-serif';g.textAlign='center';
-  g.fillText(name,387,281,155);g.fillText('POLICE',641,281,141);
+  g.fillText(name,387,281,155);g.fillText(team||'POLICE',641,281,141);
   rect(0,824,1024,200,'#1b2029');
   rect(0,798,1024,80,'#111418');rect(0,804,1024,4,'#404045');
   rect(462,801,88,68,'#af9257');rect(470,810,72,50,'#1b2124');rect(504,831,43,8,'#bd9c53');
   for(let x of [224,357,651,797])rect(x,794,29,92,'#262e34');
+  if(team){
+    for(const y of [495,644]){
+      rect(0,y,1024,78,'#d5f13a');rect(0,y+15,1024,48,'#eaf1e1');
+    }
+    rect(293,94,440,127,'#172634');g.fillStyle='#ffffff';g.font='900 94px Arial';g.fillText(team,513,191,420);
+  }
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;cloth.set(key,tex);return tex;
 }
 function beret(actor,tomi){
@@ -61,7 +67,8 @@ function beret(actor,tomi){
 export function uniform(actor,role=0){
   const tomi=!Number.isInteger(actor.userData.citizen);
   const blue=role===0||role===3;
-  const patch=tailoring(['OKAFOR','ADEYEMI','BELLO','UDOH','DANLADI','BALOGUN'][role%6],blue);
+  const team=role===6?'EMS':role===7?'RECOVERY':'';
+  const patch=tailoring(team||['OKAFOR','ADEYEMI','BELLO','UDOH','DANLADI','BALOGUN'][role%6],blue,team);
   actor.traverse(n=>{
     if(!n.isMesh||!n.material)return;
     const m=n.material;
@@ -69,7 +76,7 @@ export function uniform(actor,role=0){
     if(!/Lagos citizen|work shirt/i.test(m.name))return;
     const shader=m.onBeforeCompile;
     const key=m.customProgramCacheKey();
-    m.customProgramCacheKey=()=>key+'-police-'+tomi+blue;
+    m.customProgramCacheKey=()=>key+'-police-'+tomi+blue+team;
     m.onBeforeCompile=function(s,r){
       shader.call(this,s,r);
       s.uniforms.sewn={value:patch};
@@ -98,11 +105,14 @@ export function uniform(actor,role=0){
           if(y> .968 && y<1.024 && ax<.205 && pattern.z>.11)tint=vec3(.007);
           if(ax>.252 && ax<.309 && yTailor>1.402&&yTailor<1.444)
             tint=abs(ax-.28)<.013?vec3(.85):vec3(.006,.22,.107);
+          ${team?`if(!pants&&y>1.03&&y<1.55&&ax<.22)tint=linen;
+          if(sleeve)tint=${role===6?'vec3(.004,.16,.11)':'vec3(.85,.22,.018)'};
+          if(y>.35&&y<.397&&ax<.23)tint=vec3(.72,.81,.58);`:''}
           diffuseColor.rgb=tint*folds;}
         }
       `);
     };
     m.needsUpdate=true;
   });
-  beret(actor,tomi);
+  if(!team)beret(actor,tomi);
 }

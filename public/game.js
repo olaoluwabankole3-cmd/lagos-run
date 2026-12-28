@@ -1,3 +1,5 @@
+import {severity,dispatch as dispatchAid,advance as advanceAid,diversion,roadsideFix} from '/incident.mjs';
+import {responseVehicle} from '/response.js';
 import {registration,screening} from '/inspection.mjs';
 import {inspectVehicle,roadside} from '/inspection-view.js';
 import {setRegistration} from '/city.js';
@@ -701,7 +703,8 @@ function driverView(record,dt){
     const dx=player.position.x-centre.x,dz=player.position.z-centre.z;
     const along=-dx*box.s-dz*box.c,side=dx*box.c-dz*box.s;
     const bypass=travel==='car'&&v.length()<.3&&along>-6&&along<14&&side<-.85&&side>-2.15;
-    const desired=clear?-.8:bypass?1.55:0;
+    const detour=incidents.size?diversionFor(record,centre):0;
+    const desired=detour|| (clear?-.8:bypass?1.55:0);
     const next=record.shift+T.MathUtils.clamp(desired-record.shift,-dt*1.3,dt*1.3);
     if(next!==record.shift){
       const test=routePose(record,record.travel);
@@ -722,6 +725,7 @@ function driverView(record,dt){
     if(speed<.5)stationaryGap=Math.min(stationaryGap,ahead(box,other));
     observe(other,1.24+extra,'queue');
   }
+  if(truck?.root.visible)watch(truck.root,"gtd");
   for(const r of traffic)watch(r.car,r.style,r.actualSpeed);
   for(const unit of police)watch(unit.car,'police',unit.actualSpeed);
   if(travel==='car')watch(player,currentSpec().style,v.length());
@@ -730,6 +734,7 @@ function driverView(record,dt){
     if(Math.abs(p.y-record.car.position.y)>1.4)return;
     observe({x:p.x,z:p.z,w:.34,l:.34,c:box.c,s:box.s},1.05,'pedestrian');
   }
+  if(responder?.visible)pedestrian(responder.position);
   if(travel==='foot')pedestrian(player.position);
   for(const p of crowd)if(!p.riding&&Math.abs(p.avatar.position.x-box.x)<35)pedestrian(p.avatar.position);
   for(const r of cycles)watch(r===cycle?player:r.model,r.style);
@@ -959,7 +964,7 @@ function resetFleet(){
     const {car,driver,space}=record;
     scene.add(car);
     car.visible=false;
-    record.releaseAt=0;record.taken=false;record.stationary=!!space;record.actualSpeed=0;record.stopAt=null;
+    record.recoverAt=0;record.releaseAt=0;record.taken=false;record.stationary=!!space;record.actualSpeed=0;record.stopAt=null;
     record.shift=record.delay=record.hornAfter=0;record.dwell=record.held=null;
     if(record.service){
       record.nextStop=record.stopTravel=busStops[0];car.userData.door(1,0);
@@ -1017,7 +1022,18 @@ function advanceTraffic(dt){
   const tick=Math.round(worldTime/dt);
   for(let i=0;i<traffic.length;i++){
     const record=traffic[i];
-    if(record.stationary||record===boarding?.record||coasting.has(record.car)){
+    // Return a recovered traffic slot only when its route is out of view.
+    if(record.recoverAt&&worldTime>=record.recoverAt){
+      record.recoverAt=worldTime+5;
+      const pose=routePose(record,record.travel);
+      if(Math.hypot(pose.x-player.position.x,pose.z-player.position.z)>110){
+        record.stationary=false;
+        if(moveTraffic(record,0)){
+          record.recoverAt=0;crashes.repair(record.car);record.releaseAt=worldTime+1;
+        }else record.stationary=true;
+      }
+    }
+    if(incidents.has(record)||record.stationary||record===boarding?.record||coasting.has(record.car)){
       record.pendingTime=0;
       continue;
     }
@@ -1100,6 +1116,7 @@ function touchesCycle(x,z,radius,height=0) {
   });
 }
 function touchesCar(x,z,radius) {
+  if(truck?.root.visible&&circleTouches(carAt(truck.root,"gtd"),x,z,radius))return true;
   if(parked.visible&&circleTouches(carAt(parked,garage[carIndex].style),x,z,radius)) return true;
   if(travel==='car'&&circleTouches(carAt(player,currentSpec().style),x,z,radius)) return true;
   return traffic.some(record=>record.car.visible&&carNear(record.car,x,z,radius)&&circleTouches(carAt(record.car,record.style),x,z,radius))||
@@ -1109,6 +1126,7 @@ function touchesPeople(box,height=0) {
   return people().some(({avatar:person,reacting})=>!reacting&&Math.abs(person.position.y-height)<1.5&&circleTouches(box,person.position.x,person.position.z,person.scale.x*pedestrianRadius));
 }
 function carSpaceIsFree(box,model,height=0,ignorePeople=false,live=false) {
+  if(truck?.root.visible&&truck.root!==model&&Math.abs(truck.root.position.y-height)<1.5&&footprintsOverlap(box,carAt(truck.root,'gtd')))return false;
   if(!ignorePeople&&touchesPeople(box,height)) return false;
   if(cycles.some(record=>{
     const target=record===cycle?player:record.model;
@@ -1284,8 +1302,193 @@ function separateBody(pos,s){
   for(const r of police)push(r.car,'police');
 }
 const coasting=new Map();
+const incidents=new Map(),fleetAid=new Map();
+let attending=null,truck=null,responder=null,disabledTime=0;
+function reportImpact(body,delta){
+  const record=traffic.find(r=>r.car===body);
+  if(!record?.occupied||record===boarding?.record||record.service||record.stationary||impactTrial)return;
+  const kind=severity(delta,engineFailed(crashes.state(body)));
+  if(!kind)return;
+  const existing=incidents.get(record);
+  if(existing&&(!existing.waiting||existing.delta>=delta))return;
+  incidents.set(record,{record,delta,waiting:true,...dispatchAid(kind,weather.wetness)});
+  record.actualSpeed=0;body.userData.driveArt(0,0,0,1);
+}
+function clearAid(){
+  if(truck)truck.root.visible=false;
+  if(responder)responder.visible=false;
+  truck=attending=null;
+}
+function resetAid(){
+  for(const r of incidents.keys()){
+    r.car.rotation.x=0;r.car.position.y=groundHeight(r.car.position.x,r.car.position.z);
+    r.car.userData.door?.(-1,0);
+  }
+  clearAid();incidents.clear();disabledTime=0;
+}
+function diversionFor(r,centre){
+  for(const other of incidents.keys()){
+    if(other.route!==r.route||other===r)continue;
+    const p=other.car.position,c=Math.cos(centre.yaw),s=Math.sin(centre.yaw);
+    const along=q=>(centre.x-q.x)*s+(centre.z-q.z)*c;
+    const side=q=>(q.x-centre.x)*c-(q.z-centre.z)*s;
+    const d=along(p);
+    if(d< -6||d>24)continue;
+    const conflict=q=>along(q)>-4&&along(q)<40&&Math.abs(side(q)+2.7)<2.2;
+    const busy=traffic.some(a=>a!==r&&a.car.visible&&conflict(a.car.position))||
+      police.some(a=>a.car.visible&&conflict(a.car.position))||conflict(player.position);
+    return diversion(d,side(p),busy,r.shift);
+  }
+  return 0;
+}
+function alertAid(text){
+  if(attending.origin.distanceToSquared(player.position)<85**2)dispatchNotice(text,3);
+}
+function emergencyTone(){
+  if(audioContext?.state!=='running'||!audioRoad)return;
+  const c=audioContext,t=c.currentTime,o=c.createOscillator(),g=c.createGain();
+  const level=.085/(1+player.position.distanceTo(truck.root.position)*.09);
+  o.frequency.setValueAtTime(620,t);o.frequency.exponentialRampToValueAtTime(1040,t+.43);
+  o.frequency.exponentialRampToValueAtTime(620,t+.9);
+  g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(level,t+.06);
+  g.gain.linearRampToValueAtTime(0,t+.9);o.connect(g).connect(audioRoad.exterior);o.start(t);o.stop(t+.91);
+}
+function updateAid(dt){
+  const disabled=travel==='car'&&!boarding&&!impactTrial&&engineFailed(crashes.state(carModel))&&v.length()<.35;
+  disabledTime=disabled?disabledTime+dt:0;
+  if(attending?.personal&&(!disabled||attending.model!==carModel||player.position.distanceTo(attending.origin)>1)){
+    clearAid();disabledTime=0;
+  }
+  if(!attending){
+    if(!incidents.size&&disabledTime<=3)return;
+    const next=[...incidents.values()].find(j=>!coasting.has(j.record.car));
+    if(next&&disabledTime<=3)attending=next;
+    else if(disabledTime>3)attending={personal:true,model:carModel,...dispatchAid('assist',weather.wetness)};
+    else return;
+    const j=attending,car=j.personal?player:j.record.car;
+    j.waiting=false;j.origin=car.position.clone();j.yaw=car.rotation.y;
+    j.offset=(d,side=0)=>new T.Vector3(side,0,-d).applyAxisAngle(new T.Vector3(0,1,0),j.yaw).add(j.origin);
+    const door=j.offset(0,-1.55);
+    j.side=blocked(door.x,door.z,.32)?1:-1;
+    alertAid(j.kind==='medical'?'Driver injured · Ambulance dispatched':j.kind==='tow'?'Lane blocked · Recovery dispatched':'Roadside assistance dispatched');
+  }
+  const j=attending,r=j.record,car=r?.car??player,driver=r?.driver;
+  if(coasting.has(car)){
+    j.origin.copy(car.position);return;
+  }
+  const step=advanceAid(j,dt);
+  if(!step){
+    if(j.kind==='assist'){
+      const wear=crashes.state(j.model??car);
+      if(wear)roadsideFix(wear);
+      if(r)r.releaseAt=worldTime+.8;
+      alertAid('Roadside repair complete · Drive carefully');
+    }else{
+      car.visible=false;car.rotation.x=0;r.stationary=true;r.recoverAt=worldTime+90;
+      if(driver.parent!==car){car.add(driver);riderPose(driver,r.style,1,-1,car)}
+      alertAid('Wreck removed · Lane open');
+    }
+    incidents.delete(r);clearAid();return;
+  }
+  const {unit,phase,ease,u}=step,med=unit==='medical',tow=unit==='tow';
+  const start=j.last!==phase;
+  j.last=phase;
+  if(driver&&j.kind==='medical'&&driver.parent===car){
+    driver.rotation.x=-.31+.02*Math.sin(worldTime*3);
+    driver.rotation.z=.16;
+  }
+  if(phase==='dispatch'){
+    if(truck)truck.root.visible=false;
+    truck=null;return;
+  }
+  if(!truck){
+    if(!fleetAid.has(med))fleetAid.set(med,responseVehicle(scene,med));
+    truck=fleetAid.get(med);truck.fork.visible=tow;
+    truck.root.rotation.y=j.yaw+(med?Math.PI:0);
+    j.range=0;j.distance=6.2;j.siren=0;
+    // Reserve the unobstructed stretch in front of the wreck. In a tight alley
+    // the crew finishes the last metres on foot.
+    for(let d=6.2;d<=31;d+=.75){
+      if(!clearPath(d))break;
+      j.range=d-6.2;j.distance=d;
+    }
+    truck.root.visible=j.distance>6.2;
+  }
+  function clearPath(d){
+    const p=j.offset(d),b=vehicleFootprint(p.x,p.z,j.yaw,'gtd');
+    return Math.abs(groundHeight(p.x,p.z)-p.y)<.75&&carSpaceIsFree(b,truck.root,p.y)&&
+      !streetContact(b,{x:0,z:0})&&footprintProbes(b,(x,z)=>!blocked(x,z,.1));
+  }
+  const dist=6.2+j.range*(phase==='arrive'?(1-u)**2:phase==='depart'?ease:0);
+  const old=j.distance;
+  if(truck.root.visible&&Math.abs(dist-old)>.00001&&!clearPath(dist)){
+    j.wait=(j.wait||0)+dt;
+    if(j.wait<6){j.t=Math.max(0,j.t-dt);truck.update(worldTime,0);return}
+    truck.root.visible=false;
+  }else j.wait=0;
+  j.distance=dist;truck.root.position.copy(j.offset(dist));
+  truck.update(worldTime,(dist-old)*(med?-1:1));
+  if(med&&phase==='arrive'&&truck.root.visible&&(j.siren-=dt)<=0){emergencyTone();j.siren=.95}
+  const side=j.side;
+  if(!truck.crew){
+    truck.crew=(tomi??resident)?.userData.civilian?.({index:med?77:78})??makePerson({shirt:0x249889});
+    uniform(truck.crew,med?6:7);
+    scene.add(truck.crew);
+  }
+  responder=truck.crew;
+  responder.visible=['approach','work','return'].includes(phase);
+  if(responder.visible){
+    const end=med?.15:2.45;
+    const d=end+(6.2-end)*(phase==='approach'?1-ease:phase==='return'?ease:0);
+    responder.position.copy(j.offset(d,side*(med?1.95:1.45)));
+    responder.rotation.set(phase==='work'?-.24+.05*Math.sin(worldTime*5):0,
+      j.yaw+(phase==='work'?side*Math.PI/2:phase==='approach'?Math.PI:0),0);
+    responder.userData.animate?.(worldTime,phase==='work'?0:1.65,dt,phase==='work'?'Idle':'Walk');
+  }
+  if(phase==='work'){
+    const target=j.offset(med?.08:2.53,side*(med?1.35:1.02));
+    target.y+=med?1.32:.89;
+    const grip=Math.min(1,u*6,(1-u)*6);
+    for(const sign of [-1,1]){
+      const point=target.clone();point.z+=sign*.13;point.y+=.055*Math.sin(worldTime*4+sign);
+      reachFor(responder,sign,point,grip);
+    }
+  }
+  if(phase==='work'&&start)alertAid(med?'Paramedic treating driver':tow?'Securing vehicle for recovery':'Mechanic checking engine');
+  if(med){
+    if(phase==='work'){
+      car.userData.door?.(side,Math.min(1,u*5));
+      if(u>.25){
+        if(driver.parent===car){
+          riderPose(driver,r.style,Math.max(0,1-(u-.25)*5),side,car,0,1);
+          if(u<.45)return;
+          releaseRider(driver);scene.add(driver);
+        }
+        driver.visible=true;driver.position.copy(j.offset(0,side*1.38));
+        driver.rotation.set(-.25,j.yaw,.13);
+        driver.userData.animate?.(worldTime,0,dt,'Idle');
+      }
+    }
+    if(phase==='return'){
+      car.userData.door?.(side,Math.max(0,1-u*5));
+      driver.position.copy(j.offset(6.2*ease,side*1.33));
+      driver.rotation.set(-.18,j.yaw,.08+.05*Math.sin(worldTime*6));
+      driver.userData.animate?.(worldTime,1.2,dt,'Walk');
+    }
+    if(phase==='depart'){driver.visible=false;if(start)alertAid('Driver transported · Recovery en route')}
+  }
+  if(tow){
+    const lift=phase==='work'?ease:phase==='return'||phase==='depart'?1:0;
+    truck.fork.rotation.x=-.21*lift;
+    car.rotation.x=.105*lift;
+    car.position.copy(j.offset(truck.root.visible?dist-6.2:0));car.position.y+=.2*lift;
+    car.userData.driveArt(dt,phase==='depart'?(dist-old)/dt:0,0,0);
+  }
+}
+
 let spin=0,lastCrash=-10;
 function resetCrashes(){
+  resetAid();
   drift.reset();shoreTime=-1;
   settleCar();
   for(const rig of [tomi,tare,avatar,...people().map(p=>p.avatar)])if(rig)clearCondition(rig);
@@ -1378,6 +1581,10 @@ function otherBody(box,who,height){
     }
   }
   let hit;
+  if(truck?.root.visible&&Math.abs(truck.root.position.y-height)<1.5){
+    const contact=boxContact(box,carAt(truck.root,'gtd'));
+    if(contact)return {...contact,kind:'metal'};
+  }
   if(travel==='car')hit=inspect(player,carModel,currentSpec().style);
   if(hit){hit.velocity=v;return hit;}
   if(parked.visible&&(hit=inspect(parked,homeCar,garage[carIndex].style)))return hit;
@@ -1391,6 +1598,7 @@ function impulseOther(hit,result,sourceMass){
   if(body===player){v.x=otherVelocity.x;v.z=otherVelocity.z;}
   else coasting.set(body,{v:otherVelocity,style,mesh,rest:0});
   crashes.damage(mesh,shape,{...hit,nx:-hit.nx,nz:-hit.nz},result.damageKJ*sourceMass/mass);
+  reportImpact(body,Math.hypot(result.ix,result.iz)/mass);
 }
 function tickCoasting(dt){
   for(const [body,s] of coasting){
@@ -3061,6 +3269,7 @@ function exchangeVehicle(){
   if(together&&(bisi.reacting||bisi.avatar.position.distanceTo(body.position)>8))return boardingHint('Bisi is too far away · R to retry');
   if(entering&&car&&!record&&dispatchLocksCar())return boardingHint('Collect the dispatch papers first');
   if(!entering&&car&&!linkDeck(player.position.x,player.position.z)&&!onBridge(player.position.x,player.position.z)&&inWater(player.position.x,player.position.z))return;
+  if(entering&&incidents.has(record))return boardingHint('Emergency crews need access');
   if(entering&&record?.dwell)return boardingHint('Let the passenger finish boarding');
   const occupied=entering&&car&&record?.occupied;
   const frame=new T.Group();
@@ -5167,6 +5376,7 @@ function simulation(dt,poseDT=dt) {
   if(travel==='foot'&&!crossing&&!boarding)breathing(health);
   monitor.mark("otherSimulation");
   tickCoasting(dt);
+  updateAid(dt);
   reactions.update(dt,worldTime);
   crashes.update(dt,travel==='car'?vehicleFootprint(player.position.x,player.position.z,yaw,currentSpec().style):null,v,player.position.y);
   monitor.mark("physics");
@@ -5975,6 +6185,8 @@ function hud() {
   document.body.classList.toggle("pursuitActive",mode==="chase");
   for(const {car} of police) if(car.visible) dot(car.position.x,car.position.z,mode==='chase'?'#ff775c':'#72caff',3.1);
   if(mode==='chase'&&wanted.s.stage==='search')dot(lastSeen.x,lastSeen.z,'#ffcf68',4);
+  for(const r of incidents.keys())dot(r.car.position.x,r.car.position.z,'#ff8437',4);
+  if(truck?.root.visible)dot(truck.root.position.x,truck.root.position.z,'#75ebf4',3.5);
   if(blockade)dot(blockade.x,blockade.z,blockade.ready?'#ff3434':'#f7bd48',5);
   for(const u of police)if(u.detail&&u.driver.parent===scene)dot(u.driver.position.x,u.driver.position.z,'#ff995b',2.6);
   if(quayOfficer?.visible)dot(quayOfficer.position.x,quayOfficer.position.z,'#ff775c',3);
@@ -6365,7 +6577,7 @@ function runFrame(time) {
   const clearFog=(crossing?.flight||crossing?.shuttle)?.0026:compact?1.76/far:software?.0047:.0033;
 
   for(const group of [traffic,police])for(const r of group){
-    if(r.occupied&&r.driver&&boarding?.record!==r)r.driver.visible=r.car.visible&&r.car.position.distanceToSquared(player.position)<(compact?22:software?27:53)**2;
+    if(r.occupied&&r.driver&&r.driver.parent===r.car&&boarding?.record!==r)r.driver.visible=r.car.visible&&r.car.position.distanceToSquared(player.position)<(compact?22:software?27:53)**2;
   }
   footShadow.visible=travel==='foot'&&!leadFall.reacting&&!boarding&&!crossing?.flight&&!crossing?.shuttle;
   if(footShadow.visible) {
