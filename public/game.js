@@ -1,3 +1,4 @@
+import {uniform} from '/uniform.js';
 import {divisionScene} from '/division.js';
 import {initiative,contactLoad,evasive,styles,recoilStep,fighter,begin,impact,tickFight,pose,facing} from './combat.mjs';
 import {condition,exert,reactToBlow,changeShirt,advanceBody,mobility,strike,clearCondition} from '/condition.mjs';
@@ -812,6 +813,7 @@ function equipDriver(record,index){
   if(record.space)return;
   const actor=(tomi??tare)?.userData.civilian({index:index+23})??makePerson({shirt:0x557066,skin:0x805433});
   record.driver=actor;
+  if(record.style==='police')uniform(actor,2+index%4);
   record.occupied=true;
   record.car.add(actor);
   riderPose(actor,record.style,1,-1,record.car);
@@ -2195,36 +2197,10 @@ function updateRegister(dt){
   }
 }
 function makeQuayOfficer(variant=0){
-  const a=(cast[[4,1,6,0,7,3][variant]??4]??tomi??resident)?.userData.civilian?.({index:43+variant})??makePerson({shirt:0x132541});
+  const a=((variant===1?tomi:cast[variant===5?0:variant===4?7:4])??tomi??resident)?.userData.civilian?.({index:43+variant})??makePerson({shirt:0x132541});
   const shadow=makeContactShadow(.94,1.22,.53);shadow.position.y=.026;a.add(shadow);
-  uniform(a);
+  if(variant!==4)uniform(a,variant);
   scene.add(a);return a;
-}
-function uniform(a){
-  const patch=document.createElement('canvas');patch.width=256;patch.height=80;
-  const ctx=patch.getContext('2d');ctx.fillStyle='#142034';ctx.fillRect(0,0,256,80);
-  ctx.fillStyle='#fff';ctx.font='bold 58px sans-serif';ctx.textAlign='center';ctx.fillText('POLICE',128,61);
-  const mat=new T.MeshBasicMaterial({map:new T.CanvasTexture(patch)});
-  const cloth=new T.MeshStandardMaterial({color:0x172432,roughness:.82});
-  const shell=new T.BoxGeometry(.434,.45,.411,6,4,6);
-  const verts=shell.attributes.position;
-  for(let i=0;i<verts.count;i++){
-    const x=verts.getX(i),z=verts.getZ(i),y=verts.getY(i);
-    verts.setX(i,x*(1-.19*(z/.206)**4+.18*y));
-    verts.setZ(i,z*(1-.17*(x/.217)**4));
-  }
-  shell.computeVertexNormals();
-  const vest=new T.Mesh(shell,cloth);
-  for(const side of [-1,1]){
-    const strap=new T.Mesh(new T.BoxGeometry(.072,.098,.26),cloth);
-    strap.position.set(side*.133,.224,0);vest.add(strap);
-  }
-  vest.position.y=1.27;a.add(vest);
-  for(const sign of [-1,1]){
-    const label=new T.Mesh(new T.PlaneGeometry(.34,.106),mat);
-    label.position.set(0,.065,sign*.208);label.rotation.y=sign<0?Math.PI:0;vest.add(label);
-  }
-  a.userData.patrolVest=vest;
 }
 function footResponse(dt,pos){
   const e=robbery;
@@ -4376,7 +4352,6 @@ function recallOfficer(u){
   const a=u.driver;
   u.car.userData.door?.(-1,0);
   u.car.add(a);releaseRider(a);
-  a.userData.patrolVest.visible=false;
   riderPose(a,'police',1,-1,u.car);
   a.visible=false;u.occupied=true;u.detail=null;u.sight=false;
 }
@@ -4393,7 +4368,6 @@ function stepOfficer(u,dt,pos,scan,actual){
     car.userData.door?.(-1,0);
     scene.add(a);releaseRider(a);
     a.position.copy(d.exit);a.rotation.y=u.yaw-1.37;
-    a.userData.patrolVest.visible=true;
     soundHit(280,.17,.16);
   }
   const p=a.position,gap=p.distanceTo(pos);
@@ -4438,14 +4412,13 @@ function dismount(u){
   u.detail={time:0,exit,seen:false,speed:0,pose:0,side:police.indexOf(u)%2?1:-1};
   u.actualSpeed=0;u.sight=false;u.occupied=false;
   u.driver.visible=true;
-  if(!u.driver.userData.patrolVest)uniform(u.driver);
-  u.driver.userData.patrolVest.visible=false;
   u.car.userData.driveArt(0,0,0,1);
   soundHit(610,.09,.19);
   dispatchNotice('Officer on foot · “Stop there!”',1.5);
   return true;
 }
 // Shared booking-room set, loaded only when an arrest reaches custody.
+const layouts=[];
 let divisionView=null,stationSet=null;
 function stationEntrance(){
   if(travel!=='foot'||mode!=='free'||boarding||crossing||marinaJob.step||life.duty||fare||courseRide||
@@ -4459,7 +4432,7 @@ function visitDivision(id,released=false,walkIn=false){
   if(walkIn){
     v.set(0,0,0);resetFootMotion();lowerHands();setTask(avatar,null,0);
   }else reset(true);
-  stationSet??=divisionScene({officer:makeQuayOfficer,
+  stationSet=layouts[id]??=divisionScene({central:id===0,officer:makeQuayOfficer,
     visitor:i=>(cast[i===2?2:5]??tomi??resident)?.userData.civilian?.({index:29+i})??makePerson({}),
     shadow:(w=1,d=1.14)=>makeContactShadow(w,d,.54),life,garage,click:soundHit,
     vehicle:i=>{

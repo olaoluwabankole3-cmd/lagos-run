@@ -22,6 +22,7 @@ window.setup=()=>{
     for(let i=0;i<n;i++)stationSet.frame(.05,dx,dz,false);
     return avatar.position.toArray();
   };
+  window.currentRoom=()=>stationSet.room;
   window.shot=()=>{for(let j=0;j<18;j++)stationSet.frame(.05,0,0,false);stationFrame(.05);return renderer.domElement.toDataURL('image/jpeg',.92).split(',')[1]};
   window.arrest=()=>{
     reset();chase(2);endPursuit(true);
@@ -39,7 +40,15 @@ try{
  const check=async(...args)=>{const result=await page.evaluate(a=>window.check(...a),args);console.log(result);return result};
  async function shot(id){if(process.env.CAPTURE)await writeFile('../station-'+id+'.jpg',Buffer.from(await page.evaluate(()=>window.shot()),'base64'))}
  await page.keyboard.press('m');await page.locator('#visitPort').click({timeout:6000});
- await check();await shot('entry');
+ await check();
+ if(process.env.CAPTURE)await page.waitForFunction(()=>{
+   let ready=true;
+   window.currentRoom().traverse(o=>{
+     if(o.material?.bumpMap?.image?.width<=2)ready=false;
+   });
+   return ready;
+ });
+ await shot('entry');
  if(process.env.TOUCH){
    const stick=page.locator('#moveStick');
    await stick.waitFor({state:'visible',timeout:3000});
@@ -67,7 +76,14 @@ try{
  assert.equal(booking[2],0);
  console.log(await page.evaluate(()=>window.release()));
  await check(6.7,3,true);await shot('yard');
- await check(-4.5,3,true);await check(1.4,-3.9,true);await check(1.4,-3.9,true);
+ await check(0,5);await shot('central');
+ await check(.85,3.65,true);await shot('central-desk');
+ assert.equal((await check(-1.95,-1,true))[0],'gate');
+ assert.ok((await page.evaluate(()=>window.walkStation(0,-1,16)))[2]>-2);
+ await check(-1.95,-1,true);await shot('central-cells');
+ assert.ok((await page.evaluate(()=>window.walkStation(0,-1,28)))[2]<-2.5);
+ await check(-6.3,-.7);assert.ok((await page.evaluate(()=>window.walkStation(0,-1,33)))[2]<-3);
+ await check(-6.1,-3.9,true);await check(-6.1,-3.9,true);
  const out=await check(6.7,3,true);
  assert.deepEqual(out.slice(0,3),['free','car',0]);
  assert.equal(out[3],booking[3]-booking[0]);

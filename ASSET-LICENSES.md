@@ -46,3 +46,13 @@ The sunset illustration was generated for Lagos Run. Anton is distributed under 
 ## Phase 12.12 audio
 
 The dialogue in public/ambience/voices.mp3 was synthesized for Lagos Run with ElevenLabs v4 using seven Nigerian English library voices. The script and cue times are indexed in public/street-voices.js. The six ambient and thunder clips are original generated effects from OpenAI Sound, edited and compressed for the browser. These are simulations of the intended places. The separate review mix is docs/city-sound.mp3.
+
+## Station interior photography
+
+Poly Haven diffuse maps (CC0), recompressed for browser use.
+
+- https://polyhaven.com/a/white_plaster_02
+- https://polyhaven.com/a/wood_table_001
+- https://polyhaven.com/a/brick_wall_005
+- https://polyhaven.com/a/interior_tiles
+- https://polyhaven.com/a/brown_floor_tiles
