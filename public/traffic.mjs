@@ -122,3 +122,15 @@ export function walkerStride(distanceSq,mind,speaking){
   if(speaking||mind.think===0||mind.activity==='dodge'||mind.activity==='flee'||distanceSq<18*18)return 1;
   return distanceSq<45*45?3:distanceSq<100*100?10:16;
 }
+
+// Leave the junction clear until the full vehicle fits beyond the far stop line.
+export function blockedExit(route,travel,length,stationaryGap){
+  const at=travel%(route.distance*2);
+  let stop=Infinity;
+  for(const {arm,at:centre} of route.lights??[]){
+    const gap=centre-at-arm.line-length;
+    if(gap<-.05||gap>20||stationaryGap<=gap)continue;
+    if(stationaryGap<gap+2*(arm.line+length)+1.24)stop=Math.min(stop,Math.max(0,gap));
+  }
+  return stop;
+}

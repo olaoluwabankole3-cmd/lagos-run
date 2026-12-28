@@ -573,3 +573,13 @@ body.insideDivision>:not(#stage,#stationHud,#cityTouch,dialog),body.insideDivisi
 #stationHud #stationAction{bottom:max(32px,env(safe-area-inset-bottom));background:#ffcb68;color:#0f231d}
 [data-car][data-hold]::after{content:attr(data-hold);display:block;color:#ffce79;font-size:12px}
 body.inspecting #cityTouch{display:none!important}
+#roadLaw{font-size:12px;color:#fff7e8;background:#0b2022db;padding:4px 7px;border-radius:4px;font-variant-numeric:tabular-nums}
+#roadLaw[data-light=amber]{color:#ffd26d}
+#roadLaw[data-light=red]{color:#ff9882}
+#roadLaw[data-light=green]{color:#98f2ae}
+#tickets{margin:0 0 12px;color:#ffdc91;font-size:13px}
+#tickets summary{cursor:pointer;padding:9px 0}
+#ticketRows>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #ffffff30;color:#fff8e7}
+#ticketRows button{padding:9px 12px;white-space:nowrap;background:#ffcf73;border-radius:5px;color:#152528}
+#ticketRows button:disabled{opacity:.5}
+@media(max-height:480px){#roadLaw{font-size:10px;padding:2px 4px}}

@@ -1,5 +1,5 @@
 import * as T from '/three.module.js';
-import {viSites,viLand,clubOpen} from './victoria.mjs';
+import {viSites,viLand,clubOpen,viLight} from './victoria.mjs';
 import {makeCar} from './city.js';
 
 export function buildVictoria(scene,section,solid,origin,person){
@@ -30,8 +30,11 @@ export function buildVictoria(scene,section,solid,origin,person){
      const a=x-s*7,z=580+s*9.6;
      wall(a,z,.22,.22,4,ink,'metal');
      b(a,4.4,z,.49,1.36,.74,ink);
-     const lamp=strip(a-.26*s,4.4,z,.1,.44,.46,0x44ff88);
-     signals.push({lamp,x});
+     b(x-s*2.7,.578,580+s*4.51,.21,.014,8.67,ivory);
+     for(const [n,color] of ['red','amber','green'].entries()){
+       const lamp=strip(a-.26*s,4.82-.42*n,z,.1,.31,.34,0x19212a);
+       signals.push({lamp,x,color});
+     }
      for(let i=0;i<6;i++)b(x,.57,580+s*(15+i*8),.14,.02,4,ivory);
    }
  }
@@ -105,9 +108,9 @@ export function buildVictoria(scene,section,solid,origin,person){
    for(const a of staff){a.visible=a.position.distanceToSquared(p)<34**2;if(a.visible)a.userData.animate?.(time,0,0);}
    for(const a of cars)a.visible=a.position.distanceToSquared(p)<50**2;
    for(const a of lamps)a.visible=a.position.distanceToSquared(p)<12**2;
-   for(const {lamp,x} of signals){
+   for(const {lamp,x,color} of signals){
      lamp.visible=lamp.position.distanceToSquared(p)<140**2;
-     lamp.material.color.setHex((time+(x>0?10:0))%22<6?0xff2510:0x36ff89);
+     lamp.material.color.setHex(viLight(x,time)===color?({red:0xff2510,amber:0xffaf00,green:0x36ff89})[color]:0x19212a);
    }
    panels.forEach((a,i)=>{
      a.visible=clubOpen(minute)&&a.position.distanceToSquared(p)<65**2;

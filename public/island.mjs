@@ -4,6 +4,7 @@ import {payRide} from './ikeja.mjs';
 import {airAction,readAir,runLimit} from './dead-air.mjs';
 import {actAtQuay,readQuayStory,recordCatch} from './quay-stories.mjs';
 import {districtState,trade,shopTick} from './quay.mjs';
+import {offences} from './traffic-law.mjs';
 const key='lagos-run:island:1';
 export const stations=['Radio off','Marina Sound 96.3','Island Nights 101.5'];
 export const finishes=[
@@ -30,6 +31,9 @@ export function islandLife(storage,otherIncome=()=>0){
     registration:['car','bus'].includes(stored?.registration?.style)&&Number.isInteger(stored.registration.color)?
       {style:stored.registration.style,color:stored.registration.color&0xffffff}:null,
     cars:Array.from({length:7},(_,i)=>vehicle(i))};
+  data.tickets=(Array.isArray(stored?.tickets)?stored.tickets:[]).filter(t=>
+    t&&Object.hasOwn(offences,t.kind)&&typeof t.place==='string'&&typeof t.plate==='string'&&
+    typeof t.details==='string'&&Number.isSafeInteger(t.fee)&&t.fee>0&&t.fee<=500);
   const amounts={mart:145,records:185,kitchen:105,cloth:165,bank:320};
   const record=data.incidents={active:null,shops:{}};
   for(const id of Object.keys(amounts)){
@@ -76,6 +80,16 @@ export function islandLife(storage,otherIncome=()=>0){
     data.balance-=price;dirty=true;save();return true;
   }
   return {
+    get tickets(){return data.tickets},
+    cite({kind,plate,place,details=''}){
+      const fee=offences[kind][1];
+      data.tickets.push({kind,plate,place,details,fee});dirty=true;save();return fee;
+    },
+    payTicket(ticket){
+      const i=data.tickets.indexOf(ticket);
+      if(i<0||this.cash<ticket.fee)return false;
+      data.balance-=ticket.fee;data.tickets.splice(i,1);dirty=true;save();return true;
+    },
     heldCar(index){return data.impounds.find(t=>t.car===index);},
     towTicket(station){return data.impounds.find(t=>t.station===station);},
     verifyCar(station){

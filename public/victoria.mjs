@@ -55,11 +55,15 @@ export function viPose(travel){
  return {x:-18+s*(Math.min(t,164)-82+4*Math.sin(a)),z:580+s*4*Math.cos(a),yaw:(back?Math.PI/2:-Math.PI/2)+a};
 }
 // A pedestrian phase alternates between the two crossings.
-export function viGap(travel,time){
+export function viLight(x,time){
+ const phase=(time+(x>0?10:0))%22;
+ return phase<6?'red':phase<19?'green':'amber';
+}
+export function viGap(travel,time,speed=0,length=2.3){
  const half=viLap/2,back=travel%viLap>=half,t=travel%half;
  for(const x of (back?[11,-47]:[-47,11])){
-   const stop=(back?64-x:x+100)-5;
-   if(t<=stop&&(time+(x>0?10:0))%22<6)return stop-t;
+   const gap=(back?64-x:x+100)-2.7-length-t,color=viLight(x,time);
+   if(gap>=-.001&&(color==='red'||color==='amber'&&speed*speed<=8*gap))return Math.max(0,gap);
  }
  return Infinity;
 }

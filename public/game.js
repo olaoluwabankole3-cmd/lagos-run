@@ -28,7 +28,8 @@ import {mainlandLand,mainlandDeck,mainlandSites,towns,markets,flats,stopsML,rail
 import {viLand,viDeck,viSites,viPose,viLap,viGap} from './victoria.mjs';
 import {ikoyiLand,ikoyiSites,ikoyiDeck,marinaAccess,ikoyiTrafficPose,ikoyiLap} from './lekki.mjs';
 import {venueAt} from './lekki.mjs';
-import {panelLookup,scheduledStep,trafficStride,crossroads,ahead,bayOffset,movePace,signalGap} from '/traffic.mjs';
+import {panelLookup,scheduledStep,trafficStride,crossroads,ahead,bayOffset,movePace,signalGap,blockedExit} from '/traffic.mjs';
+import {trafficLaw,controlledRoads,offences} from '/traffic-law.mjs';
 import {buildLights,buildStop} from '/signals.js';
 import {streetMemory,recollection,smallTalk,giveRoutine,resetMind,witness,greeting,onDuty,streetLine} from '/neighbours.mjs';
 import {crewClient} from '/crew.js';
@@ -683,7 +684,8 @@ function reactToHorn(source){
 }
 function driverView(record,dt){
   const box=carAt(record.car,record.style),bus=record.style==='bus';
-  const light=signalGap(record.route,record.travel,worldTime,record.actualSpeed,box.l);
+  const light=record.route.vi?viGap(record.travel,worldTime,record.actualSpeed,box.l):
+    signalGap(record.route,record.travel,worldTime,record.actualSpeed,box.l);
   let gap=Math.min(light,(record.stopAt??Infinity)-record.travel,(record.stopTravel??Infinity)-record.travel);
   let reason=gap===light?'signal':'stop';
   // Within the wide section of Broad Street, pass a bus pulled into its bay.
@@ -712,13 +714,17 @@ function driverView(record,dt){
     const d=ahead(box,other);
     if(d-buffer<gap){gap=Math.max(0,d-buffer);reason=type}
   }
-  function watch(body,style){
+  let stationaryGap=Infinity;
+  function watch(body,style,speed=0){
     if(body===record.car||!body.visible||!carNear(body,box.x,box.z,35)||Math.abs(body.position.y-record.car.position.y)>1.45)return;
-    observe(carAt(body,style),1.24,'queue');
+    const extra=Math.max(0,(record.actualSpeed||0)-2)*(.24+weather.wetness*.18);
+    const other=carAt(body,style);
+    if(speed<.5)stationaryGap=Math.min(stationaryGap,ahead(box,other));
+    observe(other,1.24+extra,'queue');
   }
-  for(const r of traffic)watch(r.car,r.style);
-  for(const unit of police)watch(unit.car,'police');
-  if(travel==='car')watch(player,currentSpec().style);
+  for(const r of traffic)watch(r.car,r.style,r.actualSpeed);
+  for(const unit of police)watch(unit.car,'police',unit.actualSpeed);
+  if(travel==='car')watch(player,currentSpec().style,v.length());
   if(parked.visible)watch(parked,garage[carIndex].style);
   function pedestrian(p){
     if(Math.abs(p.y-record.car.position.y)>1.4)return;
@@ -727,7 +733,14 @@ function driverView(record,dt){
   if(travel==='foot')pedestrian(player.position);
   for(const p of crowd)if(!p.riding&&Math.abs(p.avatar.position.x-box.x)<35)pedestrian(p.avatar.position);
   for(const r of cycles)watch(r===cycle?player:r.model,r.style);
+  if(reason==='queue'&&Number.isFinite(stationaryGap)){
+    const stop=blockedExit(record.route,record.travel,box.l,stationaryGap);
+    if(stop<gap){gap=stop;reason='signal'}
+  }
+  // A stopped driver takes a moment to react when the way clears.
+  if(record.held==='signal'&&gap>1&&record.actualSpeed<.1)record.releaseAt=worldTime+(bus?.59:.36);
   record.held=gap<.5?reason:null;
+  if(record.releaseAt>worldTime&&gap>1)return 0;
   record.delay=record.held==='pedestrian'||record.held==='queue'&&light>16?record.delay+dt:0;
   if(record.delay>2.5&&worldTime>record.hornAfter){honk(record);record.hornAfter=worldTime+9}
   return Math.max(0,gap);
@@ -756,6 +769,10 @@ const junctions=crossroads(nodes,roads,[...new Set(traffic.map(r=>r.route))]);
 const changeLights=buildLights(scene,junctions);
 changeLights(0);
 const serviceBus=traffic.find(r=>r.route===localRoute&&r.style==='bus');
+const regulated=controlledRoads(junctions);
+const busBays=serviceBus?busStops.map((at,i)=>({...routePose(serviceBus,at),name:i?'Broad Street':'Davies Street'})):[];
+const laws=trafficLaw(regulated,busBays);
+let parkingCar=null,roadInfo=null;
 if(serviceBus){
   const avatar=(cast[7]??resident??tomi)?.userData.civilian({index:29})??makePerson({});
   const p={socialId:'nuru',name:'Nuru',line:'I’m waiting for the next danfo.',avatar,phase:.46,speed:1.12,poseTime:0,waiting:true};
@@ -925,7 +942,7 @@ const actors=new Set([tomi,tare].filter(Boolean));
 scene.traverse(obj=>{if(obj.name==='Civilian')actors.add(obj);});
 const detailActors=actorDetail(mobile?actors:[...actors].filter(a=>a.userData.citizen!=null),indices);
 function resetFleet(){
-  checks.reset();
+  checks.reset();laws.reset();parkingCar=roadInfo=null;
   for(const u of police)recallOfficer(u);
   if(boarding){
     boarding.model.userData.door?.(boarding.side,0);
@@ -942,7 +959,7 @@ function resetFleet(){
     const {car,driver,space}=record;
     scene.add(car);
     car.visible=false;
-    record.taken=false;record.stationary=!!space;record.actualSpeed=0;record.stopAt=null;
+    record.releaseAt=0;record.taken=false;record.stationary=!!space;record.actualSpeed=0;record.stopAt=null;
     record.shift=record.delay=record.hornAfter=0;record.dwell=record.held=null;
     if(record.service){
       record.nextStop=record.stopTravel=busStops[0];car.userData.door(1,0);
@@ -1023,7 +1040,7 @@ function moveTraffic(record,dt) {
   const halt=()=>{record.actualSpeed=0;record.car.userData.driveArt(dt,0,0,1);return false};
   const wear=crashes.state(record.car);
   if(dt&&engineFailed(wear))return halt();
-  const cruise=record.speed*roadPower(wear);
+  const cruise=Math.min(record.speed,(record.route.vi?40:60)/3.6)*roadPower(wear)*(1-weather.wetness*.12);
   if(dt&&record.service&&record.travel>=record.stopTravel-.001){
     serviceStop(record,dt);return halt();
   }
@@ -1033,7 +1050,7 @@ function moveTraffic(record,dt) {
     record.hotelWait=0;
     record.stopTravel+=record.stopTravel%ikoyiLap<ikoyiLap/2+60?94:ikoyiLap-94;
   }
-  const remaining=dt?Math.min(driverView(record,dt),record.route.vi?viGap(record.travel,worldTime):Infinity):Infinity;
+  const remaining=dt?driverView(record,dt):Infinity;
   const pace=dt?movePace(old,cruise,remaining,dt,record.style==='bus'):0;
   const next=record.travel+Math.min(remaining,pace*dt);
   const pose=routePose(record,next);
@@ -3258,7 +3275,14 @@ function updateBoarding(dt){
       model.add(avatar);riderPose(avatar,type,1,side,model);
     }else mountCycle(record);
   }else{
-    if(car)leaveCar();
+    if(car){
+      const parkedModel=borrowed?.car??parked,plate=carModel.userData.registration;
+      leaveCar();
+      if(!marinaJob.step&&!life.duty&&laws.park(parkedModel.position,plate)){
+        parkingCar=parkedModel;
+        dispatchNotice('No parking · Move your vehicle within 20 seconds',3);
+      }
+    }
     else if(boat){
       scene.add(model);model.position.copy(frame.position);model.rotation.set(0,yaw,0);
       model.userData.label.visible=true;model.userData.animateWake(0,0);model.userData.turnControls(0);
@@ -5180,6 +5204,7 @@ function simulation(dt,poseDT=dt) {
   updateRegister(dt);
   processCalls();
   scanRegistration(dt);
+  roadRules(dt,hand);
   if(robbery&&!desk.pending&&mode==='free')chase(2,robbery.source);
   if(mode==='chase') pursuit(dt,pos);
   else patrolStreets(dt);
@@ -5699,7 +5724,58 @@ function guideMission(){
   }
 }
 
+function ticketList(){
+  const section=get('tickets'),list=get('ticketRows');
+  section.hidden=!life.tickets.length;
+  const due=life.tickets.reduce((sum,t)=>sum+t.fee,0);
+  section.querySelector('summary').textContent='Traffic fines · ₦'+due+' outstanding';
+  list.replaceChildren();
+  for(const t of life.tickets){
+    const row=document.createElement('div'),text=document.createElement('span'),pay=document.createElement('button');
+    text.textContent=[offences[t.kind][0],t.plate,t.place,t.details].filter(Boolean).join(' · ');
+    pay.textContent='Pay ₦'+t.fee;pay.disabled=life.cash<t.fee;
+    pay.onclick=()=>{
+      if(life.payTicket(t)){ticketList();missionMap();dispatchNotice('Fine paid · ₦'+t.fee,2.5)}
+    };
+    row.append(text,pay);list.append(row);
+  }
+}
+function issueTicket(ticket){
+  const fee=life.cite(ticket);
+  if(ticket.kind==='reckless'&&mode==='free'&&!crossing)chase(1);
+  dispatchNotice(offences[ticket.kind][0]+' · ₦'+fee+' · Map → Traffic fines',4);
+}
+function roadRules(dt,hand){
+  if(parkingCar){
+    const active=parkingCar===parked?parked.visible:parkingCar.parent===scene&&parkingCar.visible;
+    const ticket=laws.parking(dt,active?parkingCar.position:null);
+    if(!laws.parked)parkingCar=null;
+    if(ticket)issueTicket(ticket);
+  }
+  if((travel!=='car'&&travel!=='motorbike')||boarding||crossing||mode==='caught'||impactTrial){
+    laws.resetDrive();roadInfo=null;return;
+  }
+  const p=player.position,bike=travel==='motorbike',speed=v.length();
+  const witness=speed>9&&(readers.some(r=>r.point.distanceToSquared(p)<28**2&&clearLine(r.point,p))||
+    police.some(u=>u.car.visible&&u.occupied&&!u.disabled&&u.car.position.distanceToSquared(p)<38**2&&clearLine(u.car.position,p)));
+  roadInfo=laws.drive({x:p.x,z:p.z,yaw,speed,vx:v.x,vz:v.z,hand,vi:viDeck(p.x,p.z),
+    length:bike?1.26:carAt(player,currentSpec().style).l,time:worldTime,witness,
+    plate:bike?'Motorbike':carModel.userData.registration},dt);
+  if(roadInfo.ticket)issueTicket(roadInfo.ticket);
+}
+function showRoadLaw(){
+  const el=get('roadLaw'),parking=laws.parked;
+  el.hidden=!parking&&!roadInfo;
+  if(el.hidden)return;
+  const light=roadInfo?.light;
+  const cue=parking?'Move car · '+Math.ceil(parking.remaining)+'s':
+    light?light.color.toUpperCase()+' · '+Math.max(0,Math.round(light.gap))+' m':roadInfo.warning;
+  el.dataset.light=parking||roadInfo?.warning?'amber':light?.color||'';
+  write(el,[roadInfo?'Limit '+roadInfo.limit:'',cue].filter(Boolean).join('   /   '));
+}
+
 function openStreetMap(){
+  ticketList();
   if(fare)return boardingHint('Finish the airport trip or reset to cancel');
   if(crossing||boarding)return;
   if(streetMap.open) return;
@@ -6044,6 +6120,7 @@ function hud() {
     write(get('actionHint'),s.id+' · '+(s.reason?s.reason+' · ':'')+message);
   }
   const wear=travel==='car'?crashes.state(carModel):travel==='boat'?crashes.state(vessel.model):null;
+  showRoadLaw();
   const status=get('condition');
   status.hidden=!wear;
   if(wear){
