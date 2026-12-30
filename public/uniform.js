@@ -8,7 +8,7 @@ function tailoring(name,blue,team){
   if(cloth.has(key))return cloth.get(key);
   const c=document.createElement('canvas');c.width=c.height=1024;
   const g=c.getContext('2d');
-  const base=team==='DOCTOR'?'#e5edef':team==='NURSE'?'#298694':team==='EMS'?'#087363':team?'#e6701e':blue?'#6898b4':'#242d39',edge=blue?'#92b2c7':'#3b4553';
+  const base=team==='FIRE'?'#2a3036':team==='DOCTOR'?'#e5edef':team==='NURSE'?'#298694':team==='EMS'?'#087363':team?'#e6701e':blue?'#6898b4':'#242d39',edge=blue?'#92b2c7':'#3b4553';
   function rect(x,y,w,h,fill){g.fillStyle=fill;g.fillRect(x,y,w,h);}
   function shape(points,fill){
     g.beginPath();points.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=fill;g.fill();
@@ -67,7 +67,7 @@ function beret(actor,tomi){
 export function uniform(actor,role=0){
   const tomi=!Number.isInteger(actor.userData.citizen);
   const blue=role===0||role===3;
-  const team=role===6?'EMS':role===7?'RECOVERY':role===8?'DOCTOR':role===9?'NURSE':'';
+  const team=role===6?'EMS':role===7?'RECOVERY':role===8?'DOCTOR':role===9?'NURSE':role===10?'FIRE':'';
   const patch=tailoring(team||['OKAFOR','ADEYEMI','BELLO','UDOH','DANLADI','BALOGUN'][role%6],blue,team);
   actor.traverse(n=>{
     if(!n.isMesh||!n.material)return;
@@ -106,7 +106,7 @@ export function uniform(actor,role=0){
           if(ax>.252 && ax<.309 && yTailor>1.402&&yTailor<1.444)
             tint=abs(ax-.28)<.013?vec3(.85):vec3(.006,.22,.107);
           ${team?`if(!pants&&y>1.03&&y<1.55&&ax<.22)tint=pattern.z>.11?texture2D(sewn,vec2(.5+pattern.x/.76,(y-.86)/.76)).rgb:linen;
-          if(sleeve)tint=${role===8?'vec3(.85,.9,.93)':role===9?'vec3(.03,.22,.34)':role===6?'vec3(.004,.16,.11)':'vec3(.85,.22,.018)'};
+          if(sleeve)tint=${role===10?'vec3(.036,.042,.046)':role===8?'vec3(.85,.9,.93)':role===9?'vec3(.03,.22,.34)':role===6?'vec3(.004,.16,.11)':'vec3(.85,.22,.018)'};
           if(y>.35&&y<.397&&ax<.23)tint=vec3(.72,.81,.58);`:''}
           diffuseColor.rgb=tint*folds;}
         }
@@ -115,4 +115,20 @@ export function uniform(actor,role=0){
     m.needsUpdate=true;
   });
   if(!team)beret(actor,tomi);
+  if(role===10){
+    const head=actor.getObjectByName('head');
+    if(!head)return;
+    const gear=new T.Group();actor.add(gear);
+    const shell=new T.MeshStandardMaterial({color:0xffb620,roughness:.38});
+    const helmet=new T.Mesh(new T.SphereGeometry(1,20,12,0,Math.PI*2,0,1.64),shell);
+    helmet.scale.set(.131,.136,.149);gear.add(helmet);
+    const rim=new T.Mesh(new T.CylinderGeometry(.148,.16,.022,22),shell);
+    rim.scale.z=1.21;gear.add(rim);
+    const visor=new T.Mesh(new T.BoxGeometry(.196,.074,.029),new T.MeshStandardMaterial({color:0x24343b}));
+    visor.position.set(0,-.045,-.135);gear.add(visor);
+    gear.position.set(0,1.705,-.048);actor.updateMatrixWorld(true);head.attach(gear);
+    const tank=new T.Mesh(new T.CylinderGeometry(.101,.101,.48,14),new T.MeshStandardMaterial({color:0xdfc05f}));
+    actor.add(tank);tank.position.set(0,1.29,.185);
+    actor.getObjectByName('spine03')?.attach(tank);
+  }
 }

@@ -239,6 +239,13 @@ export function islandLife(storage,otherIncome=()=>0){
     reputation(id,change){
       const p=data.drivers[id];p.reputation=Math.max(0,Math.min(100,p.reputation+change));dirty=true;
     },
+    expose(id,body,amount){
+      if(!Number.isFinite(amount)||amount<=0)return;
+      const c=data.drivers[id].health,before=c.injury;
+      body.hurt=c.injury=Math.min(1,Math.max(body.hurt,c.injury)+amount);
+      c.treated=false;dirty=true;
+      if(!before||Math.floor(10*before)!==Math.floor(10*c.injury))save();
+    },
     recover(id,body,dt,speed){
       const c=data.drivers[id].health;
       if(!c.injury&&!body.hurt)return;

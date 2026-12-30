@@ -203,7 +203,7 @@ export function shopLife(scene,resident,locals,blocked){
       const {clerk:c,line,site,lane,till}=s;
       const active=near&&openAt(site,minute)&&Math.abs(player.x-centerX-site.x)<32&&Math.abs(player.z-shoreZ-till)<32;
       s.active=active;
-      if(!active)continue;
+      if(!active||s.evacuating)continue;
       if(s.incident){cooperate(s,dt,player);continue;}
       if(s.duration){
         c.speed=0;
@@ -244,7 +244,7 @@ export function shopLife(scene,resident,locals,blocked){
     }
     for(const p of customers){
       const {item,cash,avatar:a,store:s}=p;
-      if(!s.active){item.visible=cash.visible=false;continue;}
+      if(!s.active||s.evacuating){item.visible=cash.visible=false;continue;}
       item.visible=hasItem(p)&&(!p.carry||a.visible);
       if(p.carry&&a.visible){
         const wrist=p.wrist??=a.getObjectByName('wristR');

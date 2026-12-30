@@ -583,3 +583,6 @@ body.inspecting #cityTouch{display:none!important}
 #ticketRows button{padding:9px 12px;white-space:nowrap;background:#ffcf73;border-radius:5px;color:#152528}
 #ticketRows button:disabled{opacity:.5}
 @media(max-height:480px){#roadLaw{font-size:10px;padding:2px 4px}}
+#fireAlert{font-size:clamp(10px,1.4vw,13px);font-weight:700;color:#ffd59c;line-height:1.4;border-bottom:1px solid #fff3;padding-bottom:5px;margin-bottom:5px}
+#fireAlert.hazard{color:#ff9882}
+#respondFire{border-color:#dd965c;color:#ffe2b9}

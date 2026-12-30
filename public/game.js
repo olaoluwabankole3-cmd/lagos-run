@@ -1,3 +1,4 @@
+import {fireService} from '/fire-service.js';
 import {hospital,trolley,recline} from '/hospital.js';
 import {severity,dispatch as dispatchAid,advance as advanceAid,diversion,roadsideFix} from '/incident.mjs';
 import {responseVehicle} from '/response.js';
@@ -726,6 +727,7 @@ function driverView(record,dt){
     if(speed<.5)stationaryGap=Math.min(stationaryGap,ahead(box,other));
     observe(other,1.24+extra,'queue');
   }
+  if(brigade.engine?.visible)watch(brigade.engine,'gtd');
   if(truck?.root.visible)watch(truck.root,"gtd");
   for(const r of traffic)watch(r.car,r.style,r.actualSpeed);
   for(const unit of police)watch(unit.car,'police',unit.actualSpeed);
@@ -736,6 +738,7 @@ function driverView(record,dt){
     observe({x:p.x,z:p.z,w:.34,l:.34,c:box.c,s:box.s},1.05,'pedestrian');
   }
   if(responder?.visible)pedestrian(responder.position);
+  if(brigade.active)for(const a of brigade.crew)if(a.visible)pedestrian(a.position);
   if(travel==='foot')pedestrian(player.position);
   for(const p of crowd)if(!p.riding&&Math.abs(p.avatar.position.x-box.x)<35)pedestrian(p.avatar.position);
   for(const r of cycles)watch(r===cycle?player:r.model,r.style);
@@ -1117,6 +1120,7 @@ function touchesCycle(x,z,radius,height=0) {
   });
 }
 function touchesCar(x,z,radius) {
+  if(brigade.engine?.visible&&circleTouches(carAt(brigade.engine,'gtd'),x,z,radius))return true;
   if(truck?.root.visible&&circleTouches(carAt(truck.root,"gtd"),x,z,radius))return true;
   if(parked.visible&&circleTouches(carAt(parked,garage[carIndex].style),x,z,radius)) return true;
   if(travel==='car'&&circleTouches(carAt(player,currentSpec().style),x,z,radius)) return true;
@@ -1127,6 +1131,8 @@ function touchesPeople(box,height=0) {
   return people().some(({avatar:person,reacting})=>!reacting&&Math.abs(person.position.y-height)<1.5&&circleTouches(box,person.position.x,person.position.z,person.scale.x*pedestrianRadius));
 }
 function carSpaceIsFree(box,model,height=0,ignorePeople=false,live=false) {
+  const fireEngine=brigade.engine;
+  if(fireEngine?.visible&&fireEngine!==model&&Math.abs(fireEngine.position.y-height)<1.5&&footprintsOverlap(box,carAt(fireEngine,'gtd')))return false;
   if(truck?.root.visible&&truck.root!==model&&Math.abs(truck.root.position.y-height)<1.5&&footprintsOverlap(box,carAt(truck.root,'gtd')))return false;
   if(!ignorePeople&&touchesPeople(box,height)) return false;
   if(cycles.some(record=>{
@@ -1157,6 +1163,7 @@ function groundPassable(x,z,height,radius=.22,useLanding=false) {
 const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
   if(police.some(u=>u.detail&&u.driver.parent===scene&&Math.hypot(x-u.driver.position.x,z-u.driver.position.z)<.62))return false;
+  if(brigade.active&&brigade.crew.some(a=>a.visible&&Math.abs(a.position.y-height)<1.5&&Math.hypot(a.position.x-x,a.position.z-z)<.61))return false;
   if(quayOfficer?.visible&&Math.hypot(x-quayOfficer.position.x,z-quayOfficer.position.z)<.66)return false;
   if(quay.locals.some(({avatar:a})=>a.visible&&Math.hypot(x-a.position.x,z-a.position.z)<.67))return false;
   if(!allowOwnBike&&touchesCycle(x,z,pedestrianRadius,height)) return false;
@@ -1349,14 +1356,46 @@ function diversionFor(r,centre){
 function alertAid(text){
   if(attending.origin.distanceToSquared(player.position)<85**2)dispatchNotice(text,3);
 }
-function emergencyTone(){
+function emergencyTone(position=truck.root.position){
   if(audioContext?.state!=='running'||!audioRoad)return;
   const c=audioContext,t=c.currentTime,o=c.createOscillator(),g=c.createGain();
-  const level=.085/(1+player.position.distanceTo(truck.root.position)*.09);
+  const level=.085/(1+player.position.distanceTo(position)*.09);
   o.frequency.setValueAtTime(620,t);o.frequency.exponentialRampToValueAtTime(1040,t+.43);
   o.frequency.exponentialRampToValueAtTime(620,t+.9);
   g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(level,t+.06);
   g.gain.linearRampToValueAtTime(0,t+.9);o.connect(g).connect(audioRoad.exterior);o.start(t);o.stop(t+.91);
+}
+const brigade=fireService({scene,quay,notice:dispatchNotice,siren:emergencyTone,sound:soundHit,shadow:makeContactShadow,
+  worker:i=>(cast[i?4:0]??tomi??resident)?.userData.civilian?.({index:114+i})??makePerson({shirt:0xd58a24}),
+  free(p,angle,model,inside){
+    const box=vehicleFootprint(p.x,p.z,angle,'gtd');
+    if(inside)return footprintProbes(box,(x,z)=>quay.stands(x,z,.15));
+    return Math.abs(groundHeight(p.x,p.z)-p.y)<.65&&carSpaceIsFree(box,model,p.y)&&
+      !streetContact(box,{x:0,z:0})&&footprintProbes(box,(x,z)=>!blocked(x,z,.13));
+  }});
+let nextFire=95+Math.random()*85,fireClock=0;
+function canRespond(){
+  return mode==='free'&&!robbery&&!life.duty&&!boarding&&!crossing&&!desk.pending&&!fare&&!courseRide&&
+    !spar&&!clinch&&!marinaJob.step&&!life.run&&!impactTrial&&!life.district.order;
+}
+function fireStep(dt){
+  if(!brigade.active&&Math.abs(player.position.z-shoreZ-20)<20&&Math.abs(player.position.x-centerX)<26&&
+    canRespond()&&speech.hidden&&(nextFire-=dt)<=0){
+    const site=player.position.x>centerX+8?venues[1]:venues[0];
+    if(openAt(site,save.minute)&&life.shopHistory(site.id).until<=Date.now())brigade.alertShop(site);
+    nextFire=320+Math.random()*210;
+  }
+  if(!brigade.active){fireClock=0;return}
+  // Solve the crew, hose and particles at 30 Hz, independent of the 120 Hz vehicle loop.
+  fireClock+=dt;
+  if(fireClock<1/30)return;
+  const injury=brigade.update(fireClock,avatar,player.position,weather.rain,crouching||onFloor(),travel==='car');
+  fireClock=0;
+  if(injury){
+    const id=driverId(),before=life.profile(id).health.injury;
+    life.expose(id,condition(avatar),injury);
+    if(before<.4&&life.profile(id).health.injury>=.4)dispatchNotice('Injured · Map → Call ambulance',4);
+  }
 }
 function updateAid(dt){
   const disabled=travel==='car'&&!boarding&&!impactTrial&&engineFailed(crashes.state(carModel))&&v.length()<.35;
@@ -1375,11 +1414,25 @@ function updateAid(dt){
     j.offset=(d,side=0)=>new T.Vector3(side,0,-d).applyAxisAngle(new T.Vector3(0,1,0),j.yaw).add(j.origin);
     const door=j.offset(0,-1.55);
     j.side=blocked(door.x,door.z,.32)?1:-1;
-    alertAid(j.kind==='medical'?'Driver injured · Ambulance dispatched':j.kind==='tow'?'Lane blocked · Recovery dispatched':'Roadside assistance dispatched');
+    if(j.personal||j.delta<12)alertAid(j.kind==='medical'?'Driver injured · Ambulance dispatched':j.kind==='tow'?'Lane blocked · Recovery dispatched':'Roadside assistance dispatched');
   }
   const j=attending,r=j.record,car=r?.car??player,driver=r?.driver;
   if(coasting.has(car)){
     j.origin.copy(car.position);return;
+  }
+  // The ambulance needs a clear approach before paramedics enter a hot scene.
+  if(r&&j.delta>=12&&!j.checkedFire){
+    if(brigade.active)return;
+    j.checkedFire=true;brigade.vehicle(r,j.side);
+  }
+  if(r&&brigade.active?.record===r){
+    // Dispatch medics on the all-clear. Keep the approach open for the engine.
+    if(brigade.active.packing)j.t=Math.min(j.phases[0][2],j.t+dt);
+    return;
+  }
+  if(j.checkedFire&&!j.handoff){
+    j.handoff=true;
+    alertAid('Driver located · Ambulance moving in');
   }
   const step=advanceAid(j,dt);
   if(!step){
@@ -1507,6 +1560,7 @@ function updateAid(dt){
 
 let spin=0,lastCrash=-10;
 function resetCrashes(){
+  brigade.reset();
   resetAid();
   drift.reset();shoreTime=-1;
   settleCar();
@@ -1600,6 +1654,10 @@ function otherBody(box,who,height){
     }
   }
   let hit;
+  if(brigade.engine?.visible&&Math.abs(brigade.engine.position.y-height)<1.5){
+    const contact=boxContact(box,carAt(brigade.engine,'gtd'));
+    if(contact)return {...contact,kind:'metal'};
+  }
   if(truck?.root.visible&&Math.abs(truck.root.position.y-height)<1.5){
     const contact=boxContact(box,carAt(truck.root,'gtd'));
     if(contact)return {...contact,kind:'metal'};
@@ -2380,7 +2438,7 @@ function registerTarget(){
   if(travel!=='foot'||lift||onFloor()||changingPose()||boarding||crossing||spar||clinch||
     hands.move||life.duty||marinaJob.step||Math.cos(yaw)>-.5||v.length()>1.1)return;
   const s=shopAtPlayer();
-  if(!s||!openAt(s.site,save.minute)||Math.abs(player.position.x-centerX-s.site.x)>1.15)return;
+  if(!s||s.evacuating||!openAt(s.site,save.minute)||Math.abs(player.position.x-centerX-s.site.x)>1.15)return;
   const gap=shoreZ+s.till-player.position.z;
   if(gap<.55||gap>2.05||life.shopHistory(s.site.id).until>Date.now())return;
   if(robbery)return robbery.store===s&&!robbery.abort&&!robbery.paid?s:null;
@@ -3647,6 +3705,8 @@ function shopSwitch(){
 }
 function talk() {
   if(boarding||crossing||district.dialog.open)return;
+  if(brigade.active&&brigade.help(player.position))return;
+  if(shopAtPlayer()?.evacuating)return boardingHint('Shop closed · Evacuate through the front doors');
   if(canInspect())return beginInspection();
   const point=stationEntrance();
   if(point!==-1)return visitDivision(point,false,true);
@@ -3902,6 +3962,12 @@ function visitStop(market,home=false){
   quay.update(0,worldTime,save.minute,player.position);
   followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
 }
+get('respondFire').onclick=()=>{
+  if(!canRespond()||brigade.active)return;
+  streetMap.close();visitStop(true);
+  nextFire=390;
+  brigade.alertShop(venues[0]);
+};
 get('visitQuay').onclick=()=>{streetMap.close();visitStop(false);};
 intro.addEventListener('cancel',e=>e.preventDefault());
 let savedView;
@@ -5442,6 +5508,7 @@ function simulation(dt,poseDT=dt) {
   monitor.mark("otherSimulation");
   tickCoasting(dt);
   updateAid(dt);
+  fireStep(dt);
   reactions.update(dt,worldTime);
   crashes.update(dt,travel==='car'?vehicleFootprint(player.position.x,player.position.z,yaw,currentSpec().style):null,v,player.position.y);
   monitor.mark("physics");
@@ -5668,6 +5735,7 @@ function missionMap(){
   };
   const locked=!!life.duty||!!boarding||desk.pending>0||mode==='chase';
   for(const button of streetMap.querySelectorAll('.places button'))button.disabled=locked;
+  get('respondFire').disabled=!canRespond()||!!brigade.active;
   const care=life.profile(driverId()).health;
   get('callEMS').hidden=!care.injury||care.treated;
   for(const key of ['islandCare','viCare','callEMS'])get(key).disabled=!medicalAccess();
@@ -6255,6 +6323,11 @@ function hud() {
   document.body.classList.toggle("pursuitActive",mode==="chase");
   for(const {car} of police) if(car.visible) dot(car.position.x,car.position.z,mode==='chase'?'#ff775c':'#72caff',3.1);
   if(mode==='chase'&&wanted.s.stage==='search')dot(lastSeen.x,lastSeen.z,'#ffcf68',4);
+  if(brigade.active){
+    const e=brigade.active;
+    dot(e.source.x,e.source.z,'#ff5530',4.6);
+    if(brigade.engine?.visible)dot(brigade.engine.position.x,brigade.engine.position.z,'#73eafc',3.3);
+  }
   for(const r of incidents.keys())dot(r.car.position.x,r.car.position.z,'#ff8437',4);
   if(truck?.root.visible)dot(truck.root.position.x,truck.root.position.z,'#75ebf4',3.5);
   if(blockade)dot(blockade.x,blockade.z,blockade.ready?'#ff3434':'#f7bd48',5);
@@ -6413,6 +6486,27 @@ function hud() {
   get('speed').hidden=travel==='foot';
   get('speedUnit').hidden=travel==='foot';
   guideMission();
+  const fire=brigade.active,alert=get('fireAlert');
+  alert.hidden=!fire||player.position.distanceTo(fire.source)>70;
+  if(!alert.hidden){
+    const action=brigade.action(player.position);
+    const count=fire.store?' · '+fire.out+'/'+fire.people.length+' safe':'';
+    if(fire.store&&mode==='free'){
+      write(get('phase'),'QUAY   /   FIRE & RESCUE');
+      write(get('objective'),fire.packing?'Everyone safe':fire.guided?'Keep the entrance clear':fire.rescued?'Wait for the crew':'Help the evacuation');
+      write(get('detail'),fire.packing?'The crew is packing up.':fire.guided||fire.rescued?'Stay outside the shop.':'Call out from outside the entrance.');
+      get('progress').style.width=100*fire.out/fire.people.length+'%';
+      waypoint.hidden=guideKey.hidden=true;
+    }
+    write(alert,(fire.danger||(fire.store?fire.site.name:'Vehicle fire'))+count+' · '+fire.phase);
+    alert.classList.toggle('hazard',!!fire.danger);
+    if(action){
+      get('touchTalk').hidden=false;write(get('touchTalk'),action==='Call 112'?'112':'Guide');
+      write(get('actionHint'),(mobile?'Tap ':'E · ')+action);
+    }else if(shopAtPlayer()?.evacuating){
+      write(get('actionHint'),'Evacuate · Front doors');get('touchTalk').hidden=true;
+    }
+  }
   map.fillStyle='#c1fa67';
   map.save();
   map.translate(mapRadius,mapRadius);

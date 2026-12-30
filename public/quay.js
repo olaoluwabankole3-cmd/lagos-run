@@ -934,7 +934,7 @@ export function makeQuay(scene,character){
     }
     for(const entry of entries){
       const onDoor=Math.abs(player.x-centerX-entry.v.x)<6.8&&player.z>shoreZ+19.22&&player.z<shoreZ+31;
-      entry.shutter.visible=!onDoor&&!openAt(entry.v,minute);
+      entry.shutter.visible=!commerce.stores.get(entry.v)?.evacuating&&!onDoor&&!openAt(entry.v,minute);
     }
     if(!dt)shops.update(0,minute,player,null,true);
     for(const l of lights)l.visible=near&&player.distanceToSquared(l.getWorldPosition(tmp))<225;
@@ -943,10 +943,15 @@ export function makeQuay(scene,character){
     const step=Math.min(.12,elapsed);elapsed=0;
     if(ferry.visible)pilot.userData.animate(time,0,step);
     const dining=near&&openAt(venues[0],minute)&&diners[0].avatar.position.distanceToSquared(player)<(compact?20:34)**2;
-    meal(step,dining&&!commerce.stores.get(venues[0]).duration);
+    meal(step,dining&&!commerce.stores.get(venues[0]).duration&&!commerce.stores.get(venues[0]).evacuating);
     commerce.update(step,minute,player,near);
     for(const p of locals){
       const a=p.avatar,here=a.position;
+      if(p.evacuating){
+        a.visible=near;
+        if(near)a.userData.animate(time+p.phase,p.speed,step);
+        continue;
+      }
       if(p.diner){
         a.visible=dining;
         if(dining)a.userData.animate(time+p.phase,0,step);
