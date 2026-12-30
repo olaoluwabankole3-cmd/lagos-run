@@ -158,9 +158,10 @@ export function fitShops(scene,root,entries,lights,people,blocked){
       });
       const power=!q.outage&&q.light&&(openAt(q.v,minute)||clear);
       q.level=snap?Number(power):T.MathUtils.damp(q.level,Number(power),14,dt);
-      q.indicator.material.color.set(q.outage?0x23252a:power?0x79ffc1:0xe38746);
-      q.bulb.emissiveIntensity=q.level*2.1;
-      for(const {light,power} of q.circuits)light.intensity=power*q.level;
+      q.indicator.material.color.set(q.outage?0x23252a:power?(q.backup?0xffb548:0x79ffc1):0xe38746);
+      const supply=q.level*(q.backup?.62:1);
+      q.bulb.emissiveIntensity=supply*2.1;
+      for(const {light,power} of q.circuits)light.intensity=power*supply;
     }
     for(const p of props){
       p.group.visible=!p.broken&&p.room.group.visible;

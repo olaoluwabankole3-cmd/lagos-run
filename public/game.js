@@ -1,3 +1,5 @@
+import {publicWorks} from './public-works-scene.js';
+import {advanceWorks,stage as workStage,pending as workPending,bulletin as worksBulletin,programmes} from './public-works.mjs';
 import {floodService} from './flood-service.js';
 import {wade,resistance as waterDrag} from './flood.mjs';
 import {fireService} from '/fire-service.js';
@@ -85,6 +87,19 @@ const clockDialog=get('clockDialog');
 const clockButton=get('clockButton');
 const controls=get('controls');
 const save=readFoundationSave(progress);
+const orders=save.reconstruction;
+const jobOpen=k=>workPending(orders,k);
+const jobStatus=k=>worksBulletin(orders,k,save.minute,repairs.hold(k)||k==='quay'&&!!brigade.active);
+function elapse(minutes){
+  const quayPhase=workStage(orders,'quay'),roadPhase=workStage(orders,'road');
+  save.minute=advanceWorks(orders,save.minute,minutes,repairs.hold('quay')||!!brigade.active,repairs.hold('road'));
+  const q=workStage(orders,'quay'),r=workStage(orders,'road');
+  if(q!==quayPhase)flood.restoreSite();
+  if(q!==quayPhase||r!==roadPhase){
+    if(minutes<1)dispatchNotice(q!==quayPhase?'Àjàlá Quay · '+programmes.quay[q][1]:'Broad Street · '+programmes.road[r][1],3.2);
+    persist();
+  }
+}
 const album=readAlbum({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
 const weather=save.weather;
 const fabricWet=[0,0];
@@ -128,7 +143,14 @@ function refreshClock() {
     for(const button of document.querySelectorAll('[data-outfit]'))button.setAttribute('aria-pressed',String(Number(button.dataset.outfit)===p.outfit));
     get('rest').disabled=!!(mode!=='free'||life.duty||boarding||v.length()>1);
     get('weatherReadout').textContent=weatherLabel(weather);
-    get('clockReadout').textContent=time;
+    get('clockReadout').textContent='Day '+orders.day+' · '+time;
+    const work=get('workClock');
+    work.hidden=!jobOpen('quay')&&!jobOpen('road');
+    if(!work.hidden){
+      const summary=[jobOpen('quay')?'Àjàlá Quay · '+jobStatus('quay'):'',jobOpen('road')?'Broad Street · '+jobStatus('road'):''].filter(Boolean).join('\n');
+      write(get('workHours'),summary);
+      get('nextWorkday').disabled=!canRespond()||!!flood.active||!!brigade.active||v.length()>1;
+    }
     get('walletReadout').textContent='₦'+life.cash.toLocaleString('en-NG');
     get('saveReadout').textContent=storageReady?'Saved on this browser':'Saving unavailable in this browser';
   }
@@ -156,12 +178,17 @@ refreshWeatherButtons();
 get('rest').onclick=()=>{
   if(mode!=='free'||life.duty||boarding||v.length()>1)return;
   life.rest(driverId());
-  save.minute=dayMinute(save.minute+480);
+  elapse(480);
   advanceWeather(weather,480,.065,player.position.x,player.position.z,save.minute);
   persist();refreshClock();
 };
+get('nextWorkday').onclick=()=>{
+  if(!canRespond()||flood.active||brigade.active||v.length()>1)return;
+  elapse(1440-save.minute+570);
+  persist();refreshClock();
+};
 get('waitWorld').onclick=()=>{
-  save.minute=dayMinute(save.minute+360);
+  elapse(360);
   persist();
   refreshClock();
 };
@@ -708,7 +735,8 @@ function driverView(record,dt){
     const along=-dx*box.s-dz*box.c,side=dx*box.c-dz*box.s;
     const bypass=travel==='car'&&v.length()<.3&&along>-6&&along<14&&side<-.85&&side>-2.15;
     const detour=incidents.size?diversionFor(record,centre):0;
-    const desired=detour|| (clear?-.8:bypass?1.55:0);
+    const narrowing=repairs.zone(centre.x,centre.z);
+    const desired=detour||(narrowing?-.18*narrowing:clear?-.8:bypass?1.55:0);
     const next=record.shift+T.MathUtils.clamp(desired-record.shift,-dt*1.3,dt*1.3);
     if(next!==record.shift){
       const test=routePose(record,record.travel);
@@ -1073,7 +1101,8 @@ function moveTraffic(record,dt) {
     record.stopTravel+=record.stopTravel%ikoyiLap<ikoyiLap/2+60?94:ikoyiLap-94;
   }
   const remaining=dt?driverView(record,dt):Infinity;
-  let limit=cruise;
+  const worksZone=repairs.zone(record.car.position.x,record.car.position.z);
+  let limit=cruise*(1-.54*worksZone);
   if(dt&&flood.street.level>.025){
     const p=record.car.position,a=record.car.rotation.y;
     const ahead={x:p.x-6*Math.sin(a),y:p.y,z:p.z-6*Math.cos(a)};
@@ -1140,6 +1169,7 @@ function touchesPeople(box,height=0) {
   return people().some(({avatar:person,reacting})=>!reacting&&Math.abs(person.position.y-height)<1.5&&circleTouches(box,person.position.x,person.position.z,person.scale.x*pedestrianRadius));
 }
 function carSpaceIsFree(box,model,height=0,ignorePeople=false,live=false) {
+  if(height<1.4&&repairs.contact(box))return false;
   const fireEngine=brigade.engine;
   if(fireEngine?.visible&&fireEngine!==model&&Math.abs(fireEngine.position.y-height)<1.5&&footprintsOverlap(box,carAt(fireEngine,'gtd')))return false;
   if(truck?.root.visible&&truck.root!==model&&Math.abs(truck.root.position.y-height)<1.5&&footprintsOverlap(box,carAt(truck.root,'gtd')))return false;
@@ -1173,6 +1203,7 @@ const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
   if(police.some(u=>u.detail&&u.driver.parent===scene&&Math.hypot(x-u.driver.position.x,z-u.driver.position.z)<.62))return false;
   if(brigade.active&&brigade.crew.some(a=>a.visible&&Math.abs(a.position.y-height)<1.5&&Math.hypot(a.position.x-x,a.position.z-z)<.61))return false;
+  if(height<1.8&&repairs.blocks(x,z,pedestrianRadius))return false;
   if(flood.crew?.visible&&Math.hypot(x-flood.crew.position.x,z-flood.crew.position.z)<.58)return false;
   if(quayOfficer?.visible&&Math.hypot(x-quayOfficer.position.x,z-quayOfficer.position.z)<.66)return false;
   if(quay.locals.some(({avatar:a})=>a.visible&&Math.hypot(x-a.position.x,z-a.position.z)<.67))return false;
@@ -1383,9 +1414,18 @@ const brigade=fireService({scene,quay,notice:dispatchNotice,siren:emergencyTone,
     return Math.abs(groundHeight(p.x,p.z)-p.y)<.65&&carSpaceIsFree(box,model,p.y)&&
       !streetContact(box,{x:0,z:0})&&footprintProbes(box,(x,z)=>!blocked(x,z,.13));
   }});
-const flood=floodService({scene,quay,pose:trafficPose(localRoute,52),shadow:makeContactShadow,
+const flood=floodService({scene,quay,orders,saveOrders:persist,pose:trafficPose(localRoute,52),shadow:makeContactShadow,
   worker:()=>(cast[7]??tomi??resident)?.userData.civilian?.({index:116})??makePerson({shirt:0xe68a24}),
   notice:dispatchNotice,sound:soundHit,stumble:()=>strike(condition(avatar),5.6,1)});
+const repairs=publicWorks({scene,orders,flood,shadow:makeContactShadow,sound:soundHit,
+  occupied(box){
+    if(parked.visible&&footprintsOverlap(box,carAt(parked,garage[carIndex].style)))return true;
+    if(player.position.y>1.8)return false;
+    if(travel==='car'||cycle)return footprintsOverlap(box,carAt(player,cycle?.style??currentSpec().style));
+    return circleTouches(box,player.position.x,player.position.z,pedestrianRadius+.05);
+  },
+  worker:i=>(cast[i?4:0]??tomi??resident)?.userData.civilian?.({index:120+i})??makePerson({shirt:0xe68a24})});
+const repairedHeight=(x,z)=>groundHeight(x,z)+repairs.dip(x,z);
 let nextFire=95+Math.random()*85,fireClock=0;
 function canRespond(){
   return mode==='free'&&!robbery&&!life.duty&&!boarding&&!crossing&&!desk.pending&&!fare&&!courseRide&&
@@ -1634,7 +1674,7 @@ function strikePeople(box,velocity,style,floor,model) {
   }
 }
 function sceneryHit(box,velocity){
-  const edge=streetContact(box,velocity)??crashes.propContact(box,velocity);
+  const edge=repairs.contact(box)??streetContact(box,velocity)??crashes.propContact(box,velocity);
   if(edge)return edge;
   let hit;
   footprintProbes(box,(x,z)=>{
@@ -3724,6 +3764,8 @@ function talk() {
   if(flood.active&&flood.near(player.position)&&player.position.z<shoreZ+20)
     return boardingHint('Flood warning · Move to the green shelter');
   if(brigade.active&&brigade.help(player.position))return;
+  const job=travel==='foot'&&speech.hidden&&repairs.nearby(player.position);
+  if(job&&!brigade.active)return dispatchNotice(programmes[job][workStage(orders,job)][2]+' · '+jobStatus(job),5);
   if(shopAtPlayer()?.evacuating)return boardingHint('Shop closed · Evacuate through the front doors');
   if(canInspect())return beginInspection();
   const point=stationEntrance();
@@ -3980,7 +4022,25 @@ function visitStop(market,home=false){
   quay.update(0,worldTime,save.minute,player.position);
   followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
 }
+for(const [id,k] of [['workQuay','quay'],['workRoad','road']])get(id).onclick=()=>{
+  if(!canRespond()||brigade.active||flood.active||orders[k]<0)return;
+  streetMap.close();
+  if(k==='quay'){
+    visitStop(true);
+    player.position.set(centerX+6.42,quayHeight,shoreZ+14.05);
+    yaw=-1.39;
+  }else{
+    reset(true);
+    const road=repairs.road;
+    const point=[6.4,7,7.6,8.1,8.7].map(x=>road.point(x,4.4)).find(p=>footSpaceIsFree(p.x,p.z,0));
+    if(!point)return broadStreet();
+    player.position.set(point.x,0,point.z);yaw=road.yaw+.59;
+  }
+  player.rotation.y=yaw;followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+  dispatchNotice(jobStatus(k),3.5);
+};
 get('respondFlood').onclick=()=>{
+  if(jobOpen('quay'))return;
   if(!canRespond()||brigade.active||flood.active)return;
   streetMap.close();visitStop(true);
   nextFire=390;
@@ -4351,6 +4411,12 @@ function drive(dt,gas,brake,input,hand,poseDT=dt) {
   const lateral=v.dot(right);
   const initial=longitudinal,initialYaw=yaw;
   const grip=isBoat?null:damagedGrip(roadResponse(weather.wetness),damage);
+  const roughness=isBoat?0:Math.max(0,-repairs.dip(pos.x,pos.z));
+  if(roughness){
+    longitudinal/=1+dt*roughness*6;
+    grip.traction*=1-roughness*3;
+    grip.lateralGrip*=1-roughness*4;
+  }
   const depth=isBoat?0:flood.streetDepth(pos);
   if(depth>0){
     longitudinal=waterDrag(longitudinal,depth,dt);
@@ -4421,7 +4487,7 @@ function drive(dt,gas,brake,input,hand,poseDT=dt) {
     const speed=v.dot(forward);
     const tall=['range','g63','bus'].includes(spec.style);
     if(dt>0)suspensionStep(springs,dt,(speed-initial)/dt,-initial*normalize(yaw-initialYaw)/dt,tall);
-    rideStep(springs,dt,carModel.userData.axles,pos,yaw,groundHeight,tall);
+    rideStep(springs,dt,carModel.userData.axles,pos,yaw,repairedHeight,tall);
     pos.y+=springs.lift;
     const pitch=springs.pitch+springs.grade,roll=springs.roll+springs.bank;
     player.rotation.set(pitch,yaw,roll,'YXZ');
@@ -4708,7 +4774,7 @@ function rideCycle(dt,gas,brake,input,hand,poseDT=dt) {
     const floor=pos.y-lift;
     const force=gas*spec.accel-brake*spec.braking;
     const powered=T.MathUtils.clamp(v.length()+(force-spec.drag*v.length())*dt,0,spec.top);
-    const speed=lift?powered:waterDrag(powered,flood.streetDepth(pos),dt);
+    const speed=lift?powered:waterDrag(powered,flood.streetDepth(pos),dt)/(1+dt*9*Math.max(0,-repairs.dip(pos.x,pos.z)));
     steer=T.MathUtils.damp(steer,input,15,dt);
     const candidate=yaw-steer*spec.turn*Math.min(speed/2.3,1)/(1+speed*.043)*dt;
     const clear=(x,z,heading)=>{
@@ -5769,7 +5835,18 @@ function missionMap(){
   };
   const locked=!!life.duty||!!boarding||desk.pending>0||mode==='chase';
   for(const button of streetMap.querySelectorAll('.places button'))button.disabled=locked;
-  get('respondFlood').disabled=get('respondFire').disabled=!canRespond()||!!brigade.active||!!flood.active;
+  const busy=!canRespond()||!!brigade.active||!!flood.active;
+  get('respondFire').disabled=busy;
+  get('respondFlood').disabled=busy||jobOpen('quay');
+  get('workBoard').hidden=orders.quay<0&&orders.road<0;
+  write(get('workDate'),'Public works  /  Day '+orders.day+' · '+clockText(save.minute));
+  for(const [id,k] of [['workQuay','quay'],['workRoad','road']]){
+    const button=get(id);
+    button.hidden=orders[k]<0;
+    button.disabled=busy;
+    button.classList.toggle('finished',!jobOpen(k));
+    write(button.querySelector('span'),jobStatus(k));
+  }
   const care=life.profile(driverId()).health;
   get('callEMS').hidden=!care.injury||care.treated;
   for(const key of ['islandCare','viCare','callEMS'])get(key).disabled=!medicalAccess();
@@ -6396,6 +6473,8 @@ function hud() {
     dot(flood.shelter.x,flood.shelter.z,'#6affb8',4.6);
     dot(flood.pump.x,flood.pump.z,'#ff9d30',3.7);
   }
+  if(jobOpen('quay'))dot(centerX+11,shoreZ+13,'#ffad39',3.8);
+  if(jobOpen('road'))dot(flood.road.x,flood.road.z,'#ffad39',3.8);
   if(flood.street.level>.08&&flood.road)dot(flood.road.x,flood.road.z,'#66ccff',4.3);
   for(const r of incidents.keys())dot(r.car.position.x,r.car.position.z,'#ff8437',4);
   if(truck?.root.visible)dot(truck.root.position.x,truck.root.position.z,'#75ebf4',3.5);
@@ -6556,6 +6635,11 @@ function hud() {
   get('speedUnit').hidden=travel==='foot';
   guideMission();
   floodHud();
+  const workSite=onFoot&&!boarding&&!crossing&&!brigade.active&&speech.hidden&&repairs.nearby(player.position);
+  if(workSite){
+    get('touchTalk').hidden=false;write(get('touchTalk'),'Works');
+    write(get('actionHint'),(mobile?'Tap Works':'E')+' · Read site notice');
+  }
   const fire=brigade.active,alert=get('fireAlert');
   alert.hidden=!fire||player.position.distanceTo(fire.source)>70;
   if(!alert.hidden){
@@ -6763,7 +6847,7 @@ function runFrame(time) {
   if(divisionView){stationFrame(dt);requestAnimationFrame(frame);return;}
   if(custodyView){custodyFrame(dt);requestAnimationFrame(frame);return;}
   if(active&&!controls.open&&!district.dialog.open&&!photoMode&&!clockDialog.open&&!pairing.open&&!streetMap.open&&!garageDialog.open) {
-    save.minute=dayMinute(save.minute+dt*timeScale/60);
+    elapse(dt*timeScale/60);
     saveInterval+=dt;
     if(saveInterval>=25) persist();
   }
@@ -6805,6 +6889,7 @@ function runFrame(time) {
   }
   quay.setRecords(life.district.records);
   quay.update(paused?0:dt,worldTime,save.minute,player.position,compact);
+  repairs.update(paused?0:dt,worldTime,save.minute,player.position,!!brigade.active);
   quay.carry(life.district.order==='return'&&travel==='foot'&&!boarding&&!crossing&&district.local()?avatar:null);
   weaponArt();if(!paused)batonStep(dt);
   const indoors=followTargets();
@@ -6965,8 +7050,10 @@ function runFrame(time) {
   const badge=get('roadWeather');
   badge.hidden=condition==='Dry';
   const pooled=flood.streetDepth(player.position);
-  if(pooled>.03)badge.hidden=false;
+  const repairZone=(travel==='car'||!!cycle)&&repairs.zone(player.position.x,player.position.z)>.37;
+  if(pooled>.03||repairZone)badge.hidden=false;
   const weatherCopy=pooled>.03?'Floodwater · '+Math.round(pooled*100)+' cm':
+    repairZone?'Road works · Slow down':
     travel==='car'&&weather.wetness>.55?condition+' · Reduced grip':condition;
   if(badge.textContent!==weatherCopy) badge.textContent=weatherCopy;
   refreshClock();
@@ -7099,7 +7186,7 @@ const district=districtPhone({link,fly,rideShuttle,railAvailable:()=>!desk.pendi
     stops[district.pin]?.name||district.quest()?.[1]||chapters[chapter()][0],open:()=>{district.dialog.close();openStreetMap();}}),
   onDelivery:()=>completedJob('Fresh catch','₦250 received'),
   showGuide:()=>{district.dialog.close();controls.showModal();},
-  wait:n=>{save.minute=n;persist();quay.update(0,worldTime,n,player.position);},
+  wait:n=>{elapse(dayMinute(n-save.minute));persist();quay.update(0,worldTime,n,player.position);},
   allowed:()=>active&&!photoMode&&!crossing&&!boarding&&!document.querySelector('dialog[open]'),
   onPause:()=>{keys.clear();touchKeys.clear();speech.hidden=true;}
 });

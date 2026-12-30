@@ -21,3 +21,11 @@ After the initial download, opening the game online checks the release list. The
 The updater compares SHA-256 fingerprints, including a one-time local check for older files without digest headers. It copies matching files locally and requests only changed or missing pack files, including the versioned launch page. Normal site visits and update checks may still use data. Changed files transfer in full. Each release stages a separate cache, so allow free space for one extra game copy. Once verified, the new release becomes the default for the next launch. Choose **Update ready → Launch update** to reopen immediately. The updater never writes to game saves.
 
 Run `node tests/updates-browser.mjs` after building to simulate a damaged update, disconnected launch, automatic retry, and activation of the new version.
+
+## Storm recovery
+
+In free roam, choose **Map → Flood warning · Àjàlá Quay**. Stay through the emergency response. After the water recedes, choose either location in **Map → Public works**. Approach a yellow board and press **E** or tap **Works** for a site update.
+
+The quay and Broad Street have separate work orders. Crews work 07:00–12:00 and 13:00–18:00. Rescue operations, standing water or an occupied work area can delay them. The quay needs 23 working hours and Broad Street needs 25½. Jobs continue during travel and saved progress survives reloading in the same browser. Time stops when the game is closed. Use **World clock → Wait until tomorrow · 09:30** to see the next shift.
+
+For a regression check, serve the static build on localhost port 3000 and run `node tests/public-works-browser.mjs`, then `TOUCH=1 node tests/public-works-browser.mjs`. Run `node tests/flood-browser.mjs` to compare driving on damaged, resurfaced and flooded roads.

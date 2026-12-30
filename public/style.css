@@ -587,3 +587,9 @@ body.inspecting #cityTouch{display:none!important}
 #fireAlert.hazard{color:#ff9882}
 #respondFire{border-color:#dd965c;color:#ffe2b9}
 #respondFlood{border-color:#59c8d7;color:#b1ecff}
+#workBoard .places button{flex:1 1 212px;text-align:left;border-left:3px solid #ffad39;padding:9px 12px}
+#workBoard .places button.finished{border-left-color:var(--green)}
+#workBoard span,#workHours{display:block;line-height:1.55;font-size:12px;font-weight:500;color:#d7e4df;white-space:pre-line;margin-top:3px}
+#workClock{border-left:3px solid #ffad39;padding:4px 0 4px 12px;margin:14px 0}
+#workClock .eyebrow{font-size:10px;line-height:1.5}
+#workClock button{margin:0;padding:9px 12px}

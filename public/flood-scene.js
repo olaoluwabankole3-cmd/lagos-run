@@ -122,6 +122,20 @@ export function floodScene(scene,road){
   for(let i=0;i<4;i++)block(mast,0,.78+i*.073,-.236,.39,.023,.019,dark);
   block(mast,0,3.83,-.38,.18,.13,1.03,dark);
   const lamp=block(mast,0,3.77,-.72,.27,.07,.53,0xffe5a5);
+  // Galvanised replacement with a wider LED lantern and a new feeder.
+  const upgrade=new T.Group();mast.add(upgrade);
+  block(upgrade,0,.54,0,.23,1.08,.23,0x9da9aa);
+  block(upgrade,0,3.85,-.71,.48,.12,.71,0x385150);
+  const lantern=block(upgrade,0,3.74,-.71,.41,.047,.62,0xfff0be);
+  for(let j=0;j<4;j++)block(upgrade,0,.19+.105*j,0,.24,.058,.24,j%2?orange:dark);
+  block(upgrade,-.282,1.28,0,.028,.33,.28,0xffba19);
+  block(upgrade,-.302,1.28,0,.014,.205,.048,dark).rotation.x=.53;
+  const glow=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0xffcf74,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=128;
+  const ctx=canvas.getContext('2d'),light=ctx.createRadialGradient(64,64,0,64,64,64);
+  light.addColorStop(0,'#ffefae');light.addColorStop(1,'#ffefae00');
+  ctx.fillStyle=light;ctx.fillRect(0,0,128,128);glow.material.map=new T.CanvasTexture(canvas);
+  glow.scale.set(2.5,3.6,1);glow.rotation.x=-Math.PI/2;glow.position.set(11.1,.022,10.18);root.add(glow);
   // The supply bypass is separate from the damaged light. It can be
   // brought back online without lifting the mast through the trunk.
   block(root,10.76,.86,12.36,.33,1.72,.38,alloy);
@@ -137,6 +151,7 @@ export function floodScene(scene,road){
   for(const l of [pilot,beacon,lamp]){
     l.material=l.material.clone();l.material.emissive.copy(l.material.color);
   }
+  lantern.material=lamp.material;
   label(pump,' PUMP  04 ',0,1.24,-.42,1.1,.188,'#152625');
   for(const side of [-1,1]){
     const pipe=new T.Mesh(new T.CylinderGeometry(.1,.1,1.42,12),paints.get(dark));
@@ -163,20 +178,26 @@ export function floodScene(scene,road){
   const piece=new T.Object3D();
   for(let i=0;i<44;i++)flotsam.setColorAt(i,new T.Color([0x79512a,0x616635,0xd6c8a1,0x76522b,0x214d39][i%5]));
   flotsam.frustumCulled=false;flotsam.visible=false;root.add(flotsam);
-  function draw(e,roadLevel,t,p,speed,rain,damage,crew){
+  function draw(e,roadLevel,t,p,speed,rain,phase,crew){
     const level=e?.level||0;
     if(level>.005)marketWater??=sheet(scene);
     if(road&&roadLevel>.005&&Math.abs(p.x-road.x)<120)roadWater??=sheet(scene,road);
     marketWater?.(level,t,p,speed,rain,crew,e?.vendor?.p);roadWater?.(roadLevel,t,p,speed,rain);
     root.visible=Math.abs(p.x-centerX)<112&&Math.abs(p.z-shoreZ)<116;
     if(!root.visible)return;
+    const damage=phase===0||phase===1;
     const damaged=damage||e?.isolated;
+    mast.visible=phase!==2;
+    upgrade.visible=phase>=3;
+    const offline=damaged||phase===3;
+    glow.visible=!offline&&mast.visible;
+    glow.material.opacity=.19;
     mast.rotation.z=damaged?-.96*(damage?1:smooth((e.fall-.83)/.17)):0;
-    led.material.emissive.set(e&&!e.grid?0xb22b12:0x228253);
+    led.material.emissive.set(e&&!e.grid?0xb22b12:phase>=0&&phase<4?0xff8a17:0x228253);
     led.material.emissiveIntensity=1.2;
-    lamp.material.emissiveIntensity=damaged?0:2;
-    lamp.material.color.set(damaged?0x23272a:0xffe5a5);
-    warning.visible=damage||!!e?.technician;
+    lamp.material.emissiveIntensity=offline?0:2;
+    lamp.material.color.set(offline?0x23272a:0xffe5a5);
+    warning.visible=phase>=0&&phase<5||!!e?.technician;
     beacon.material.emissiveIntensity=e?(.5+.5*Math.sin(t*9))*5:0;
     pilot.material.emissiveIntensity=e?.pumping?3:.14;
     pump.position.y=e?.pumping?.005*Math.sin(63*t):0;

@@ -1,3 +1,4 @@
+import {readRecovery} from './public-works.mjs';
 import {readWeather} from './weather.mjs';
 
 const minutesInDay = 1440;
@@ -75,7 +76,7 @@ export function nextChapter(save,life,hasBike=true){
   return 'city';
 }
 function freshSave() {
-  return { version: 1, playerName:'',lead:1,quay:false,harbourTime:0,minute: initialMinute, checkpoint: null, completed: false, weather:readWeather() };
+  return { version: 1, playerName:'',lead:1,quay:false,harbourTime:0,minute: initialMinute, reconstruction:readRecovery(), checkpoint: null, completed: false, weather:readWeather() };
 }
 
 export function readFoundationSave(storage) {
@@ -90,6 +91,7 @@ export function readFoundationSave(storage) {
       quay:item.quay===true,
       harbourTime:Number.isFinite(item.harbourTime)&&item.harbourTime>0?item.harbourTime:0,
       minute: dayMinute(item.minute),
+      reconstruction:readRecovery(item.reconstruction),
       checkpoint: checkpoints.includes(item.checkpoint) && (item.checkpoint !== 'done' || completed) ? item.checkpoint : null,
       completed,
       weather:readWeather(item.weather),

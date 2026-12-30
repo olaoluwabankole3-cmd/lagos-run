@@ -695,7 +695,7 @@ export function makeQuay(scene,character){
   const trees=palmGroups(root,full,palms,20);
   // Split the exposed tree at the planter rim, leaving the pot and
   // undergrowth in place. Both pieces share the existing palm buffers.
-  let fallen=false;
+  let fallen=false,repairs=-1;
   const hinge=new T.Group(),rim=.68*exposedScale;
   hinge.position.set(11.1,rim,16.8);root.add(hinge);
   const [lo,hi]=light.userData.trunk;
@@ -710,7 +710,11 @@ export function makeQuay(scene,character){
     else {root.add(mesh);mesh.position.set(11.1,0,16.8)}
     mesh.castShadow=true;
   }
-  function stormDamage(fall){
+  function stormDamage(fall,phase=-1){
+    repairs=phase;
+    for(const room of shops.rooms)if(room.z===20)room.backup=phase>=0&&phase<4;
+    hinge.visible=phase<2||phase>=4;
+    hinge.scale.setScalar(phase>=4?.52:1);
     const hit=Math.min(1,fall/.91);
     hinge.rotation.x=-1.61*hit*hit+(fall>.91?.057*Math.sin((fall-.91)*Math.PI/.09):0);
     fallen=fall>.78;
@@ -840,6 +844,11 @@ export function makeQuay(scene,character){
   const shops=fitShops(scene,root,[...entries,{v:mart,shutter:gate},{v:records,shutter:grille}],lights,locals,blocked);
   function blocked(x,z,r=.34,y=deck,view=false,ignore){
     x-=centerX;z-=shoreZ;
+    if(repairs>=0&&repairs<5&&ignore!=='egress'&&y<deck+1.55){
+      if(Math.abs(x-9.28)<.31+r&&Math.abs(z-15.69)<.86+r)return true;
+      if(Math.abs(x-12.59)<.48+r&&Math.abs(z-12.1)<.86+r)return true;
+      if((repairs===2||repairs===3)&&Math.abs(x-12.78)<.55+r&&Math.abs(z-14.46)<.68+r)return true;
+    }
     if(fallen&&ignore!=='egress'&&y<deck+1.68&&treeBlocks(x,z,r))return true;
     if(Math.abs(x-10.76)<.17+r&&Math.abs(z-12.36)<.19+r)return true;
     if(Math.abs(x-11.1)<.28+r&&Math.abs(z-11.7)<.26+r)return true;
@@ -933,6 +942,10 @@ export function makeQuay(scene,character){
     [[25,16],[26,11],[25,5],[25,11]],
     [[12,9],[10,6],[8,5.6],[10,6]],
   ];
+  const detour={
+    Dele:[[18,15],[15,13],[13.9,7],[6,6.6],[5,12.6],[5,17.9],[14,18.1]],
+    Nuru:[[18,9],[15,8],[14.4,13.6],[15,16.5],[18,14]]
+  };
   const dialogue=[
     ['Ada','The bank shutters come down at six. There’s time if you hurry.','I’m heading to the ferry before the last stalls pack up.'],
     ['Dele','Ayo uses indigo for the patterned cloth. Look for the blue sign.','You should see the quay lights from the ferry.'],
@@ -1000,7 +1013,11 @@ export function makeQuay(scene,character){
       if(p.route){
         const evening=minute>=1080||minute<360;
         p.line=evening?p.late:p.early;
-        const schedule=evening?p.nightRoute:p.dayRoute;
+        const reroute=repairs>=0&&repairs<5&&detour[p.name];
+        if(reroute)p.line=p.name==='Dele'?
+          (repairs<4?'Ayo’s on backup power. You can hear the crew from the landing.':'The light’s back on. They’re finishing by the planter.') :
+          (repairs<2?'Mind that palm by the shops. Best to go round by the landing.':'We can walk past the shops again. They’ve moved the trunk.');
+        const schedule=reroute||(evening?p.nightRoute:p.dayRoute);
         if(schedule!==p.route){p.route=schedule;p.next=0;p.wait=0;}
         p.wait-=step;
         if(p.wait<=0&&d>1.65){

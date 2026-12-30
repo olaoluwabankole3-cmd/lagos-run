@@ -49,15 +49,17 @@ window.runFlood=(n,shot,where)=>{
   clear:quay.stands(player.position.x,player.position.z,.3),
   action:flood.action(player.position),people:e?.people.map(n=>[n.p.name,...who(n.p.avatar),n.path.length])};
 };
-window.poolCheck=(level,capture)=>{
- reset();weather.rain=weather.wetness=1;
+window.poolCheck=(level,capture,duringWorks=false)=>{
+ reset();
+ if(!duringWorks)elapse(1440*4);
+ weather.rain=weather.wetness=1;
  for(const a of [...traffic,...police])a.car.visible=false;
  const p=trafficPose(localRoute,52);
  player.position.set(p.x,0,p.z);yaw=p.yaw;player.rotation.y=yaw;
  v.set(-Math.sin(yaw)*9,0,-Math.cos(yaw)*9);
  flood.street.level=level;
  for(let i=0;i<15;i++)drive(1/120,0,0,0,0,0);
- const speed=v.length();
+ const speed=v.length(),grade=springs.grade;
  let image;
  if(capture){
    const offset=(x,y,z)=>new T.Vector3(x,y,z).applyAxisAngle(new T.Vector3(0,1,0),yaw).add(player.position);
@@ -79,13 +81,14 @@ window.poolCheck=(level,capture)=>{
  const gap=driverView(r,0);
  if(gap<5)throw Error('Road test requires a clear approach: '+gap);
  for(let t=0;t<4;t++)moveTraffic(r,.05);
- return {speed,npc:r.actualSpeed,cruise:r.speed,gap,image};
+ return {speed,grade,shift:r.shift,npc:r.actualSpeed,cruise:r.speed,gap,image};
 };
 window.liveCheck=()=>{
    for(let i=0;i<20;i++)simulation(1/120,0);
    return flood.active.age>0&&weather.rain>0;
 };
-window.restartFlood=()=>{
+window.restartFlood=(rebuild=false)=>{
+ if(rebuild)elapse(1440*4);
  reset(true);player.position.copy(xyz(0,0,9));weather.mode='rain';
  return quay.blocked(centerX+11.1,shoreZ+14,.2);
 };
@@ -123,13 +126,17 @@ try{
  assert.ok(visit.water>.07&&high.road>.03&&high.level>visit.level&&active.pump);
  assert.ok(idle.stopped===7&&idle.safe===7&&drained.level<high.level);
  assert.ok(!done.stage&&!done.stall&&done.lights>.98);
- assert.equal(await page.evaluate(()=>window.restartFlood()),false);
+ assert.equal(await page.evaluate(()=>window.restartFlood()),true);
+ assert.equal(await page.evaluate(()=>window.restartFlood(true)),false);
  const natural=await step(550);assert.ok(natural.stage);
  const cleared=await step(3600);assert.ok(!cleared.stage);
+ const broken=await page.evaluate(()=>window.poolCheck(0,false,true));
  const dry=await page.evaluate(()=>window.poolCheck(0,false));
  const {image,...wet}=await page.evaluate(flag=>window.poolCheck(.285,flag),!!process.env.ROAD);
  if(image)await writeFile('../flood-street.jpg',Buffer.from(image,'base64'));
- console.log({dry,wet});
+ console.log({broken,dry,wet});
+ assert.ok(broken.speed<dry.speed&&broken.npc<dry.npc&&broken.shift<dry.shift);
+ assert.ok(Math.abs(broken.grade-dry.grade)>.0001);
  assert.ok(wet.speed<dry.speed&&wet.npc<dry.npc);
  assert.deepEqual(errors,[]);console.log('Flood response verified');
 }finally{await browser.close()}

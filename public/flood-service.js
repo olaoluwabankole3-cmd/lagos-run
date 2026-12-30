@@ -1,3 +1,4 @@
+import {stage,report,pending} from './public-works.mjs';
 import * as T from '/three.module.js';
 import {centerX,shoreZ,deck} from './quay.mjs';
 import {wind,gust} from './breeze.mjs';
@@ -16,10 +17,10 @@ const panel=world({x:10.76,z:12.36});
 const base=world({x:-14,z:17.5});
 const reach=(p,place,d)=>Math.abs(p.y-deck)<1.75&&dist(p,place)<d;
 
-export function floodService({scene,quay,pose,worker,shadow,notice,sound,stumble}){
+export function floodService({scene,quay,orders,saveOrders,pose,worker,shadow,notice,sound,stumble}){
   const road=pose&&{yaw:pose.yaw,x:pose.x-1.3*Math.cos(pose.yaw),z:pose.z+1.3*Math.sin(pose.yaw)};
   const street=basin(),art=floodScene(scene,road);
-  let e,crew,clock=0,wet=0,cooldown=0,damage=false,splash=0;
+  let e,crew,clock=0,wet=0,cooldown=0,splash=0;
   const near=p=>Math.abs(p.x-centerX)<39&&p.z>shoreZ-10&&p.z<shoreZ+33;
   const low=(x,z)=>e&&z>=0&&z<17?Math.max(0,e.level-quayGrade(x,z)):0;
   function streetDepth(p){
@@ -52,7 +53,8 @@ export function floodService({scene,quay,pose,worker,shadow,notice,sound,stumble
     return path.map(world);
   }
   function begin(manual=false){
-    if(e||damage)return false;
+    if(e||pending(orders,"quay"))return false;
+    quay.stormDamage(0);
     if(!crew){
       crew=worker();
       uniform(crew,11);
@@ -88,13 +90,20 @@ export function floodService({scene,quay,pose,worker,shadow,notice,sound,stumble
         setTask(n.p.avatar,null,0);
       }
       crew.visible=false;trip(false);
-      damage=!reset&&e.isolated;
+      if(!reset&&e.isolated)notice("Public works notified · Track repairs on the map",4);
       e=null;wet=0;cooldown=180;
     }
     if(reset){
-      damage=false;wet=0;cooldown=0;clock=0;street.runoff=street.level=0;quay.stormDamage(0);
+      wet=0;cooldown=0;clock=0;street.runoff=street.level=0;
     }
+    restoreSite();
   }
+  function restoreSite(){
+    if(e)return;
+    const q=stage(orders,'quay');
+    quay.stormDamage(q===0||q===1?1:0,q);
+  }
+  restoreSite();
   function action(p){
     if(!e||!near(p)||e.cleared)return '';
     if(!e.called&&e.stage==='mobilise')return 'Call 112';
@@ -227,10 +236,12 @@ export function floodService({scene,quay,pose,worker,shadow,notice,sound,stumble
     if(clock<1/30)return;
     dt=clock;clock=0;
     // The inland drain can cope with light rain. A full downpour overloads it.
-    fill(street,dt,rain,.021);
+    // The replacement catch basin has more capacity during the next downpour.
+    fill(street,dt,rain,stage(orders,'road')===5?.026:.021);
+    if(road&&street.level>.115&&report(orders,'road'))saveOrders();
     street.level=Math.min(.285,street.level);
     cooldown=Math.max(0,cooldown-dt);
-    if(!e&&available&&!damage&&near(p)&&!cooldown){
+    if(!e&&available&&!pending(orders,'quay')&&near(p)&&!cooldown){
       wet=Math.max(0,wet+dt*(rain>.83?1:-.75));
       if(wet>=21)begin();
     }else wet=0;
@@ -243,7 +254,7 @@ export function floodService({scene,quay,pose,worker,shadow,notice,sound,stumble
       if(!fall&&e.fall){notice('Palm coming down · Keep away from the mast',2.7);sound(270,.45,1.8)}
       if(grid!==e.grid){
         trip(!e.grid);
-        if(!e.grid){notice('Feeder damaged · Waterfront power off',2.8);sound(155,.65,1.15);sound(2100,.3,.32)}
+        if(!e.grid){if(report(orders,"quay"))saveOrders();notice('Feeder damaged · Waterfront power off',2.8);sound(155,.65,1.15);sound(2100,.3,.32)}
       }
       evacuate(dt);operate(dt);
     }
@@ -252,9 +263,9 @@ export function floodService({scene,quay,pose,worker,shadow,notice,sound,stumble
       splash=Math.max(.26,.68-speed*.085);
       sound(1550,.06+Math.min(.23,speed*wetFeet*.15),.32);
     }
-    art.draw(e,street.level,t,p,speed,rain,damage,crew);
+    art.draw(e,street.level,t,p,speed,rain,e?-1:stage(orders,"quay"),crew);
   }
-  return {tick,begin,reset:()=>finish(true),depth,streetDepth,action,help,near,pump,shelter,road,
+  return {tick,begin,restoreSite,reset:()=>finish(true),depth,streetDepth,action,help,near,pump,shelter,road,
     get active(){return e},get crew(){return crew},get street(){return street},
     get squall(){return e?.manual?1-smooth((e.age-32)/16):0}};
 }
