@@ -156,9 +156,9 @@ export function fitShops(scene,root,entries,lights,people,blocked){
         leaf.visible=clear&&q.t<1;
         leaf.position.x=(i?1:-1)*(q.w*.5+q.gap);
       });
-      const power=q.light&&(openAt(q.v,minute)||clear);
+      const power=!q.outage&&q.light&&(openAt(q.v,minute)||clear);
       q.level=snap?Number(power):T.MathUtils.damp(q.level,Number(power),14,dt);
-      q.indicator.material.color.set(power?0x79ffc1:0xe38746);
+      q.indicator.material.color.set(q.outage?0x23252a:power?0x79ffc1:0xe38746);
       q.bulb.emissiveIntensity=q.level*2.1;
       for(const {light,power} of q.circuits)light.intensity=power*q.level;
     }

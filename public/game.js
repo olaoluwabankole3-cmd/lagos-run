@@ -1,3 +1,5 @@
+import {floodService} from './flood-service.js';
+import {wade,resistance as waterDrag} from './flood.mjs';
 import {fireService} from '/fire-service.js';
 import {hospital,trolley,recline} from '/hospital.js';
 import {severity,dispatch as dispatchAid,advance as advanceAid,diversion,roadsideFix} from '/incident.mjs';
@@ -1071,7 +1073,14 @@ function moveTraffic(record,dt) {
     record.stopTravel+=record.stopTravel%ikoyiLap<ikoyiLap/2+60?94:ikoyiLap-94;
   }
   const remaining=dt?driverView(record,dt):Infinity;
-  const pace=dt?movePace(old,cruise,remaining,dt,record.style==='bus'):0;
+  let limit=cruise;
+  if(dt&&flood.street.level>.025){
+    const p=record.car.position,a=record.car.rotation.y;
+    const ahead={x:p.x-6*Math.sin(a),y:p.y,z:p.z-6*Math.cos(a)};
+    const depth=Math.max(flood.streetDepth(p),flood.streetDepth(ahead));
+    if(depth>.025)limit*=Math.max(.22,1-depth*3.15);
+  }
+  const pace=dt?movePace(old,limit,remaining,dt,record.style==='bus'):0;
   const next=record.travel+Math.min(remaining,pace*dt);
   const pose=routePose(record,next);
   let rejoining=false;
@@ -1164,6 +1173,7 @@ const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
   if(police.some(u=>u.detail&&u.driver.parent===scene&&Math.hypot(x-u.driver.position.x,z-u.driver.position.z)<.62))return false;
   if(brigade.active&&brigade.crew.some(a=>a.visible&&Math.abs(a.position.y-height)<1.5&&Math.hypot(a.position.x-x,a.position.z-z)<.61))return false;
+  if(flood.crew?.visible&&Math.hypot(x-flood.crew.position.x,z-flood.crew.position.z)<.58)return false;
   if(quayOfficer?.visible&&Math.hypot(x-quayOfficer.position.x,z-quayOfficer.position.z)<.66)return false;
   if(quay.locals.some(({avatar:a})=>a.visible&&Math.hypot(x-a.position.x,z-a.position.z)<.67))return false;
   if(!allowOwnBike&&touchesCycle(x,z,pedestrianRadius,height)) return false;
@@ -1373,13 +1383,16 @@ const brigade=fireService({scene,quay,notice:dispatchNotice,siren:emergencyTone,
     return Math.abs(groundHeight(p.x,p.z)-p.y)<.65&&carSpaceIsFree(box,model,p.y)&&
       !streetContact(box,{x:0,z:0})&&footprintProbes(box,(x,z)=>!blocked(x,z,.13));
   }});
+const flood=floodService({scene,quay,pose:trafficPose(localRoute,52),shadow:makeContactShadow,
+  worker:()=>(cast[7]??tomi??resident)?.userData.civilian?.({index:116})??makePerson({shirt:0xe68a24}),
+  notice:dispatchNotice,sound:soundHit,stumble:()=>strike(condition(avatar),5.6,1)});
 let nextFire=95+Math.random()*85,fireClock=0;
 function canRespond(){
   return mode==='free'&&!robbery&&!life.duty&&!boarding&&!crossing&&!desk.pending&&!fare&&!courseRide&&
     !spar&&!clinch&&!marinaJob.step&&!life.run&&!impactTrial&&!life.district.order;
 }
 function fireStep(dt){
-  if(!brigade.active&&Math.abs(player.position.z-shoreZ-20)<20&&Math.abs(player.position.x-centerX)<26&&
+  if(!flood.active&&!brigade.active&&Math.abs(player.position.z-shoreZ-20)<20&&Math.abs(player.position.x-centerX)<26&&
     canRespond()&&speech.hidden&&(nextFire-=dt)<=0){
     const site=player.position.x>centerX+8?venues[1]:venues[0];
     if(openAt(site,save.minute)&&life.shopHistory(site.id).until<=Date.now())brigade.alertShop(site);
@@ -1560,6 +1573,7 @@ function updateAid(dt){
 
 let spin=0,lastCrash=-10;
 function resetCrashes(){
+  flood.reset();
   brigade.reset();
   resetAid();
   drift.reset();shoreTime=-1;
@@ -2438,7 +2452,7 @@ function registerTarget(){
   if(travel!=='foot'||lift||onFloor()||changingPose()||boarding||crossing||spar||clinch||
     hands.move||life.duty||marinaJob.step||Math.cos(yaw)>-.5||v.length()>1.1)return;
   const s=shopAtPlayer();
-  if(!s||s.evacuating||!openAt(s.site,save.minute)||Math.abs(player.position.x-centerX-s.site.x)>1.15)return;
+  if(!s||s.outage||s.evacuating||!openAt(s.site,save.minute)||Math.abs(player.position.x-centerX-s.site.x)>1.15)return;
   const gap=shoreZ+s.till-player.position.z;
   if(gap<.55||gap>2.05||life.shopHistory(s.site.id).until>Date.now())return;
   if(robbery)return robbery.store===s&&!robbery.abort&&!robbery.paid?s:null;
@@ -3705,6 +3719,10 @@ function shopSwitch(){
 }
 function talk() {
   if(boarding||crossing||district.dialog.open)return;
+  if(flood.active&&travel==='foot'&&flood.help(player.position))return;
+  if(shopAtPlayer()?.outage)return boardingHint('Power cut · Service suspended');
+  if(flood.active&&flood.near(player.position)&&player.position.z<shoreZ+20)
+    return boardingHint('Flood warning · Move to the green shelter');
   if(brigade.active&&brigade.help(player.position))return;
   if(shopAtPlayer()?.evacuating)return boardingHint('Shop closed · Evacuate through the front doors');
   if(canInspect())return beginInspection();
@@ -3962,8 +3980,14 @@ function visitStop(market,home=false){
   quay.update(0,worldTime,save.minute,player.position);
   followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
 }
+get('respondFlood').onclick=()=>{
+  if(!canRespond()||brigade.active||flood.active)return;
+  streetMap.close();visitStop(true);
+  nextFire=390;
+  flood.begin(true);
+};
 get('respondFire').onclick=()=>{
-  if(!canRespond()||brigade.active)return;
+  if(!canRespond()||brigade.active||flood.active)return;
   streetMap.close();visitStop(true);
   nextFire=390;
   brigade.alertShop(venues[0]);
@@ -4327,6 +4351,13 @@ function drive(dt,gas,brake,input,hand,poseDT=dt) {
   const lateral=v.dot(right);
   const initial=longitudinal,initialYaw=yaw;
   const grip=isBoat?null:damagedGrip(roadResponse(weather.wetness),damage);
+  const depth=isBoat?0:flood.streetDepth(pos);
+  if(depth>0){
+    longitudinal=waterDrag(longitudinal,depth,dt);
+    grip.traction*=1-depth*1.8;
+    grip.lateralGrip*=1-depth*2;
+    grip.braking*=1-depth*1.7;
+  }
   if(!isBoat&&damage?.tyres){
     input=clamp(input+damage.bias*(1+.5*brake),-1,1);
     const loss=damage.drag*(1+.07*Math.abs(longitudinal))*dt;
@@ -4479,7 +4510,8 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
   handWasDown=Boolean(hand);
   rollWasDown=rollDown;
   if(hands.move||hands.stun)jump=roll=false;
-  if(health.trip>0)jump=roll=false;
+  const depth=flood.depth(pos);
+  if(health.trip>0||depth>.19)jump=roll=false;
   if(onFloor()&&(jump||roll||sprint)) {
     if(prone) setCrouch(false);
     if(jump||roll) queuedMove=roll?'Roll':'Jump';
@@ -4546,7 +4578,7 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
       T.MathUtils.lerp(footPace.run,winded?footPace.run:footPace.sprint,(analog-.83)/.17);
     const desired=changing?0:analog?stickPace*Math.max(0,Math.cos(bearing)):gas*pace-brake*(crouching||crawling?pace:footPace.walk);
     const cap=clinch||hands.stun||hands.move==='dodge'?0:hands.move||hands.guard>.25?1.05:hands.armed>.2?2.25:Infinity;
-    const target=T.MathUtils.clamp(desired,-cap,cap)*mobility(health);
+    const target=T.MathUtils.clamp(desired,-cap,cap)*mobility(health)*wade(depth);
     if(!lift&&!changing&&!crawling&&walkSpeed>3.7&&desired<0&&weather.wetness>.55&&health.energy<.35&&health.lock<=0)
       strike(health,2.1,walkTurn);
     const walking=Math.abs(walkSpeed)<=footPace.walk+.01&&Math.abs(target)<=footPace.walk;
@@ -4675,7 +4707,8 @@ function rideCycle(dt,gas,brake,input,hand,poseDT=dt) {
     const spec=cycleSpecs[cycle.style];
     const floor=pos.y-lift;
     const force=gas*spec.accel-brake*spec.braking;
-    const speed=T.MathUtils.clamp(v.length()+(force-spec.drag*v.length())*dt,0,spec.top);
+    const powered=T.MathUtils.clamp(v.length()+(force-spec.drag*v.length())*dt,0,spec.top);
+    const speed=lift?powered:waterDrag(powered,flood.streetDepth(pos),dt);
     steer=T.MathUtils.damp(steer,input,15,dt);
     const candidate=yaw-steer*spec.turn*Math.min(speed/2.3,1)/(1+speed*.043)*dt;
     const clear=(x,z,heading)=>{
@@ -5468,7 +5501,8 @@ function simulation(dt,poseDT=dt) {
     quay.shops.update(dt,save.minute,player.position,soundHit);
   life.tradeTime(save.minute,dt);
   if(life.tickRun(dt))boardingHint("Time’s up · Return to your contact to try again");
-  advanceWeather(weather,dt,afterRain?.007:.065,player.position.x,player.position.z,save.minute);
+  advanceWeather(weather,dt,afterRain?.007:.065,player.position.x,player.position.z,save.minute,flood.squall);
+  flood.tick(dt,worldTime,player.position,v.length(),weather.rain,!brigade.active&&speech.hidden&&travel==='foot'&&canRespond());
   fightStep(dt,poseDT);
   ferrySeconds+=dt;
   let tide=quay.moveFerry(ferrySeconds);
@@ -5735,7 +5769,7 @@ function missionMap(){
   };
   const locked=!!life.duty||!!boarding||desk.pending>0||mode==='chase';
   for(const button of streetMap.querySelectorAll('.places button'))button.disabled=locked;
-  get('respondFire').disabled=!canRespond()||!!brigade.active;
+  get('respondFlood').disabled=get('respondFire').disabled=!canRespond()||!!brigade.active||!!flood.active;
   const care=life.profile(driverId()).health;
   get('callEMS').hidden=!care.injury||care.treated;
   for(const key of ['islandCare','viCare','callEMS'])get(key).disabled=!medicalAccess();
@@ -6254,6 +6288,36 @@ function quayHud(){
   get('detail').textContent=detail;
   get('progress').style.width=(100*progress)+'%';
 }
+function floodHud(){
+  const e=flood.active,p=player.position;
+  if(!e||!flood.near(p)||mode!=='free'||crossing)return;
+  const action=travel==='foot'?flood.action(p):'';
+  const level=Math.round(100*flood.depth(p));
+  const pump=e.age>=16&&!e.pumping;
+  const target=pump?flood.pump:flood.shelter;
+  const metres=Math.round(Math.hypot(p.x-target.x,p.z-target.z));
+  write(get('phase'),'ÀJÀLÁ   /   '+(e.grid?'FLOOD RESPONSE':'POWER OUT')+'   ·   '+e.out+'/'+e.people.length+' SAFE');
+  const title=e.returning?'Market reopening':e.cleared?'Restoring power':pump?'Start Pump 04':
+    e.safe?'Draining the market':e.guided?'Keep the path clear':'Reach the green shelter';
+  write(get('objective'),title);
+  const detail=e.returning?'Keep clear of the fallen palm.':e.cleared?'Rescue crew at the damaged mast.':
+    pump?'Orange pump · '+metres+' m':e.safe?'Pump running · '+Math.round(e.level*100)+' cm at the jetty':
+    e.guided?'Rescue crew assisting Kunle.':'Muster point · '+metres+' m';
+  write(get('detail'),(level>=4?level+' cm here · ':'')+detail);
+  get('progress').style.width=(100*e.out/e.people.length)+'%';
+  guideKey.hidden=waypoint.hidden=true;
+  if((!e.cleared&&!e.safe)||pump)pointTo(target,pump?1.8:3.36);
+  if(action){
+    get('touchTalk').hidden=false;
+    write(get('touchTalk'),action==='Call 112'?'112':action==='Start pump'?'Pump':'Guide');
+    write(get('actionHint'),(mobile?'Tap ':'E · ')+action);
+    if(!mobile){
+      write(guideKey.firstElementChild,'E');write(guideKey.lastElementChild,action);guideKey.hidden=false;
+    }
+  }else if(p.z<shoreZ+20||shopAtPlayer()?.outage){
+    get('touchTalk').hidden=true;write(get('actionHint'),level>19?'Deep water · Wading':shopAtPlayer()?.outage?'Power cut':'');
+  }
+}
 function hud() {
   if(active)explore();
   get('speed').textContent=String(Math.round(v.length()*3.6)).padStart(3,'0');
@@ -6328,6 +6392,11 @@ function hud() {
     dot(e.source.x,e.source.z,'#ff5530',4.6);
     if(brigade.engine?.visible)dot(brigade.engine.position.x,brigade.engine.position.z,'#73eafc',3.3);
   }
+  if(flood.active){
+    dot(flood.shelter.x,flood.shelter.z,'#6affb8',4.6);
+    dot(flood.pump.x,flood.pump.z,'#ff9d30',3.7);
+  }
+  if(flood.street.level>.08&&flood.road)dot(flood.road.x,flood.road.z,'#66ccff',4.3);
   for(const r of incidents.keys())dot(r.car.position.x,r.car.position.z,'#ff8437',4);
   if(truck?.root.visible)dot(truck.root.position.x,truck.root.position.z,'#75ebf4',3.5);
   if(blockade)dot(blockade.x,blockade.z,blockade.ready?'#ff3434':'#f7bd48',5);
@@ -6486,6 +6555,7 @@ function hud() {
   get('speed').hidden=travel==='foot';
   get('speedUnit').hidden=travel==='foot';
   guideMission();
+  floodHud();
   const fire=brigade.active,alert=get('fireAlert');
   alert.hidden=!fire||player.position.distanceTo(fire.source)>70;
   if(!alert.hidden){
@@ -6887,13 +6957,17 @@ function runFrame(time) {
   const glint=soundscape?.frame(worldTime,active&&!paused&&!crossing?.flight?cityAcoustics:null,earAxis,crowd,!speech.hidden||!!boarding);
   if(glint&&!reducedVibration.matches)renderer.toneMappingExposure*=1+glint;
   renderer.toneMappingExposure*=(graphics.exposure??1)*lensState.gain;
+  const sheltered=indoors||Math.abs(player.position.x-flood.shelter.x)<3.96&&Math.abs(player.position.z-flood.shelter.z)<1.62;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
-    indoors,day,renderer.getPixelRatio(),audioContext,active,crowd,
+    sheltered,day,renderer.getPixelRatio(),audioContext,active,crowd,
     travel==='car'?{axles:carModel.userData.axles,speed:-v.x*Math.sin(yaw)-v.z*Math.cos(yaw),slip:v.x*Math.cos(yaw)-v.z*Math.sin(yaw)}:null);
   const condition=weatherLabel(weather);
   const badge=get('roadWeather');
   badge.hidden=condition==='Dry';
-  const weatherCopy=travel==='car'&&weather.wetness>.55?condition+' · Reduced grip':condition;
+  const pooled=flood.streetDepth(player.position);
+  if(pooled>.03)badge.hidden=false;
+  const weatherCopy=pooled>.03?'Floodwater · '+Math.round(pooled*100)+' cm':
+    travel==='car'&&weather.wetness>.55?condition+' · Reduced grip':condition;
   if(badge.textContent!==weatherCopy) badge.textContent=weatherCopy;
   refreshClock();
   if (audioContext) {
@@ -6909,7 +6983,7 @@ function runFrame(time) {
   const marinaView=district.local()||!!crossing||travel==='boat'||travel==='jetski'||Math.hypot(player.position.x-marina.x,player.position.z-marina.z)<126;
   if(active&&!paused){
     const lead=driverId();
-    fabricWet[lead]=fabricStep(fabricWet[lead],indoors||travel==='car'?0:weather.rain,dt);
+    fabricWet[lead]=fabricStep(fabricWet[lead],sheltered||travel==='car'?0:weather.rain,dt);
     fabricWet[1-lead]=fabricStep(fabricWet[1-lead],0,dt);
   }
   characterClimate(worldTime,travel==='foot'?v.length():onCycle()?v.length()*.6:0,life.profile(driverId()).energy,fabricWet[driverId()],scene.environmentIntensity*(indoors?.56:1));

@@ -214,12 +214,15 @@ export function shopLife(scene,resident,locals,blocked){
         }
         s.duration=0;
       }
-      if(s.history?.until>Date.now()){
+      if(s.outage||s.history?.until>Date.now()){
         c.speed=0;
         for(const p of locals)if(p.shop===site&&!p.diner){
           p.speed=0;
           p.watchTime=(p.watchTime||0)+dt;
-          if(!seated(p))face(p.avatar,Math.atan2(p.avatar.position.x-player.x,p.avatar.position.z-player.z),dt*.4);
+          if(!seated(p)){
+            const x=s.outage?centerX+site.x:player.x,z=s.outage?shoreZ+20:player.z;
+            face(p.avatar,Math.atan2(p.avatar.position.x-x,p.avatar.position.z-z),dt*.4);
+          }
           setTask(p.avatar,{kind:'shop',start:0,wait:true,seated:seated(p),carry:p.carry?1:0},p.watchTime);
         }
         continue;
@@ -244,7 +247,7 @@ export function shopLife(scene,resident,locals,blocked){
     }
     for(const p of customers){
       const {item,cash,avatar:a,store:s}=p;
-      if(!s.active||s.evacuating){item.visible=cash.visible=false;continue;}
+      if(!s.active||s.evacuating||s.outage){item.visible=cash.visible=false;continue;}
       item.visible=hasItem(p)&&(!p.carry||a.visible);
       if(p.carry&&a.visible){
         const wrist=p.wrist??=a.getObjectByName('wristR');

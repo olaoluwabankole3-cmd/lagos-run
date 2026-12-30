@@ -12,8 +12,9 @@ function approach(value,target,delta) {
   return value<target?Math.min(target,value+delta):Math.max(target,value-delta);
 }
 
-export function advanceWeather(weather,dt,drying=.065,x=0,z=0,minute=0) {
-  weather.rain=approach(weather.rain,weather.mode==='showers'?showerAt(x,z,minute):weather.mode==='rain'?1:0,dt*.38);
+export function advanceWeather(weather,dt,drying=.065,x=0,z=0,minute=0,squall=0) {
+  const local=weather.mode==='showers'?showerAt(x,z,minute):weather.mode==='rain'?1:0;
+  weather.rain=approach(weather.rain,Math.max(local,clamp01(squall)),dt*.38);
   weather.wetness=approach(weather.wetness,weather.rain,dt*(weather.rain>=weather.wetness?.15:drying));
 }
 

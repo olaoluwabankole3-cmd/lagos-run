@@ -1,3 +1,4 @@
+import {treeBlocks} from './flood.mjs';
 import {shopLife} from './shop-life.js';
 import {fitShops} from './interiors.js';
 import {crossingSpan} from './soundscape.mjs';
@@ -676,6 +677,7 @@ export function makeQuay(scene,character){
     }
   }
   const palms=[];
+  let exposedScale;
   for(const s of [-1,1]){
     for(const z of [7,19,31]){
       solid(35*s,3.4,z,11,6.8,10,0xc0a174);
@@ -684,12 +686,35 @@ export function makeQuay(scene,character){
     }
     for(const [x,z] of [[4,2.3],[19,2],[11.1,16.8],[21.65,16.6],[26,10],[24,36],[7,35.3],[39,38]]){
       const size=(x+z)%1*.36+1.08;
-      palms.push(new T.Matrix4().makeRotationY(x*s).scale(new T.Vector3(size,size,size)).setPosition(x*s,0,z));
+      if(s===1&&x===11.1)exposedScale=size;
+      else palms.push(new T.Matrix4().makeRotationY(x*s).scale(new T.Vector3(size,size,size)).setPosition(x*s,0,z));
       obstacles.push({x:x*s,z,w:.64,d:.64,h:5});
     }
   }
   const full=palmGeometry(),light=palmGeometry(true);
   const trees=palmGroups(root,full,palms,20);
+  // Split the exposed tree at the planter rim, leaving the pot and
+  // undergrowth in place. Both pieces share the existing palm buffers.
+  let fallen=false;
+  const hinge=new T.Group(),rim=.68*exposedScale;
+  hinge.position.set(11.1,rim,16.8);root.add(hinge);
+  const [lo,hi]=light.userData.trunk;
+  for(const stem of [false,true]){
+    const part=new T.BufferGeometry();
+    for(const [name,attr] of Object.entries(light.attributes))part.setAttribute(name,attr);
+    const indices=light.index.array;
+    part.setIndex(stem?[...indices.slice(lo,hi)]:[...indices.slice(0,lo),...indices.slice(hi)]);
+    const mesh=new T.InstancedMesh(part,trees[0].material,1);
+    mesh.setMatrixAt(0,new T.Matrix4().makeScale(exposedScale,exposedScale,exposedScale));
+    if(stem){hinge.add(mesh);mesh.position.y=-rim}
+    else {root.add(mesh);mesh.position.set(11.1,0,16.8)}
+    mesh.castShadow=true;
+  }
+  function stormDamage(fall){
+    const hit=Math.min(1,fall/.91);
+    hinge.rotation.x=-1.61*hit*hit+(fall>.91?.057*Math.sin((fall-.91)*Math.PI/.09):0);
+    fallen=fall>.78;
+  }
   const depth=sway(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide}));
   for(const mesh of trees){mesh.castShadow=true;mesh.customDepthMaterial=depth}
   // One of the existing stalls changes hands. Keep the same counter,
@@ -815,6 +840,11 @@ export function makeQuay(scene,character){
   const shops=fitShops(scene,root,[...entries,{v:mart,shutter:gate},{v:records,shutter:grille}],lights,locals,blocked);
   function blocked(x,z,r=.34,y=deck,view=false,ignore){
     x-=centerX;z-=shoreZ;
+    if(fallen&&ignore!=='egress'&&y<deck+1.68&&treeBlocks(x,z,r))return true;
+    if(Math.abs(x-10.76)<.17+r&&Math.abs(z-12.36)<.19+r)return true;
+    if(Math.abs(x-11.1)<.28+r&&Math.abs(z-11.7)<.26+r)return true;
+    if(Math.abs(x+2.68)<.72+r&&Math.abs(z-16.5)<.49+r)return true;
+    if(Math.abs(Math.abs(x+6.85)-3.68)<.048+r&&Math.abs(Math.abs(z-17.2)-1.32)<.048+r)return true;
     if(shops.blocks(x,z,r,y,ignore))return true;
     if(z>=53-r&&z<=54+r&&Math.abs(x)<=crossingSpan.width/2+r&&y<11.8)return true;
     if(z>39&&x<-22){
@@ -999,7 +1029,7 @@ export function makeQuay(scene,character){
     commerce.display();
   }
   const tmp=new T.Vector3();
-  return {commerce,shops,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
+  return {commerce,shops,stormDamage,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
     moveFerry(seconds){
       const s=sailing(seconds);
       boat.z=s.z;ferry.position.set(boatX,deck,s.z);
@@ -1011,7 +1041,7 @@ export function makeQuay(scene,character){
       return s;
     },
     routeClear:(x,z,r)=>deckAt(x,z,r)&&!blocked(x,z,r,deck,false,'route'),
-    stands:(x,z,r)=>deckAt(x,z,r)&&!blocked(x,z,r),
+    stands:(x,z,r,egress=false)=>deckAt(x,z,r)&&!blocked(x,z,r,deck,false,egress?'egress':null),
     camera:(x,y,z)=>Math.abs(x-centerX)<48&&z>237&&blocked(x,z,.17,y,true),
   };
 }

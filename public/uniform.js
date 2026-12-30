@@ -67,7 +67,7 @@ function beret(actor,tomi){
 export function uniform(actor,role=0){
   const tomi=!Number.isInteger(actor.userData.citizen);
   const blue=role===0||role===3;
-  const team=role===6?'EMS':role===7?'RECOVERY':role===8?'DOCTOR':role===9?'NURSE':role===10?'FIRE':'';
+  const team=role===6?'EMS':role===7?'RECOVERY':role===8?'DOCTOR':role===9?'NURSE':role===10?'FIRE':role===11?'RESCUE':'';
   const patch=tailoring(team||['OKAFOR','ADEYEMI','BELLO','UDOH','DANLADI','BALOGUN'][role%6],blue,team);
   actor.traverse(n=>{
     if(!n.isMesh||!n.material)return;

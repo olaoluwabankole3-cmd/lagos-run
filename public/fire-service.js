@@ -11,11 +11,11 @@ import {condition} from '/condition.mjs';
 
 const point=(x,y,z)=>new T.Vector3(x,y,z);
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-function face(actor,p,dt){
+export function face(actor,p,dt){
   const h=actor.position,angle=Math.atan2(h.x-p.x,h.z-p.z)-actor.rotation.y;
   actor.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*10));
 }
-function walk(a,path,speed,dt){
+export function walk(a,path,speed,dt){
   let left=speed*dt;
   while(path.length&&left>0){
     const p=path[0],h=a.position,d=gap(p,h);

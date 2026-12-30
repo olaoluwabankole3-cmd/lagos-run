@@ -31,6 +31,7 @@ export function palmGeometry(simple=false) {
   const stone=new T.Color(0x99897a),soil=new T.Color(0x382f23);
   for(const [y,r,tone] of [[0,.43,soil],[.07,.45,stone],[.61,.53,stone],[.63,.55,soil],[.70,.55,stone],[.70,.46,stone],[.63,.45,soil],[.63,.001,soil]])
     last=ring(new T.Vector3(0,y,0),r,tone,last);
+  const trunkIndex=indices.length;
   const bark=new T.Color(0x715343),lightBark=new T.Color(0xb39b7b);
   last=null;
   for(let j=6;j<=51;j+=simple?5:1){
@@ -81,6 +82,7 @@ export function palmGeometry(simple=false) {
       }
     }
   }
+  const crownEnd=indices.length;
   const undergrowth=positions.length/3;
   for(let i=0;i<(simple?26:116);i++){
     const a=i*2.4,size=.35+random()*.61;
@@ -118,6 +120,7 @@ export function palmGeometry(simple=false) {
   const grassWeight=new Float32Array(positions.length/3);
   grassWeight.fill(1,undergrowth);
   geometry.setAttribute('grassWeight',new T.BufferAttribute(grassWeight,1));
+  geometry.userData.trunk=[trunkIndex,crownEnd];
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;

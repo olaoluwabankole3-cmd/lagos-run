@@ -1,3 +1,4 @@
+import {centerX,shoreZ} from './quay.mjs';
 import {wind as breeze} from './breeze.mjs';
 import {mirror,waterClock} from '/water.js';
 import {coast} from '/daylight.js';
@@ -53,7 +54,8 @@ function rainField(software,office) {
         vec2 local=vec2(dot(delta,weatherOffice.zw),dot(delta,vec2(-weatherOffice.w,weatherOffice.z)));
         bool belowRoof=hasOffice>.5 && p.y<3.16 && local.x>weatherRoof.x-.35 &&
           local.x<weatherRoof.y+.35 && local.y>weatherRoof.z-.30 && local.y<weatherRoof.w+.30;
-        visibly=belowRoof?0.:fade*strength*(.42+position.z*.56);
+        bool atShelter=abs(p.x-(${centerX-6.85}))<3.98&&abs(p.z-(${shoreZ+17.2}))<1.65&&p.y<3.3;
+        visibly=belowRoof||atShelter?0.:fade*strength*(.42+position.z*.56);
         p+=vec3(-wind.x/15.,1.,-wind.y/15.)*(.17+position.x*.25)*endOfDrop;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
