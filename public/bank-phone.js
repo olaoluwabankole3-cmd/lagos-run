@@ -93,7 +93,7 @@ export function bankPhone({life,begin,button,dialog,body,feedback,track,changed,
       const scale=el('div',panel);
       scale.style.setProperty('--score',100*(b.score-300)/550+'%');
       facts([['On time',b.onTime],['Missed',b.missed],['Defaults',b.defaults]]);
-      note(money(commitments(d))+' of '+money(limit(d))+' weekly limit used. Your credit and latest property income set the limit. Mortgages need 600 points, or 640 for 20% down.');
+      note(money(commitments(d))+' of '+money(limit(d))+' weekly limit used. Your score, property income and recent salary set the limit. Mortgages need 600 points, or 640 for 20% down.');
       hint('On-time bills earn 4 points. A new loan costs 3 points. After a setback, stay debt-free to rebuild up to 650.');
     }else facts([['Wallet',money(life.cash)],['Savings',money(d.savings)],['Interest earned',money(b.earned)]]);
     const rows=b.history.filter(r=>!credit||r.points);

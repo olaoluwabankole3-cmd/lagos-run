@@ -10,7 +10,9 @@ const checkpoints = ['talk', 'papers', 'car', 'bridge', 'done'];
 const transition = { talk: 'guide-spoken', papers: 'papers-collected', car: 'job-car-entered', bridge: 'car-parked' };
 
 export function dayMinute(value) {
-  return ((value % minutesInDay) + minutesInDay) % minutesInDay;
+  // Avoid rounding a same-day wait just below an exact clock-in or payday.
+  const offset=value%minutesInDay;
+  return offset<0?(offset+minutesInDay)%minutesInDay:offset===0?0:offset;
 }
 
 export function clockText(minute) {

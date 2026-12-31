@@ -1,3 +1,4 @@
+import {careerAction,misconduct,rosterHour} from './careers.mjs';
 import {closeBank,bankAction} from './banking.mjs';
 import {settleDay,branchShift,branchSale} from './property.mjs';
 import {advanceGrowth} from './city-growth.mjs';
@@ -144,6 +145,7 @@ export function islandLife(storage,otherIncome=()=>0){
       if(record.active||!Object.hasOwn(amounts,id)||record.shops[id].until>Date.now())return false;
       record.active={id,witness:!!witness,paid:false};
       record.shops[id].count++;
+      misconduct(data.district,id);
       this.reputation(driver,-(witness?4:3));
       dirty=true;save();return true;
     },
@@ -220,16 +222,28 @@ export function islandLife(storage,otherIncome=()=>0){
       return amount;
     },
     get district(){return data.district;},
-    develop(start,minutes,disrupted=false){
+    develop(start,minutes,disrupted=false,closed=false){
       if(Math.floor(start)===Math.floor(start+minutes))return false;
       const d=data.district;
       const changed=advanceGrowth(d.development,start,minutes,{
         shift:(p,s,demand)=>branchShift(d,p,s,demand),
         sale:(p,s,units)=>branchSale(d,p,s,units),
+        hour:h=>rosterHour(d,h,closed),
         midnight:()=>{settleDay(d,disrupted);closeBank(d)}
       });
       dirty=true;
       return changed;
+    },
+    work(request,minute,site,driver=0){
+      const profile=data.drivers[driver];
+      if(!profile)return {ok:false,message:'Choose a driver.'};
+      const result=careerAction(data.district,request,minute,site,profile);
+      if(result.ok){
+        if(result.rep)this.reputation(driver,result.rep);
+        if(request.type==='finish')profile.energy=Math.max(0,profile.energy-.12);
+        dirty=true;save();
+      }
+      return result;
     },
     bank(request){
       const result=bankAction(data.district,request,this.cash);

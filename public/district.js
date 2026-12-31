@@ -1,3 +1,5 @@
+import {careerPhone} from './career-phone.js';
+import {careerLine,employer,task} from './careers.mjs';
 import {bankPhone} from './bank-phone.js';
 import {alertText} from './banking.mjs';
 import {hold} from './credit.mjs';
@@ -15,7 +17,7 @@ import {finishes,stories,stallPrice} from './quay-stories.mjs';
 import {linkX,docks,stops,fittings,mart,groceries,specials,menu,total,records,venues,openAt,centerX,shoreZ,secondsToDock} from './quay.mjs';
 import {clockText} from './foundation.mjs';
 
-export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,collectVI,startAudio,get,life,quay,player,driverId,minute,seconds,board,equip,wait,allowed,onPause,onDelivery,showGuide,mission,onStory,playerName,party,spinRecord,pursuit,audio,reward}){
+export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideRail,collectVI,startAudio,get,life,quay,player,driverId,minute,seconds,board,equip,wait,allowed,onPause,onDelivery,showGuide,mission,onStory,playerName,party,spinRecord,pursuit,audio,reward}){
   const dialog=get('islandPhone'),body=get('islandContent'),header=get('islandTitle'),copy=get('islandCopy');
   const money=n=>'₦'+n.toLocaleString('en-NG');
   const district=life.district,story=life.story;
@@ -47,6 +49,10 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       if(site)return site;
     }
     if(local()){
+      if(district.career.job?.shift?.stage==='floor'){
+        const step=task(district);
+        if(distance(stops[step.site])<(step.site==='catch'?2.5:1.36))return {id:step.site,title:step.name,work:true};
+      }
       const dx=p.x-stops.mart.x,z=p.z-shoreZ;
       if(!openAt(mart,minute())&&Math.abs(dx)<2.5&&Math.abs(z-40)<2.3)return {id:'mart',title:'Quay Fresh · Opening hours'};
       if(openAt(mart,minute())&&quay.inMart(p.x,p.z)){
@@ -79,7 +85,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   }
   function close(){scenes.clear();dialog.close();feedback='';}
   function begin(title,text,section){
-    scenes.clear();market.reset();bank.reset();
+    scenes.clear();market.reset();bank.reset();career.reset();
     if(!dialog.open){onPause();dialog.showModal();}
     get('islandTime').textContent=clockText(minute());
     get('islandBalance').textContent=money(life.cash);
@@ -266,6 +272,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       button('Remove last item','Undo your last selection',()=>change('undo'),false,'undo');
       button('Empty basket','Return all unpaid items',()=>change('clear'),false,'clear');
     }
+    if(pay)career.counter('mart');
     button('Keep shopping','Browse both walls of the shop',close,false,'browse');
   }
   let destination=null;
@@ -285,6 +292,12 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   const bank=bankPhone({life,begin,button,dialog,body,feedback:text=>{feedback=text},
     track:()=>locate('bank'),changed:()=>quay.setSuite(district.suite,hold(district,'suite')),
     property:id=>market.view(id),homes:()=>market.hub('Homes')
+  });
+  let workPin=null;
+  const career=careerPhone({life,begin,button,dialog,body,driverId,playerName,minute,quay,scenes,wait,
+    site:workSite,feedback:text=>{feedback=text},bank:bank.hub,
+    track:(key,exit=true)=>{pin=workPin=key;destination=null;if(exit)close()},
+    clear:()=>{if(workPin&&pin===workPin)pin=null;workPin=null}
   });
   const propertyLink=id=>button(account(district,id)?'Manage property':'Property market',
     'View valuation and options',()=>market.view(id),false,'propertyLink');
@@ -660,6 +673,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(pursuit.active())button('Surrender','Pay '+money(pursuit.fine())+' · Lose 2 reputation',()=>{close();pursuit.surrender();},true,'surrender');
     const job=mission();
     button(job.title,'Current objective and city map',job.open,true,'mission');
+    button('Careers',careerLine(district,minute()),career.hub,false,'careers');
     button('Quay Bank',alertText(district)||money(district.savings)+' saved · Loans, mortgages & credit',bank.hub,false,'bank');
     const estate=portfolio(district);
     button('Property market',estate.count?estate.count+' owned · '+money(estate.collect)+' to collect':'Buy homes, earn rent and manage businesses',
@@ -802,6 +816,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(id==='kitchen'){
       begin('Sade’s Kitchen',district.orders?'Good to see you again. What can I do for you?':'Welcome! I need a hand bringing the fresh catch up from the water.');
       offerStory(id);
+      if(district.career.job?.id===id)career.counter(id);
       if(story.stage==='invite'&&district.orders)button('A message from Nneka','The second copy · Quay Bank',journal,false,'invitation');
       if(!district.order)button('Take the fish run','Bring back Kunle’s cooler   ·   ₦250',()=>trade('accept'),true,'accept');
       else if(district.order==='return')button('Hand over the cooler','Collect ₦250',()=>trade('deliver'),true,'deliver');
@@ -822,12 +837,15 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     }else{
       begin('Ayo Adire','Hand-dyed indigo with a geometric print. Choose it later from your driver profile.');
       offerStory(id);
+      if(district.career.job?.id===id)career.counter(id);
       button('Print with Ayo','Match three stamps · ₦20 per hit'+(story.ties.ayo>=3?' + ₦30 bonus':''),workshop,story.active&&story.stage==='cloth','print');
       if(!district.prints)button('Buy and wear','Indigo adire   ·   ₦120',()=>trade('buy'),true,'buy');
       else button('Wear your adire','Already owned',()=>{life.dress(driverId(),4);equip(4);close();},true,'wear');
     }
+    if(!district.career.job&&employer(id))career.counter(id);
   }
   function interact(place){
+    if(place.work)return career.shift();
     if(servicePoints.includes(place))return serviceMenu(place);
     if(addresses.includes(place))return airportMenu(place);
     if(mainlandSites.includes(place))return mainlandMenu(place);
@@ -848,9 +866,10 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       button('Ask for directions','Mark '+stops[tip].name,()=>locate(tip),true,'tip');
     }else if(!scenes.interact(place.id))service(place.id);
   }
-  get('islandBack').onclick=()=>{feedback='';(bank.back()||market.back()||home)();};
+  get('islandBack').onclick=()=>{feedback='';(career.back()||bank.back()||market.back()||home)();};
   get('islandClose').onclick=close;
   dialog.addEventListener('close',()=>{feedback='';});
   get('islandButton').onclick=()=>{if(allowed())home();};
-  return {dialog,bank:bank.hub,lekkiGuide,clearAddress(){destination=null;},sceneFrame:scenes.frame,nearby,interact,guide,local,quest,tripTarget,get pin(){return pin;},clear(){pin=null;},restorePin(key){pin=key;}};
+  return {dialog,bank:bank.hub,careers:career.hub,resumeShift:career.resumeShift,endShift:career.endShift,
+    shiftGuide:career.shiftGuide,lekkiGuide,clearAddress(){destination=null;},sceneFrame:scenes.frame,nearby,interact,guide,local,quest,tripTarget,get pin(){return pin;},clear(){pin=null;},restorePin(key){pin=key;}};
 }

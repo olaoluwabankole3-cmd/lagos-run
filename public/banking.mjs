@@ -12,7 +12,10 @@ export const totalDebt=d=>d.bank.loans.reduce((sum,l)=>sum+payoff(l),0)+d.bank.d
 export const commitments=d=>d.bank.loans.reduce((sum,l)=>sum+l.instalment,0);
 export const limit=d=>{
   const income=Object.values(d.property.accounts).reduce((n,a)=>n+Math.max(0,a.net),0);
-  return clamp(150+Math.floor((d.bank.score-660)/2)+Math.min(90,income*2),60,330);
+  const slip=d.career?.slips[0],job=d.career?.job;
+  const salary=job&&slip?.id===job.id&&slip.day>=job.started&&d.property.day-slip.day<=7?
+    Math.min(60,Math.floor(slip.total/12)):0;
+  return clamp(150+Math.floor((d.bank.score-660)/2)+Math.min(90,income*2)+salary,60,330);
 };
 export function readBank(d,raw){
   const day=dayOf(d),b={

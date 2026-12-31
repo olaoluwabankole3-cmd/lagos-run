@@ -1,3 +1,4 @@
+import {employer,careerLine,absenceRisk} from './careers.mjs';
 import {alertText,atRisk} from './banking.mjs';
 import {quote,listed,portfolio} from './property.mjs';
 import {growthScene} from './growth-scene.js';
@@ -97,7 +98,18 @@ const jobStatus=k=>worksBulletin(orders,k,save.minute,repairs.hold(k)||k==='quay
 function elapse(minutes){
   const quayPhase=workStage(orders,'quay'),roadPhase=workStage(orders,'road');
   const midnight=save.minute+minutes>=1440;
-  const changed=life.develop(save.minute,minutes,jobOpen('quay'));
+  const career=life.district.career,shift=career.job?.shift;
+  const latest=career.history[0];
+  const hour=Math.floor((save.minute+minutes)/60)!==Math.floor(save.minute/60);
+  if(minutes<1&&career.job?.next===orders.day&&!shift){
+    const e=employer(career.job.id);
+    const until=e.start-save.minute;
+    if(until>60&&until-minutes<=60)dispatchNotice(e.manager+' · See you in an hour at '+e.name+'.',5);
+    if(until>0&&until<=minutes)dispatchNotice(e.name+' · Shift starting. Clock in by '+clockText(e.start+15)+'.',5);
+  }
+  const store=hour&&career.job&&[...quay.commerce.stores.values()].find(s=>s.site.id===career.job.id);
+  const changed=life.develop(save.minute,minutes,jobOpen('quay'),!!(store&&(store.outage||store.evacuating||store.duration||store.history?.until>Date.now())));
+  if(shift&&!career.job?.shift)district.endShift();
   save.minute=advanceWorks(orders,save.minute,minutes,repairs.hold('quay')||!!brigade.active,repairs.hold('road'));
   const q=workStage(orders,'quay'),r=workStage(orders,'road');
   if(changed&&minutes<1){
@@ -114,7 +126,8 @@ function elapse(minutes){
     if(bank)dispatchNotice('Quay Bank · '+bank,6);
     else if(due)dispatchNotice('Island phone · ₦'+due.toLocaleString('en-NG')+' income available',4);
   }
-  if(midnight||changed||q!==quayPhase||r!==roadPhase)persist();
+  if(latest!==career.history[0]&&minutes<1)dispatchNotice(career.history[0].text,6);
+  if(midnight||changed||latest!==career.history[0]||q!==quayPhase||r!==roadPhase)persist();
 }
 const album=readAlbum({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
 const weather=save.weather;
@@ -164,15 +177,20 @@ function refreshClock() {
     get('weatherReadout').textContent=weatherLabel(weather);
     get('clockReadout').textContent='Day '+orders.day+' · '+time;
     const works=[jobOpen('quay')?'Àjàlá Quay · '+jobStatus('quay'):'',jobOpen('road')?'Broad Street · '+jobStatus('road'):''];
+    const c=life.district.career,last=c.history[0];
+    get('careerNotice').hidden=!c.job&&!c.application&&(!last||last.day<orders.day-1);
+    if(!get('careerNotice').hidden)write(get('careerNotice'),'Careers · '+(c.job||c.application?careerLine(life.district,save.minute):last.text)+'  ›');
     const notice=alertText(life.district);
     get('bankNotice').hidden=!notice;
     if(notice)write(get('bankNotice'),'Quay Bank · '+notice+'  ›');
     write(get('workHours'),works.filter(Boolean).concat(projects.map(p=>p.town+' · '+branchStatus(p))).join('\n'));
     const risk=atRisk(life.district);
     const warning=risk.length?' · Risk losing '+risk.join(' and '):'';
-    write(get('nextWorkday'),'Wait until tomorrow · 09:30'+warning);
-    write(get('rest'),'Sleep 8 hours'+(save.minute>=960?warning:''));
-    get('nextWorkday').classList.toggle('risk',!!warning);
+    const absent=absenceRisk(life.district,save.minute,1440-save.minute+570);
+    write(get('waitWorld'),'Wait 6 hours'+absenceRisk(life.district,save.minute,360));
+    write(get('nextWorkday'),'Wait until tomorrow · 09:30'+absent+warning);
+    write(get('rest'),'Sleep 8 hours'+absenceRisk(life.district,save.minute,480)+(save.minute>=960?warning:''));
+    get('nextWorkday').classList.toggle('risk',!!(warning||absent));
     get('nextWorkday').disabled=!canRespond()||!!flood.active||!!brigade.active||v.length()>1;
     const due=portfolio(life.district).collect;
     get('walletReadout').textContent='₦'+life.cash.toLocaleString('en-NG')+(due?' · ₦'+due.toLocaleString('en-NG')+' to collect on phone':'');
@@ -187,6 +205,7 @@ clockButton.onclick=()=>{
   refreshClock();
 };
 get('closeClock').onclick=()=>clockDialog.close();
+get('careerNotice').onclick=()=>{clockDialog.close();district.careers()};
 get('bankNotice').onclick=()=>{clockDialog.close();district.bank()};
 const weatherButtons=[...clockDialog.querySelectorAll('[data-weather]')];
 function refreshWeatherButtons() {
@@ -366,7 +385,7 @@ panels.push(...streetProps);
 
 const weatherFx=createWeatherEffects(scene,{software,office:office?officeLayout:null});
 // Preserve the story contacts' existing headgear and keep each shopkeeper distinct.
-const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,54:1,57:1,58:0,59:4,60:6,61:8,62:2};
+const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,54:1,57:1,58:0,59:4,60:6,61:8,62:2,63:4,64:8,65:0};
 const quay=makeQuay(scene,index=>(cast[quayCast[index]]??(index%3?tomi??resident:resident??tomi))?.userData.civilian?.({index})??makePerson({}));
 panels.push(...quay.shops.props);
 const panelNearby=panelLookup(panels);
@@ -2539,7 +2558,9 @@ function startReport(s,resume=false){
   const source=player.position.clone(),room=quay.shops.rooms.find(r=>r.v===s.site);
   const witness=quay.commerce.customers.find(p=>p.shop===s.site&&p.avatar.visible&&
     p.state!=='sit'&&quaySight(p.avatar.position,source));
+  const workingHere=life.district.career.job?.id===s.site.id;
   if(!resume&&!life.reportShop(s.site.id,driverId(),!!witness))return;
+  if(workingHere)district.endShift();
   const a=life.incident;
   robbery=s.incident={source,store:s,room,witness,time:resume?4.6:0,paid:a.paid,abort:resume&&!a.paid,
     pulse:0,sight:0,seen:false,goal:source.clone(),deployed:false};
@@ -4042,6 +4063,7 @@ function enterCity(){
   }else if(life.district.suite.spawn&&!life.district.order&&save.completed)visitStop(true,'suite');
   else if(life.air.spawn&&!life.district.order&&save.completed)visitStop(true,true);
   else resumeJourney();
+  if(life.district.career.job?.shift)district.resumeShift();
   persist();
   intro.close();active=true;
   hud();audioOn();
@@ -4208,7 +4230,7 @@ addEventListener('keydown',e=>{
   if(district.dialog.open){
     if(!e.repeat){
       if(['KeyI','KeyE','Escape'].includes(e.code))district.dialog.close();
-      if(!district.dialog.classList.contains('banking')&&/^Digit[1-9]$/.test(e.code))get('islandContent').querySelectorAll('button')[Number(e.code.slice(-1))-1]?.click();
+      if(!district.dialog.classList.contains('banking')&&!district.dialog.classList.contains('career')&&/^Digit[1-9]$/.test(e.code))get('islandContent').querySelectorAll('button')[Number(e.code.slice(-1))-1]?.click();
     }
     if(e.code==='Escape')e.preventDefault();
     return;
@@ -5924,12 +5946,12 @@ function storyDestination(){
 }
 // Only the service lane jobs use these corners. Pick the next visible bend
 // instead of pointing through the bank, a stall, or a locked shop shutter.
-const alleyStops=new Set([stops.fola,stops.efe,stops.flat,stops.studio,stops.records,stops.suite,stops.mart]);
+const alleyStops=new Set([stops.workBread,stops.workDrinks,stops.dyeRack,stops.fola,stops.efe,stops.flat,stops.studio,stops.records,stops.suite,stops.mart]);
 const corner=(x,z)=>({x:centerX+x,z:shoreZ+z});
 const lane=corner(0,33.2);
 const promenade=corner(0,13.6);
 const bends=[promenade,lane,corner(mart.x,38),corner(mart.x,41),corner(-31.85,38.2),corner(-31.85,41),corner(-27.7,37.5),corner(-18.2,33.2),corner(18.2,34),corner(18.2,39),corner(18.2,41)];
-for(const side of [-1,1])for(const [x,z] of [[28.1,13.6],[28.1,29],[22.95,29],[22.95,33.2],[22.95,18],[17,13.6]])
+for(const side of [-1,1])for(const [x,z] of [[28.1,13.6],[28.1,29],[28.6,34.6],[22.95,29],[22.95,33.2],[22.95,18],[17,13.6]])
   bends.push(corner(side*x,z));
 for(const shop of venues)bends.push(corner(shop.x,14),corner(shop.x,21));
 let pathGoal,pathOrigin,pathNext,distances;
@@ -6398,6 +6420,11 @@ function quayHud(){
       detail=place?.id===shop.id?(touchDevice.matches?'Tap Talk to wait until opening':'E · Wait until opening'):'Opens at '+shop.open+':00   ·   Wait at the door';
     }
     progress=running&&task==='kitchen'?.5:0;
+    const work=district.shiftGuide();
+    if(work&&local&&target===stops[work.site]){
+      phase='QUAY   /   '+work.title;objective=work.name;progress=work.progress;
+      detail=Math.ceil(d)+' m · '+(place&&d<3?(touchDevice.matches?'Tap Talk':'E · '+place.title):work.detail);
+    }
     const iconOffset=local&&target===stops.catch?4:local&&shop?-5:0;
     const bend=cornerTo(target);
     if(bend!==target){
@@ -7232,7 +7259,15 @@ function endFlight(){
   player.visible=true;player.position.copy(start);player.rotation.set(0,yaw,0);v.set(0,0,0);
   releaseControls();followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
 }
-const district=districtPhone({link,fly,rideShuttle,railAvailable:()=>!desk.pending&&mode==='free'&&!!marketContact(),rideRail,collectVI,startAudio:()=>{audioOn();return audioContext;},
+function workSite(){
+  const place=marketContact();
+  if(!place||robbery)return;
+  const store=shopAtPlayer();
+  if(store&&(store.outage||store.evacuating||store.duration||store.history?.until>Date.now()||!openAt(store.site,save.minute)))return;
+  if(!store&&!place.work)return;
+  return place.id;
+}
+const district=districtPhone({workSite,link,fly,rideShuttle,railAvailable:()=>!desk.pending&&mode==='free'&&!!marketContact(),rideRail,collectVI,startAudio:()=>{audioOn();return audioContext;},
   party,spinRecord:(preview=false)=>{
     audioOn();
     if(preview){radio.preview(audioContext);boardingHint('Lagoon Sessions · 12 second preview');}

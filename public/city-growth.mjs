@@ -82,6 +82,7 @@ export function advanceGrowth(city,start,minutes,economy){
       if(phase(p,s)!==old)changed.add(p);
     }
     // Settle once, after both branches have closed their sales books.
+    if(next%60===0)economy?.hour?.(next%1440/60);
     if(next%1440===0)economy?.midnight();
     at=next;
   }

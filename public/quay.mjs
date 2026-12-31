@@ -1,3 +1,4 @@
+import {readCareer} from './careers.mjs';
 import {readBank,bankAction} from './banking.mjs';
 import {readProperty,propertyTrade,listed,listing} from './property.mjs';
 import {projects,readDevelopment,developmentTrade,marketSale} from './city-growth.mjs';
@@ -57,6 +58,9 @@ export const fittings=[
   {id:'bar',name:'Breakfast bar',price:140}
 ];
 export const stops={
+  workDrinks:{x:centerX+mart.x-2.22,z:shoreZ+44.6,name:'Quay Fresh · Chilled shelf'},
+  workBread:{x:centerX+mart.x+2.22,z:shoreZ+44.6,name:'Quay Fresh · Bakery shelf'},
+  dyeRack:{x:centerX+venues[1].x-3.33,z:shoreZ+25.35,name:'Ayo Adire · Left rack'},
   mart:{x:centerX+mart.x,z:shoreZ+46.9,name:mart.name},
   suite:{x:centerX+suiteX,z:shoreZ+43,name:'Eko House'},
   suiteBed:{x:centerX+suiteX+5.2,z:shoreZ+46,name:'Eko House · Bedroom'},
@@ -93,6 +97,7 @@ export function districtState(saved){
     order:['collect','return'].includes(saved?.order)?saved.order:null};
   d.property=readProperty(d,saved?.property);
   d.bank=readBank(d,saved?.bank);
+  d.career=readCareer(saved?.career,d.property.day);
   return d;
 }
 // Apply a transaction only after eligibility and place checks. The wallet and

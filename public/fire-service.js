@@ -60,7 +60,7 @@ export function fireService({scene,quay,worker,notice,siren,sound,free,shadow}){
     start(f,door,point(x-6,deck,z-5.8),-Math.PI/2,{site,room,store,gate,oldLight:room.light});
     room.response=true;room.shutter.visible=false;room.light=false;
     store.evacuating=true;
-    const people=quay.locals.filter(p=>p.shop===site);
+    const people=quay.locals.filter(p=>p.shop===site&&!p.offDuty);
     for(const [i,p] of people.entries()){
       const a=p.avatar;
       const wait=.35+i*.32+(p.diner?.75:0);

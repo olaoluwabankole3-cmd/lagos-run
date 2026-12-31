@@ -718,3 +718,60 @@ small.estateHint{font-size:12px;line-height:1.2;padding:2px 0 0;text-align:cente
  .quayCard>div:last-child{margin:0;padding:0;width:60%;border:none}
  #islandContent .bankLinks button{padding:10px 19px 10px 10px}
 }
+
+/* Àjàlá Quay · vacancies, roster and shift tickets */
+#islandPhone.career{background:linear-gradient(155deg,#143e36,#0b2523 70%);width:min(498px,94vw)}
+#islandPhone.career #islandContent{gap:9px}
+.career .islandBar{background:#123b34}
+.staff-kitchen{--ink:#ffbc78;--tint:#8e421e}
+.staff-mart{--ink:#85e7ce;--tint:#146855}
+.staff-cloth{--ink:#b8cbff;--tint:#374b83}
+#islandContent .vacancy,.staffCard,.workMessage,.staffRanks,.teamCard,.printTicket{grid-column:1/-1}
+#islandContent button.vacancy,.staffCard,.workMessage{display:grid;align-items:center;grid-template-columns:46px minmax(0,1fr) auto;gap:3px 13px;padding:15px;border:1px solid #e1efe32e;background:linear-gradient(110deg,#ffffff0d,#ffffff04);border-radius:14px}
+#islandContent button.vacancy:hover{border-color:var(--ink);background:#ffffff16}
+#islandContent button.vacancy:after{display:none}
+#islandContent button.vacancy strong{align-self:end;font-size:16px}
+#islandContent button.vacancy span{align-self:start;margin-top:2px;line-height:1.35}
+.career svg{display:block;width:46px;grid-row:1/3;stroke:var(--ink);fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;border-radius:12px;padding:9px;background:#00151880}
+.staffRate{grid-column:3;grid-row:1/3;text-align:right;color:var(--ink);font-size:18px}
+.staffRate small{display:block;margin-top:4px;font-size:11px;letter-spacing:.025em;font-weight:500}
+.staffCard{background:linear-gradient(105deg,var(--tint),#142e2b);gap:0 13px;padding:17px}
+.staffCard small{color:var(--ink);letter-spacing:.11em;text-transform:uppercase}
+.staffCard>div:nth-child(2)>b{display:block;letter-spacing:-.025em;font-size:21px;line-height:1.3;margin:3px 0}
+.staffCard>div:nth-child(2)>div{font-size:13px;color:#f4ebdd;line-height:1.35}
+.rosterDots{grid-column:1/-1;display:flex;margin-top:14px;gap:6px;border-top:1px dashed #ffffff42;padding-top:12px}
+.rosterDots b{flex:1;background:#ffffff12;border-radius:7px;font-size:12px;line-height:29px;text-align:center}
+.rosterDots .weekend{opacity:.48;background:#0002}
+.rosterDots .today{opacity:1;color:#152f2b;background:var(--ink)}
+.workMessage{grid-template-columns:46px minmax(0,1fr);line-height:1.48;font-size:15px;background:linear-gradient(112deg,#051c1c,#102d28)}
+.staffRanks>div{display:grid;grid-template-columns:24px 1fr auto;gap:8px;align-items:center;font-size:14px;padding:11px 4px;border-top:1px solid #fff2}
+.staffRanks small,.staffRanks b{color:#ffcf8d}
+.teamCard{background:#ffffff08;padding:14px;border-radius:12px}
+.teamCard small{float:right;color:#b7efcc;line-height:19px}
+.teamCard>div:first-of-type{margin:12px 0 5px;height:5px;border-radius:5px;background:linear-gradient(90deg,#8bdfba var(--trust),#ffffff14 var(--trust))}
+.printTicket{display:flex;gap:6px;border:1px solid #bac8f372;background:#22365b;padding:11px;border-radius:10px}
+.printTicket b{flex:1;line-height:48px;font-size:32px;text-align:center;color:#faf3dc;border-radius:6px;border:1px dashed #dae3ff7d}
+.printTicket .printed{background:#faf3dc;color:#233665}
+#islandPhone.career .disciplinary{color:#ffd0ab;border-color:#f8945f;background:#cf3e211e}
+#workClock #careerNotice{margin-top:6px;color:#a3e9cf;text-align:left;line-height:1.35;white-space:normal}
+#workClock #careerNotice[hidden],.careerScene #islandContent button span:empty{display:none}
+.careerScene #islandContent button strong{line-height:1.24}
+@media(max-width:430px){
+ #islandContent button.vacancy,.staffCard{grid-template-columns:34px minmax(0,1fr) auto;gap:0 9px;padding:12px}
+ .career svg{width:34px;padding:6px}
+ #islandContent button.vacancy strong,.staffRate{font-size:14px}
+ .staffCard>div:nth-child(2)>b{font-size:18px}
+}
+@media(max-height:550px) and (min-width:550px){
+ #islandPhone.career{width:min(660px,94vw)}
+ #islandPhone.career #islandContent{gap:6px}
+ #islandPhone.career h2{display:inline-block;vertical-align:baseline;margin:4px 10px 7px 0}
+ #islandPhone.career #islandCopy{display:inline-block;margin:0 0 8px}
+ #islandContent button.vacancy{padding:8px 12px;grid-template-columns:36px minmax(0,1fr) auto}
+ .career svg{width:36px;padding:7px}
+ .staffCard{padding:10px 12px;grid-template-columns:36px minmax(0,1fr) auto}
+ .staffCard>div:nth-child(2)>b{font-size:18px;margin:1px 0}
+ .rosterDots{grid-column:3;grid-row:1/3;width:212px;padding:0;border:none;margin:0;gap:4px}
+ .career .estateHint{padding:3px 0}
+ .careerScene #islandContent button strong{font-size:13px}
+}

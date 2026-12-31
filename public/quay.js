@@ -898,6 +898,24 @@ export function makeQuay(scene,character){
   const dami=resident(36,rx,49.6,'Dami','I saved you a copy of Lagoon Sessions.');
   dami.shop=records;
   const commerce=shopLife(scene,resident,locals,blocked);
+  // Only load a colleague when the player is on a shift at this counter.
+  const coworkers=new Map();
+  function staff(e){
+    for(const [id,p] of coworkers){
+      p.offDuty=id!==e?.id;
+      if(p.offDuty)p.avatar.visible=false;
+    }
+    if(!e)return;
+    if(!coworkers.has(e.id)){
+      const site=e.id==='mart'?mart:venues.find(v=>v.id===e.id);
+      const p=resident(e.cast,site.x-(site===mart?1.45:2.48),site===mart?49.44:27.78,e.mate,'');
+      p.shop=site;p.contact=true;
+      coworkers.set(e.id,p);
+    }
+    const p=coworkers.get(e.id);
+    p.avatar.visible=true;
+    return p.avatar;
+  }
   const kunle=resident(35,8,2.33,'Kunle','Sade takes the first catch every morning.');
   kunle.avatar.rotation.y=Math.PI;
   const contacts={fola:resident(52,-25.6,30.75,'Fola',''),efe:resident(51,25.6,30.75,'Efe','')};
@@ -993,6 +1011,7 @@ export function makeQuay(scene,character){
     commerce.update(step,minute,player,near);
     for(const p of locals){
       const a=p.avatar,here=a.position;
+      if(p.offDuty){a.visible=false;continue}
       if(p.evacuating){
         a.visible=near;
         if(near)a.userData.animate(time+p.phase,p.speed,step);
@@ -1049,7 +1068,7 @@ export function makeQuay(scene,character){
     commerce.display();
   }
   const tmp=new T.Vector3();
-  return {commerce,shops,stormDamage,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
+  return {commerce,staff,shops,stormDamage,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
     moveFerry(seconds){
       const s=sailing(seconds);
       boat.z=s.z;ferry.position.set(boatX,deck,s.z);

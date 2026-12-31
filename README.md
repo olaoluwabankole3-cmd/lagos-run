@@ -65,3 +65,23 @@ Open **Island phone → Quay Bank** with **I** or the phone icon. Nneka also off
 **If you fall behind.** Bills fall due every seven game days. The bank gives two days of grace, then charges 2% of the unpaid instalment, rounded up, once per missed bill. **Request more time** offers a single rescheduling per loan and shows the revised cost. The world clock and phone show deadlines. A payment 14 days overdue sends an unsecured loan to collections with interest frozen. A mortgage that far overdue costs you the pledged home. Existing tenants keep the rest of their lease. The bank sells at 90% of current value, deducts a 4% sale fee, adds uncollected rent and settles the debt. Surplus goes to savings. Any shortfall must be paid before borrowing again.
 
 Run `npm test` and `npm run build:static`. With the build served on localhost port 3000, run `node tests/bank-browser.mjs`, `TOUCH=1 node tests/bank-browser.mjs`, `node tests/property-scene-browser.mjs` and `GAME_URL=http://127.0.0.1:3000/ node tests/offline-browser.mjs`.
+
+## Employment at Àjàlá Quay
+
+Open **Island phone → Careers** with **I** or tap the phone icon. You can interview on the phone or talk to a manager at the counter. Your answers, past work and reputation affect the decision. Review the offer before accepting. One employment contract is shared across both characters in the same browser save. The calendar advances in the game, including when you sleep or wait. Closing the game does not advance your shifts.
+
+| Employer | Monday to Friday | Starting role | First promotion | Senior role |
+| --- | --- | --- | --- | --- |
+| Sade’s Kitchen | 10:00–16:00 | Kitchen assistant ₦600 | Prep cook ₦825 | Kitchen supervisor ₦1,150 |
+| Quay Fresh | 11:00–17:00 | Stock assistant ₦550 | Till operator ₦800 | Floor manager ₦1,125 |
+| Ayo Adire | 10:00–16:00 | Studio apprentice ₦650 | Textile printer ₦925 | Studio lead ₦1,275 |
+
+These are five-shift base salaries in the fictional game economy. Choose **Go to** in **My job** and follow the gold marker to the counter. Use **E** or **Talk** to clock in, help a colleague, complete a ticket at the marked station and return for handover. Each step advances the shift. Check a delivery at Kunle’s stall, stock the shelves or stamp cloth at the rack. Promotions change the assignment. A supervisor checks invoices, a floor manager audits stock and a studio lead checks longer patterns.
+
+**Pay and progression.** Quay Bank deposits earnings and team bonuses into savings at the end of Friday before Saturday loan payments. **Payslips** shows each shift and its bonus. A recent payslip from your current job can increase your borrowing limit. Earn three strong shifts for the first review and five more for the second. Each promotion requires 65 manager trust, 55 teamwork and a clean attendance and performance record. Meet the manager in person to accept a raise.
+
+**Working relationships.** Help a colleague to build teamwork. At 55 they can double-check an order. At 60 they can cover at short notice. At 65 a promoted worker can delegate a handover. One unpaid shift off per week is available through **Arrange time off**. There is a 15-minute grace period. Arriving later reduces pay, and clock-in closes after 90 minutes.
+
+**Warnings and leaving.** Discuss an incident with the manager and follow through. Two reliable shifts clear one warning. Uncovered absences, repeated mistakes and hiding problems can lead to coaching, a final warning and dismissal. Emergency closures excuse attendance. Resignation or dismissal settles earned pay immediately. Managers and colleagues remember the working relationship if you return.
+
+Run `node --test tests/career.test.mjs` for the rules. With the static build served on localhost port 3000, run `node tests/career-walk-browser.mjs` to walk the three routes, then `node tests/career-browser.mjs` and `TOUCH=1 node tests/career-browser.mjs` for the interview, shifts, promotion, pay, reload and manager conversation. The offline launch test also starts a phone interview disconnected from the server.
