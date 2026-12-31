@@ -160,7 +160,7 @@ export function blocked(x,z,radius=.92,aboveWater=false) {
   return lots.get(cellKey(x,z))?.some(lot=>(!aboveWater||lot.height>0)&&touchesOutline(lot,x,z,radius))??false;
 }
 function touchesOutline(lot,x,z,radius) {
-  if(lot.panel?.broken)return false;
+  if(lot.inactive?.()||lot.panel?.broken)return false;
   if(x<lot.w-radius || x>lot.e+radius || z<lot.n-radius || z>lot.s+radius) return false;
   if(contains(lot.points,x,z) && !lot.holes.some(ring=>contains(ring,x,z))) return true;
   for(let i=0;i<lot.points.length;i++) {
@@ -304,9 +304,9 @@ function addCollision(lot) {
     }
   }
 }
-export function indexOutline(points, holes=[], height=0, kind='masonry', panel=null) {
+export function indexOutline(points, holes=[], height=0, kind='masonry', panel=null, inactive=null) {
   const xs=points.map(([x])=>x), zs=points.map(([,z])=>z);
-  addCollision({points,holes,height,kind,panel,w:Math.min(...xs),e:Math.max(...xs),n:Math.min(...zs),s:Math.max(...zs)});
+  addCollision({points,holes,height,kind,panel,inactive,w:Math.min(...xs),e:Math.max(...xs),n:Math.min(...zs),s:Math.max(...zs)});
 }
 export function indexCityCollision(parkedVehicles=[],infill=[]) {
   lots.clear();
@@ -563,7 +563,7 @@ export function streetContact(box,velocity) {
       const cell=lots.get(i+','+j);
       if(!cell) continue;
       for(const lot of cell){
-        if(!lot.height||lot.panel?.broken||box.x<lot.w-r||box.x>lot.e+r||box.z<lot.n-r||box.z>lot.s+r)continue;
+        if(!lot.height||lot.inactive?.()||lot.panel?.broken||box.x<lot.w-r||box.x>lot.e+r||box.z<lot.n-r||box.z>lot.s+r)continue;
         const p=lot.points;
         for(let k=0;k<p.length;k++){
           const c=edgeContact(box,p[k],p[(k+1)%p.length]);

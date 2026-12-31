@@ -1,6 +1,7 @@
+import {marketPremium,projects,level,price,phase,hours,status,capacity} from './city-growth.mjs';
 import {servicePoints,nextService,ticketCode,gateName,hallName,bagTags} from './terminal.mjs';
 import {addresses,inIkeja,runs,curb} from './ikeja.mjs';
-import {mainlandSites,mainlandDeck,towns,markets,stopsML} from './mainland.mjs';
+import {currentQuote,mainlandSites,mainlandDeck,towns,markets,stopsML} from './mainland.mjs';
 import {viSites,viDeck,clubOpen,hitBeat,beatTime} from './victoria.mjs';
 import {ikoyiSites,marinaAccess,counters,estates} from './lekki.mjs';
 import {airScenes} from './air-scenes.js';
@@ -30,7 +31,10 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   function nearby(){
     const p=player.position;
     if(inIkeja(p.x,p.z))return servicePoints.find(s=>distance(s)<2)||addresses.find(s=>distance(s)<2.35);
-    if(mainlandDeck(p.x,p.z))return mainlandSites.find(s=>distance(s)<(s.kind==='rail'?1.85:2.36));
+    if(mainlandDeck(p.x,p.z)){
+      const counter=projects.find(s=>Math.hypot(s.x-p.x,605.7-p.z)<2.28&&district.development[s.id].built>=s.finish);
+      return counter||mainlandSites.find(s=>distance(s)<(s.kind==='rail'?1.85:2.36));
+    }
     if(viDeck(p.x,p.z))return viSites.find(s=>distance(s)<2.45);
     if(p.z>=410&&p.z<457&&p.x>=-224&&p.x<=-68)return ikoyiSites.find(s=>distance(s)<2.45);
     if(p.z>530&&p.z<630){
@@ -267,7 +271,8 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     const addressI=addresses.find(a=>a.id===destination);
     if(addressI)return {...addressI,name:addressI.title};
     const load=markets.find(a=>a.id===district.mainland.load);
-    const ml=mainlandSites.find(s=>s.id===destination)||(!destination&&load&&mainlandDeck(player.position.x,player.position.z)&&markets[1-load.i]);
+    const ml=mainlandSites.find(s=>s.id===destination)||(!destination&&mainlandDeck(player.position.x,player.position.z)&&
+      (projects.find(p=>p.id===district.development.parcel)||load&&markets[1-load.i]));
     if(ml)return {...ml,name:ml.title};
     const vi=viSites.find(s=>s.id===(destination||(viDeck(player.position.x,player.position.z)&&district.vi.target)));
     if(vi)return {...vi,name:vi.title};
@@ -432,7 +437,45 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(job)button('Track '+job.from.title+' pickup','Drive '+job.name+' to '+job.to.title,()=>{destination=job.id;close();},false,'trackFare');
     button('Close','Return to Airport Road',close,false,'leaveVenue');
   }
+  function branch(p){
+    if(destination===p.id)destination=null;
+    const city=district.development,s=city[p.id],n=phase(p,s),tier=level(p,s),inside=player.position.z>=601;
+    const open=hours(p,s,minute());
+    function act(key){
+      if(!dialog.open||nearby()!==p)return close();
+      const result=life.trade(key,p.id,minute(),driverId());
+      feedback=result.message;
+      if(result.ok&&key!=='unload'&&p.i)destination=markets[0].id;
+      branch(p);
+    }
+    begin(p.title,p.town+' · '+status(p,s,minute()));
+    if(city.parcel===p.id)button('Hand over supplies · '+money(p.fee),'Complete this delivery',()=>act('unload'),true,'unload');
+    if(n<4){
+      row('Construction',Math.ceil((p.finish-s.built)/60)+' work hours left');
+      row('Crew hours','07:00–12:00 and 13:00–18:00');
+    }else{
+      if(open&&inside){
+        button(p.product+' · '+money(price(p,s)),p.i?'Tejuosho Textiles today · '+money(currentQuote(district,markets[1])):'Take away in your food bag',()=>act('retail'),true,'retail');
+        if(tier)button(p.i?'Team order · '+money(price(p,s)-6):'Cold zobo · ₦12',p.i?'Pack two stock units into a discounted jersey bundle':'From the new drinks counter',()=>act('special'),false,'special');
+      }else if(open)button('Visit the counter','Walk inside through the centre doors',close,true,'enterBranch');
+      else button('Wait until '+p.open+':00','Return at opening time',()=>{wait(p.open*60);branch(p)},true,'waitBranch');
+      row('On the shelves',s.stock+' / '+capacity(p,s)+' units');
+      row('Yesterday',s.yesterday+' units sold');
+      const bonus=marketPremium(city,p.i);
+      if(bonus)row(markets[p.i].title,'+'+money(bonus)+' for incoming goods today');
+      if(s.missed)row('Unfilled orders today',String(s.missed));
+      if(tier<2)row(tier?'Flagship upgrade':p.extension,money(s.capital)+' of '+money(p.threshold*(tier?3:1))+' reinvested');
+      else row('Flagship','Full range · Best prices');
+    }
+    if(!city.parcel&&!s.delivered)button('Find '+p.origin+' · earn '+money(p.fee),
+      n<4?'Bring supplies from the original stall to speed up construction.':'Bring stock across Market Road to meet local demand.',
+      ()=>{destination=p.supplier;close()},n<4,'findSupplier');
+    else if(s.delivered)row('Delivery complete','New shipment tomorrow');
+    else if(city.parcel!==p.id)row('Finish your delivery',projects.find(q=>q.id===city.parcel).title);
+    button('Close','Return to '+p.town,close,false,'leaveVenue');
+  }
   function mainlandMenu(s,review=false){
+    if(s.kind==='development')return branch(s);
     const m=district.mainland,load=markets.find(a=>a.id===m.load);
     if(destination===s.id)destination=null;
     function act(key){
@@ -443,6 +486,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       if(result.ok){
         if(key==='ride'){close();rideRail(s.i);return;}
         if(key==='source')destination=markets[1-s.i].id;
+        if(key==='dispatch'){destination=district.development.parcel;close();return}
         if(key==='rest')wait((minute()+480)%1440);
       }
       mainlandMenu(s);
@@ -454,8 +498,11 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       const food=menu.find(a=>a.id===s.item);
       button(food.name+' · '+money(food.price),'Pack in food bag · '+district.bag.length+'/8',()=>act('stock'),true,'marketFood');
     }else if(s.kind==='market'){
-      if(!load)button(s.goods+' · '+money(s.price),'Sell at '+markets[1-s.i].title+' for '+money(s.payout),()=>act('source'),true,'marketBuy');
-      else if(load!==s)button('Sell '+load.goods.toLowerCase()+' · '+money(load.payout),'Complete this trade',()=>act('sell'),true,'marketSell');
+      if(!load)button(s.goods+' · '+money(s.price),'Today at '+markets[1-s.i].title+' · '+money(currentQuote(district,s)),()=>act('source'),true,'marketBuy');
+      else if(load!==s){
+        const quote=currentQuote(district,load),bonus=quote-load.payout;
+        button('Sell '+load.goods.toLowerCase()+' · '+money(quote),bonus?'Busy market · includes '+money(bonus)+' local bonus':'Complete this trade',()=>act('sell'),true,'marketSell');
+      }
       else button('Find '+markets[1-s.i].title,'Cross by road or take the M1 behind the stalls',()=>{destination=markets[1-s.i].id;close();},true,'trackMarket');
       button('Find M1 station','Walk between the stalls',()=>{destination=stopsML[s.i].id;close();},false,'findRail');
     }else if(m.owned.includes(s.id)){
@@ -464,13 +511,21 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       button('Confirm · '+money(s.price),'Pay once and keep the keys in this save',()=>act('deed'),true,'flatConfirm');
       button('Cancel','Keep touring',()=>mainlandMenu(s),false,'flatCancel');
     }else button('Buy flat · '+money(s.price),'Review the purchase',()=>mainlandMenu(s,true),true,'flatOffer');
+    const project=projects.find(p=>p.supplier===s.id);
+    if(project){
+      const state=district.development[project.id];
+      if(!district.development.parcel&&!state.delivered)
+        button('Pick up shipment · '+money(project.fee),'Deliver to '+project.title+' across Market Road',()=>act('dispatch'),false,'dispatch');
+      else if(district.development.parcel===project.id)
+        button('Find '+project.title,'Deliver this shipment',()=>{destination=project.id;close()},false,'trackShipment');
+    }
     button('Close','Return to '+towns[s.i],close,false,'leaveVenue');
   }
   function mainlandDirectory(){
     const m=district.mainland;
     begin('Yaba & Surulere','West from Lekki · '+m.deals+' trades · '+m.rides+' shuttle rides. Pick a stop and use Mainland on the map.');
     for(const i of [0,1])for(const s of mainlandSites.filter(a=>a.i===i)){
-      button(s.title,towns[i]+' · '+(s.goods||s.label),()=>{destination=s.id;close();},false,'route-'+s.id);
+      button(s.title,towns[i]+' · '+(s.kind==='development'?status(s,district.development[s.id],minute()):s.goods||s.label),()=>{destination=s.id;close();},false,'route-'+s.id);
     }
     if(destination)button('Clear directions','Resume your route',()=>{destination=null;close();},false,'clearML');
   }

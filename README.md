@@ -29,3 +29,13 @@ In free roam, choose **Map → Flood warning · Àjàlá Quay**. Stay through th
 The quay and Broad Street have separate work orders. Crews work 07:00–12:00 and 13:00–18:00. Rescue operations, standing water or an occupied work area can delay them. The quay needs 23 working hours and Broad Street needs 25½. Jobs continue during travel and saved progress survives reloading in the same browser. Time stops when the game is closed. Use **World clock → Wait until tomorrow · 09:30** to see the next shift.
 
 For a regression check, serve the static build on localhost port 3000 and run `node tests/public-works-browser.mjs`, then `TOUCH=1 node tests/public-works-browser.mjs`. Run `node tests/flood-browser.mjs` to compare driving on damaged, resurfaced and flooded roads.
+
+## Mainland development
+
+In free roam, open **Map → Mainland development** and select **Sabo Bakehouse** in Yaba or **Stadium Sports Hall** in Surulere. Press **E** or tap **Visit** at the gate. Pick **Find Sabo Bakery** or **Find Stadium Sports**, collect a shipment at the original stall, then bring it across Market Road. Each branch accepts one delivery per game day. Yaba pays ₦65 and Surulere pays ₦85.
+
+Crews build from 07:00 to 12:00 and 13:00 to 18:00. Each delivery saves up to 150 work minutes during construction. Buying from the original stall also helps. **World clock → Wait until tomorrow · 09:30** lets you see the next day. Development follows in-game time and saves in the current browser.
+
+Once the shutters open, walk inside and use **Visit** at the counter. The bakehouse sells Agege bread from 07:00 to 20:00. The sports hall sells jersey packs from 09:00 to 21:00. Customers buy stock by the hour, busy periods vary by shop and shipments replenish the shelves. Sales fund extra capacity, a drinks counter or team orders, and eventually flagship prices. Yesterday’s footfall increases today's price for freight sold in that neighbourhood. Check the quote before crossing on the M1.
+
+For regression checks, run `npm test` and serve the static build on port 3000. Run `node tests/growth-browser.mjs` and `TOUCH=1 node tests/growth-browser.mjs` for desktop and touch flows.

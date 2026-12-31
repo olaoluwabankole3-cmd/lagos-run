@@ -1,3 +1,4 @@
+import {advanceGrowth} from './city-growth.mjs';
 import {readCare,recover,treat,settle} from './care.mjs';
 import {passengerState,ticketAction} from './terminal.mjs';
 import {claimFlight} from './flight.mjs';
@@ -217,6 +218,12 @@ export function islandLife(storage,otherIncome=()=>0){
       return amount;
     },
     get district(){return data.district;},
+    develop(start,minutes){
+      if(Math.floor(start)===Math.floor(start+minutes))return false;
+      const changed=advanceGrowth(data.district.development,start,minutes);
+      dirty=true;
+      return changed;
+    },
     trade(action,site,minute,id){
       const result=trade(data.district,action,site,minute,this.cash,data.drivers[id]?.energy);
       if(result.ok){

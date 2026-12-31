@@ -34,6 +34,11 @@ try{
    await p.waitForFunction(place=>document.querySelector('#districtName').textContent.includes(place),target==='#visitIkeja'?'IKEJA':'LAGOS ISLAND');
    console.log(target,await p.textContent('#districtName'));
  }
+ await p.tap('#mapButton');await p.tap('#bakehouse');
+ await p.waitForFunction(()=>document.querySelector('#objective').textContent==='Sabo Bakehouse');
+ await p.tap('#touchTalk');
+ await p.waitForSelector('#islandContent [data-action="findSupplier"]');
+ console.log('Offline construction site and shipment directions passed');
  assert.deepEqual(await p.evaluate(async()=>{
    const response=await fetch('/tare-race.mp3',{headers:{Range:'bytes=0-99'}});
    return [response.status,(await response.arrayBuffer()).byteLength];

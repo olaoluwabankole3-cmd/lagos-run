@@ -111,6 +111,8 @@ export function buildMainland(scene,section,solid,origin,person){
    for(let j=-2;j<=2;j++){
      const a=x+j*21,c=[0xbd653b,0xe9bf72,accent,0xc66a51,0x91aa86][j+2],w=j?16:26;
      const stories=2+(i+j+2)%3;
+     // The two outer plots are built and occupied by the simulation.
+     if(j===(i?-2:2))continue;
      if(j)wall(a,612,w,22,4,c);
      else{
        b(a,.55,612,w,.06,22,cream);

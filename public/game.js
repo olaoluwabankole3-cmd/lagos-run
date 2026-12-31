@@ -1,3 +1,5 @@
+import {growthScene} from './growth-scene.js';
+import {projects,status as growthStatus} from './city-growth.mjs';
 import {publicWorks} from './public-works-scene.js';
 import {advanceWorks,stage as workStage,pending as workPending,bulletin as worksBulletin,programmes} from './public-works.mjs';
 import {floodService} from './flood-service.js';
@@ -92,13 +94,18 @@ const jobOpen=k=>workPending(orders,k);
 const jobStatus=k=>worksBulletin(orders,k,save.minute,repairs.hold(k)||k==='quay'&&!!brigade.active);
 function elapse(minutes){
   const quayPhase=workStage(orders,'quay'),roadPhase=workStage(orders,'road');
+  const changed=life.develop(save.minute,minutes);
   save.minute=advanceWorks(orders,save.minute,minutes,repairs.hold('quay')||!!brigade.active,repairs.hold('road'));
   const q=workStage(orders,'quay'),r=workStage(orders,'road');
+  if(changed&&minutes<1){
+    const p=projects.find(p=>changed.has(p)&&Math.hypot(player.position.x-p.x,player.position.z-p.z)<90);
+    if(p)dispatchNotice(p.title+' · '+branchStatus(p),3.5);
+  }
   if(q!==quayPhase)flood.restoreSite();
   if(q!==quayPhase||r!==roadPhase){
     if(minutes<1)dispatchNotice(q!==quayPhase?'Àjàlá Quay · '+programmes.quay[q][1]:'Broad Street · '+programmes.road[r][1],3.2);
-    persist();
   }
+  if(changed||q!==quayPhase||r!==roadPhase)persist();
 }
 const album=readAlbum({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
 const weather=save.weather;
@@ -109,6 +116,8 @@ let completion=null;
 let atLookout=false;
 const marinaJob=createMarinaJob(save,persist);
 const life=islandLife(progress,()=>marinaJob.cash+album.payout);
+const development=life.district.development;
+const branchStatus=p=>growthStatus(p,development[p.id],save.minute);
 const radio=islandRadio(()=>life.district.records.vinyl);
 let storageReady=true;
 let saveInterval=0;
@@ -144,13 +153,9 @@ function refreshClock() {
     get('rest').disabled=!!(mode!=='free'||life.duty||boarding||v.length()>1);
     get('weatherReadout').textContent=weatherLabel(weather);
     get('clockReadout').textContent='Day '+orders.day+' · '+time;
-    const work=get('workClock');
-    work.hidden=!jobOpen('quay')&&!jobOpen('road');
-    if(!work.hidden){
-      const summary=[jobOpen('quay')?'Àjàlá Quay · '+jobStatus('quay'):'',jobOpen('road')?'Broad Street · '+jobStatus('road'):''].filter(Boolean).join('\n');
-      write(get('workHours'),summary);
-      get('nextWorkday').disabled=!canRespond()||!!flood.active||!!brigade.active||v.length()>1;
-    }
+    const works=[jobOpen('quay')?'Àjàlá Quay · '+jobStatus('quay'):'',jobOpen('road')?'Broad Street · '+jobStatus('road'):''];
+    write(get('workHours'),works.filter(Boolean).concat(projects.map(p=>p.town+' · '+branchStatus(p))).join('\n'));
+    get('nextWorkday').disabled=!canRespond()||!!flood.active||!!brigade.active||v.length()>1;
     get('walletReadout').textContent='₦'+life.cash.toLocaleString('en-NG');
     get('saveReadout').textContent=storageReady?'Saved on this browser':'Saving unavailable in this browser';
   }
@@ -352,6 +357,8 @@ let linkStage=0;
 const groundHeight=(x,z)=>linkDeck(x,z)?linkHeight(z):quayDeck(x,z)?quayHeight:onBridge(x,z)?bridgeDeckHeight:0;
 const player=new T.Group();
 scene.add(player);
+const growth=growthScene({scene,city:development,indexOutline,player,clock:()=>save.minute,
+  person:(i,area)=>(cast[(i+area*5)%10]??resident??tomi)?.userData.civilian?.({index:126+area*5+i})??makePerson({})});
 const blocked=(x,z,radius=pedestrianRadius)=>linkDeck(x,z,radius)?(link.blocked(x,z,radius)||cityBlocked(x,z,radius,true)):office?.blocks(x,z,radius)||
   (!onBridge(x,z,-radius)&&(inWater(x,z)||cityBlocked(x,z,radius)));
 // Place the traders against actual collision outlines, even when districts are streamed.
@@ -1200,6 +1207,7 @@ function groundPassable(x,z,height,radius=.22,useLanding=false) {
   return !blocked(x,z,radius)&&!cycling?.nearPier(x,z,radius);
 }
 const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
+  if(z>590&&growth.blocks(x,z))return false;
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
   if(police.some(u=>u.detail&&u.driver.parent===scene&&Math.hypot(x-u.driver.position.x,z-u.driver.position.z)<.62))return false;
   if(brigade.active&&brigade.crew.some(a=>a.visible&&Math.abs(a.position.y-height)<1.5&&Math.hypot(a.position.x-x,a.position.z-z)<.61))return false;
@@ -3906,6 +3914,14 @@ get('visitMotor').onclick=()=>{
   settleCar();followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
   boardingHint('Lagoon Energy ahead · Workshop beyond the pumps');
 };
+for(const p of projects)get(p.id).onclick=()=>{
+  if(!canRespond()||flood.active||brigade.active)return;
+  streetMap.close();reset(true);district.clearAddress();
+  player.position.set(p.x,.55,p.z-1.96);yaw=Math.PI;
+  player.rotation.y=yaw;
+  growth.update(0,worldTime,compactView());
+  followTargets();cameraPosition.copy(cameraOffset);cameraAim.copy(aim);
+};
 get('visitBroad').onclick=()=>{streetMap.close();broadStreet();};
 get('visitHarbour').onclick=()=>{streetMap.close();reset(true);openLookout();};
 get('visitMotorbike').onclick=()=>{streetMap.close();reset(true);visitMotorbikeParking();};
@@ -5767,6 +5783,7 @@ function drawLink(ctx,point){
     for(const k of [-1,1])area(x-linkX+(k<0?-46:6),554,40,6,'#286e57');
     for(let j=-2;j<=2;j++)area(x-linkX+21*j-8,601,16,22,'#433a35');
   }
+  for(const p of projects)area(p.x-linkX-8,601,16,22,development[p.id].built===p.finish?'#109279':'#ffad39');
   for(const [x,z,w,d] of viLand)area(x-linkX-w/2,z-d/2,w,d,'#526764');
   area(-131-linkX,571,201,18,'#c1b493');
   for(const x of [-47,11])area(x-linkX-6,521,12,118,'#c1b493');
@@ -5836,6 +5853,12 @@ function missionMap(){
   const locked=!!life.duty||!!boarding||desk.pending>0||mode==='chase';
   for(const button of streetMap.querySelectorAll('.places button'))button.disabled=locked;
   const busy=!canRespond()||!!brigade.active||!!flood.active;
+  for(const p of projects){
+    const button=get(p.id),s=development[p.id];
+    button.disabled=busy;
+    button.classList.toggle('openBranch',s.built===p.finish);
+    write(button.querySelector('span'),development.parcel===p.id?'Delivery due · ₦'+p.fee:branchStatus(p));
+  }
   get('respondFire').disabled=busy;
   get('respondFlood').disabled=busy||jobOpen('quay');
   get('workBoard').hidden=orders.quay<0&&orders.road<0;
@@ -6000,8 +6023,13 @@ function guideMission(){
     }
     if(mainlandDeck(p.x,p.z)){
       const dest=mainlandSites.find(s=>s.id===route?.id),tag=towns[Number(p.x< -514)].toUpperCase();
-      if(place){objective(tag,place.title,place.kind==='rail'?'M1 · ₦10 per trip':place.goods||place.label);tip('E',place.label,place.title);}
+      if(place?.kind==='development'){
+        const s=development[place.id],delivery=development.parcel===place.id;
+        objective(tag,place.title,delivery?'Hand over supplies · ₦'+place.fee:branchStatus(place),100*s.built/place.finish);
+        tip('E',place.label,delivery?'Deliver supplies':player.position.z>601?'Shop counter':'Branch information');
+      }else if(place){objective(tag,place.title,place.kind==='rail'?'M1 · ₦10 per trip':place.goods||place.label);tip('E',place.label,place.title);}
       else if(dest){objective(tag,dest.title,Math.ceil(dist(dest))+' m · '+(Math.abs(dest.x-p.x)>80?'Take the M1 behind the stalls or drive':'Follow the marker'));pointTo(dest,1.6);}
+      else if(site&&projects.some(p=>p.title===site))objective(tag,site,'Walk up to the main counter to shop');
       else objective(tag,site||'Market Road',site?'Visit the middle of the lounge':'Markets and M1 north · Flats south · Island phone for directions');
       return;
     }
@@ -6473,6 +6501,7 @@ function hud() {
     dot(flood.shelter.x,flood.shelter.z,'#6affb8',4.6);
     dot(flood.pump.x,flood.pump.z,'#ff9d30',3.7);
   }
+  for(const p of projects)if(Math.abs(player.position.x-p.x)<130)dot(p.x,p.z,development[p.id].built===p.finish?'#67dfbd':'#ffad39',3.75);
   if(jobOpen('quay'))dot(centerX+11,shoreZ+13,'#ffad39',3.8);
   if(jobOpen('road'))dot(flood.road.x,flood.road.z,'#ffad39',3.8);
   if(flood.street.level>.08&&flood.road)dot(flood.road.x,flood.road.z,'#66ccff',4.3);
@@ -6889,7 +6918,9 @@ function runFrame(time) {
   }
   quay.setRecords(life.district.records);
   quay.update(paused?0:dt,worldTime,save.minute,player.position,compact);
+  growth.update(paused?0:dt,worldTime,compact);
   repairs.update(paused?0:dt,worldTime,save.minute,player.position,!!brigade.active);
+  growth.carry(development.parcel&&travel==='foot'&&mainlandDeck(player.position.x,player.position.z)&&!crossing&&!boarding&&!hands.move&&!onFloor()?avatar:null);
   quay.carry(life.district.order==='return'&&travel==='foot'&&!boarding&&!crossing&&district.local()?avatar:null);
   weaponArt();if(!paused)batonStep(dt);
   const indoors=followTargets();

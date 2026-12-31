@@ -1,3 +1,4 @@
+import {projects,readDevelopment,developmentTrade,marketSale} from './city-growth.mjs';
 import {addresses,ikejaState,ikejaTrade,inIkeja} from './ikeja.mjs';
 import {mainlandSites,mainlandState,mainlandDeck,mainlandTrade} from './mainland.mjs';
 import {viDeck,viSites,viState,viTrade} from './victoria.mjs';
@@ -80,7 +81,7 @@ export function districtState(saved){
   const value=n=>Number.isSafeInteger(n)&&n>=0?n:0;
   const shop=saved?.records,owned=shop?.owned===true;
   const suite=saved?.suite,hasSuite=suite?.owned===true;
-  return {ikeja:ikejaState(saved?.ikeja),mainland:mainlandState(saved?.mainland),vi:viState(saved?.vi),ikoyi:ikoyiState(saved?.ikoyi),lekki:lekkiState(saved?.lekki),bag:readBag(saved?.bag),basket:[],suite:{owned:hasSuite,spawn:hasSuite&&suite.spawn===true,
+  return {development:readDevelopment(saved?.development),ikeja:ikejaState(saved?.ikeja),mainland:mainlandState(saved?.mainland),vi:viState(saved?.vi),ikoyi:ikoyiState(saved?.ikoyi),lekki:lekkiState(saved?.lekki),bag:readBag(saved?.bag),basket:[],suite:{owned:hasSuite,spawn:hasSuite&&suite.spawn===true,
     fitted:fittings.filter(f=>hasSuite&&Array.isArray(suite.fitted)&&suite.fitted.includes(f.id)).map(f=>f.id)},
     records:{owned,vinyl:shop?.vinyl===true,stock:owned?Math.min(6,value(shop.stock)):0,
     till:owned?value(shop.till):0,sold:owned?value(shop.sold):0,
@@ -94,7 +95,14 @@ export function districtState(saved){
 export function trade(state,action,site,minute,cash,energy=0){
   const airport=addresses.find(a=>a.id===site);
   if(airport)return ikejaTrade(state,airport,action,cash,menu);
-  const addressML=mainlandSites.find(s=>s.id===site);if(addressML)return mainlandTrade(state,addressML,action,cash,menu);
+  const project=projects.find(p=>p.id===site||action==='dispatch'&&p.supplier===site);
+  if(project)return developmentTrade(state,project,site,action,minute,cash);
+  const addressML=mainlandSites.find(s=>s.id===site);
+  if(addressML){
+    const result=mainlandTrade(state,addressML,action,cash,menu);
+    if(result.ok)marketSale(state.development,site,action);
+    return result;
+  }
   const vi=viSites.find(s=>s.id===site);if(vi)return viTrade(state.vi,vi,action,minute,cash,energy);
   const address=ikoyiSites.find(s=>s.id===site);if(address)return ikoyiTrade(state.ikoyi,address,action,cash);
   if(counters.some(c=>c.id===site))return transact(state,site,action,cash,groceries);
