@@ -1,3 +1,4 @@
+import {onDuty} from './business.mjs';
 import {hold} from './credit.mjs';
 import {properties,account,valuation,money} from './property.mjs';
 import {linkX,centerX,suiteX,shoreZ} from './quay.mjs';
@@ -280,12 +281,12 @@ function shop(parent,p){
   const shelves=inventory.map(k=>k.seal());
   const store=hall.seal(),display=[];
   for(let i=0;i<8;i++){
-    const pack=kit(root,-2.47+(i%4)*.5,1.2,6.4);
-    const y=Math.floor(i/4)*.26;
+    // Lay kits in two rows, keeping sight lines across the counter clear.
+    const row=Math.floor(i/4),pack=kit(root,-2.47+(i%4)*.5,1.2,p.i?6.22+row*.49:6.4);
     if(p.i){
-      pack.b(0,y+.119,0,.474,.224,.55,i%2?green:cream);
-      pack.b(0,y+.119,0,.082,.23,.556,i%2?cream:yellow);
-    }else loaf(pack.b,0,y,0,.46,.51);
+      pack.b(0,.059,0,.474,.118,.45,i%2?green:cream);
+      pack.b(0,.06,0,.082,.124,.456,i%2?cream:yellow);
+    }else loaf(pack.b,0,row*.26,0,.46,.51);
     display.push(pack.seal());
   }
   extension.b(5.58,.7,3.56,2.41,1.3,1.19,trim);extension.b(5.58,1.4,3.56,2.52,.14,1.3,wood);
@@ -332,7 +333,29 @@ function attendants(scene,p,person){
   const cursor=[0,0,0],rest=[0,1,0],bench=pos(-3.15,2.12),supply=pos(2.43,2.88);
   let carrying=true;
   let assistant;
-  function tick(n,t,dt,working,open,player,near,team){
+  const hires=new Map(),people=[clerk,...clients];
+  const stations=[[-2.17,7.52],[4.72,6.55],[2.49,7.46]];
+  const targets=[pos(-2.13,6.61),pos(4.74,7.26),pos(2.15,6.5)];
+  for(const v of targets)v.y+=1.34;
+  function tick(n,t,dt,working,open,player,near,account,day,hour){
+    const team=account?.team;
+    for(const model of hires.values())model.visible=false;
+    if(near&&open&&account){
+      for(const e of account.business.staff){
+        if(!onDuty(p.id,e,day,hour))continue;
+        const i=e.i;
+        if(!hires.has(i)){
+          const model=actor(p.i?[8,7,9][i]:6+i,...stations[i]);
+          hires.set(i,model);people.push(model);
+        }
+        const model=hires.get(i);
+        model.visible=true;
+        const busy=player.distanceToSquared(model.position)>12||Math.sin(t*.69+i)>.33;
+        face(model,busy?targets[i]:player,dt);
+        model.userData.animate?.(t+i*.73,0,dt,'Idle');
+        if(busy)reachFor(model,i===1?-1:1,targets[i],Math.max(0,Math.sin(t*1.83+i)));
+      }
+    }
     if(near&&open&&team===2&&!assistant)assistant=actor(5,-.62,7.52);
     if(assistant){
       assistant.visible=near&&open&&team===2;
@@ -376,7 +399,7 @@ function attendants(scene,p,person){
       a.userData.animate?.(t+i,stride,dt,stride?'Walk':'Idle');
     });
   }
-  return {tick,people:[clerk,...clients]};
+  return {tick,people,hires};
 }
 
 // Entrance plaques, rental activity and the permanent finish package share
@@ -565,7 +588,7 @@ export function growthScene({scene,city,indexOutline,person,player,clock,distric
         a.build(n,a.open(),expanded);a.yard(n,t,working);a.store(n,s,a.access(),d<17,dt,expanded,account(district,p.id));
       }
       if(near&&!a.actors)a.actors=attendants(scene,p,i=>person(i,p.i));
-      a.actors?.tick(n,t,dt,working,a.open(),player.position,near,account(district,p.id)?.team);
+      a.actors?.tick(n,t,dt,working,a.open(),player.position,near,account(district,p.id),district.property.day,clock()/60);
     }
   }
   const blocks=(x,z)=>homes.blocks(x,z)||plots.some(a=>a.actors?.people.some(b=>b.visible&&Math.hypot(x-b.position.x,z-b.position.z)<.55));
@@ -585,5 +608,5 @@ export function growthScene({scene,city,indexOutline,person,player,clock,distric
     bundle.position.copy(actor.localToWorld(new T.Vector3(0,1.12,-.398)));
     for(const i of [-1,1])reachFor(actor,i,bundle.localToWorld(new T.Vector3(i*.243,-.06,0)),1);
   }
-  return {update,blocks,carry};
+  return {update,blocks,carry,employee:(id,i)=>plots.find(a=>a.p.id===id)?.actors?.hires.get(i)};
 }

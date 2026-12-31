@@ -1,3 +1,5 @@
+import {onDuty,person} from './business.mjs';
+import {reachFor} from './lead-character.js';
 import {treeBlocks} from './flood.mjs';
 import {shopLife} from './shop-life.js';
 import {fitShops} from './interiors.js';
@@ -209,7 +211,7 @@ function makeFerry(scene){
   finish();
   return ferry;
 }
-export function makeQuay(scene,character){
+export function makeQuay(scene,character,district){
   const root=new T.Group();root.name='Àjàlá Quay';root.position.set(centerX,deck,shoreZ);scene.add(root);
   const {shape,block,sign,finish}=kit(root);
   const obstacles=[],roofs=[],lights=[],locals=[];
@@ -916,6 +918,24 @@ export function makeQuay(scene,character){
     p.avatar.visible=true;
     return p.avatar;
   }
+  const hires=new Map();
+  function recordTeam(minute,near){
+    for(const p of hires.values())p.offDuty=true;
+    const b=district?.property.accounts.records?.business;
+    if(!b||!near||commerce.stores.get(records).evacuating)return;
+    for(const e of b.staff){
+      if(!onDuty('records',e,district.property.day,minute/60))continue;
+      const i=e.i;
+      if(!hires.has(i)){
+        const x=rx+[-1.66,2.72,1.46][i],z=i===1?44.72:49.43;
+        const p=resident(66+i,x,z,person('records',i),'');
+        p.contact=true;p.shop=records;p.hire=i;
+        p.station=new T.Vector3(centerX+x+(i===1?.72:0),deck+1.27,shoreZ+z-(i===1?0:.86));
+        hires.set(i,p);
+      }
+      hires.get(i).offDuty=false;
+    }
+  }
   const kunle=resident(35,8,2.33,'Kunle','Sade takes the first catch every morning.');
   kunle.avatar.rotation.y=Math.PI;
   const contacts={fola:resident(52,-25.6,30.75,'Fola',''),efe:resident(51,25.6,30.75,'Efe','')};
@@ -1009,9 +1029,10 @@ export function makeQuay(scene,character){
     const dining=near&&openAt(venues[0],minute)&&diners[0].avatar.position.distanceToSquared(player)<(compact?20:34)**2;
     meal(step,dining&&!commerce.stores.get(venues[0]).duration&&!commerce.stores.get(venues[0]).evacuating);
     commerce.update(step,minute,player,near);
+    recordTeam(minute,near&&Math.abs(player.x-centerX-rx)<24&&player.z>shoreZ+24);
     for(const p of locals){
       const a=p.avatar,here=a.position;
-      if(p.offDuty){a.visible=false;continue}
+      if(p.offDuty&&!p.evacuating){a.visible=false;continue}
       if(p.evacuating){
         a.visible=near;
         if(near)a.userData.animate(time+p.phase,p.speed,step);
@@ -1063,12 +1084,18 @@ export function makeQuay(scene,character){
       a.userData.notice?.(!a.userData.daily&&d<3.5?player:null,time);
       // Keep walking schedules and collisions live offscreen. The cached
       // camera test skips just the skeleton solve until the actor returns.
-      if(!compact||d<4||!a.userData.outOfView||step===0)a.userData.animate(time+p.phase,speed,step);
+      if(!compact||d<4||!a.userData.outOfView||step===0){
+        a.userData.animate(time+p.phase,speed,step);
+        if(p.station&&d>1.7){
+          a.rotation.y=p.hire===1?-Math.PI/2:0;
+          reachFor(a,1,p.station,Math.max(0,Math.sin(time*1.46+p.phase)));
+        }
+      }
     }
     commerce.display();
   }
   const tmp=new T.Vector3();
-  return {commerce,staff,shops,stormDamage,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
+  return {commerce,staff,employee:i=>hires.get(i)?.avatar,shops,stormDamage,cull:view=>cullSection(root,view),inMart,locals,ferry,boat,contacts,setSuite,inSuite,setRecords,inRecords,setFlat,inside,update,carry,indoor,blocked,decorate,hitHull:h=>barriers.some(b=>footprintsOverlap(h,b))||footprintsOverlap(h,boat),
     moveFerry(seconds){
       const s=sailing(seconds);
       boat.z=s.z;ferry.position.set(boatX,deck,s.z);

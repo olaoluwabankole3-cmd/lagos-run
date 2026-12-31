@@ -1,3 +1,5 @@
+import {businessPhone} from './business-phone.js';
+import {profit,owing} from './business.mjs';
 import {lien,hold,payoff} from './credit.mjs';
 import {properties,listing,valuation,account,available,portfolio,ready,rate,rent,serviceFee,
   fitCost,repairCost,sale,dailyWage,staffing,residents,term,money} from './property.mjs';
@@ -45,6 +47,7 @@ function symbol(parent,p){
 export function propertyPhone({life,begin,button,dialog,body,driverId,minute,feedback,track,changed,finance,manageLoan}){
   const d=life.district,book=d.property;
   let tab='Homes',back;
+  const owner=businessPhone({life,dialog,body,button,start,facts,feedback,changed,detail,hub,minute,driverId});
   const day=()=> 'Day '+book.day;
   function start(title,text,previous){
     begin(title,text);
@@ -141,17 +144,19 @@ export function propertyPhone({life,begin,button,dialog,body,driverId,minute,fee
     button('Cancel','Keep current use',()=>detail(p),false,'cancelLease');
   }
   function business(p,a){
+    const b=a.business;
+    button('Run business',b.staff.length+' / 2 employees · '+b.score+'% satisfied · '+money(owing(b))+' wages due',()=>owner.open(p.id),true,'manageShop');
     if(!p.branch){
-      facts([['Records',d.records.stock+' / 6'],['Sold',d.records.sold],['Sales',money(d.records.sold*45)]]);
+      facts([['Records',d.records.stock+' / 6'],['Sold',d.records.sold],['Sales',money(a.receipts)]]);
       button('Restock · ₦60','Three records · Dami takes orders from 09:00 to 22:00',()=>action(p,'stock'),false,'stock').disabled=d.records.stock>3;
       return;
     }
     const s=d.development[p.id],qty=Math.min(12,capacity(p.branch,s)-s.stock);
-    facts([['Stock',s.stock+' / '+capacity(p.branch,s)],['Sales today',money(a.pending)],['Costs today',money(a.overhead)],
-      ['Missed orders',s.missed],['Today’s net',money(a.pending-a.overhead)],['Last close',money(a.net)]]);
+    facts([['Stock',s.stock+' / '+capacity(p.branch,s)],['Sales today',money(a.pending)],['Costs today',money(a.pending-profit(b.today))],
+      ['Missed orders',s.missed],['Today’s net',money(profit(b.today))],['Last close',money(a.net)]]);
     if(a.balance<0)el('div',body,money(-a.balance)+' in outstanding costs will come out of future profits.','estateNote');
-    button('Staff · '+staffing[a.team],money(dailyWage(p,a.team))+' per full shift · Change coverage',()=>{
-      start('Staff the counter',p.title+' · Wages accrue per trading hour. Stock costs are deducted as items sell.',()=>detail(p));
+    button('Agency cover · '+staffing[a.team],money(dailyWage(p,a.team))+' per full shift · Change coverage',()=>{
+      start('Agency cover',p.title+' · This is your basic counter service. Personal hires are paid separately.',()=>detail(p));
       staffing.forEach((label,i)=>{
         const key=['lean','standard','full'][i];
         button(label+' · '+money(dailyWage(p,i))+'/day',['One sale per hour at most','Serve normal demand','One extra customer per hour when stocked'][i],
@@ -163,16 +168,18 @@ export function propertyPhone({life,begin,button,dialog,body,driverId,minute,fee
   }
   function statement(p,a){
     start('Income statement',p.title+' · Since purchase · '+day(),()=>detail(p));
-    const revenue=p.id==='records'?d.records.sold*45:a.receipts;
-    const net=revenue-a.costs-a.expenses-a.finance;
+    const revenue=a.receipts+(p.branch?a.pending:0);
+    const costs=a.costs+a.overhead+(p.shop?a.business.today.payroll:0);
+    const net=revenue-costs-a.expenses-a.finance;
     const change=valuation(d,p)-a.basis;
-    facts([[p.shop?'Gross sales':'Gross rent',money(revenue)],['Operating costs',money(a.costs)],['Paid directly',money(a.expenses)],
+    facts([[p.shop?'Gross sales':'Gross rent',money(revenue)],['Operating costs',money(costs)],['Paid directly',money(a.expenses)],
       ['Net income',money(net)],['Withdrawn',money(a.drawn)],['Balance',money(p.id==='records'?d.records.till:a.balance)]]);
     facts([['Value change',money(change)],['Total return',money(net+change)],['On investment',pct(100*(net+change)/a.basis)]]);
     el('div',body,(p.branch?'Staff and stock costs settle against sales at midnight. Express couriers are paid directly. ':
       p.shop?'Stock orders are paid directly. ':'Service fees come out of rent. Repairs are paid directly. ')+
       (a.finance?'Net includes '+money(a.finance)+' paid in interest and fees. ':'')+
       'Return includes the change in market value before resale fees.','estateNote');
+    if(p.shop)button('Daily accounts','See the last 14 days under Profit & loss',()=>owner.open(p.id),false,'manageShop');
     button('Back to property','Manage '+p.title,()=>detail(p),false,'backDetails');
   }
   function detail(p){
@@ -187,7 +194,7 @@ export function propertyPhone({life,begin,button,dialog,body,driverId,minute,fee
         const s=d.development[p.id];
         facts([['Yesterday',s.yesterday+' sold'],['Unit margin',money(branch.margin)],['Staff / day',money(dailyWage(p,1))]]);
         el('div',body,status(branch,s,minute())+' · Earnings follow stock and customer sales. Costs settle nightly.','estateNote');
-      }else el('div',body,'Dami sells a record for ₦45 every 45 seconds of active play from 09:00 to 22:00. Six records included.','estateNote');
+      }else el('div',body,'Dami starts at ₦45 per record, about one sale every 45 seconds of active play from 09:00 to 22:00. Six records included.','estateNote');
       if(hold(d,p.id))el('div',body,'Repossessed by Quay Bank. Sales resume on day '+hold(d,p.id).until+'. Existing tenants can stay until their lease ends.','estateNote');
       else if(!p.shop)button('Explore a mortgage','From '+money(Math.ceil(value*.2))+' down · Compare terms',()=>finance(p.id),life.cash<value,'finance');
       if(p.shop&&ready(d,p)&&life.cash<value)el('div',body,'Short by '+money(value-life.cash)+'. Earn cash on deliveries or withdraw savings at the quay bank.','estateNote');
@@ -206,7 +213,7 @@ export function propertyPhone({life,begin,button,dialog,body,driverId,minute,fee
       if(!a.left)button('Review sale','4% agent fee · View net proceeds',()=>{
         const deal=sale(d,p);
         confirm(p,'sell',deal.net<0?'Pay '+money(-deal.net)+' to sell?':'Sell for '+money(deal.net)+' net?',
-          'Transfers the deed and closes this account. Includes outstanding income and costs.'+(deal.stock?' Missing records cost '+money(deal.stock)+'.':'')+
+          'Transfers the deed and closes this account. Includes outstanding income and costs.'+(p.shop?' Staff contracts end. Final wages of '+money(deal.wages)+' are deducted.':'')+(deal.stock?' Missing records cost '+money(deal.stock)+'.':'')+
           (deal.mortgage?' Quay Bank receives '+money(deal.mortgage)+' to clear your mortgage.':'')+
           (deal.net<0?' Pay the remaining shortfall from your wallet.':'')+
           (p.id==='suite'?' Furnishings and your wake-up point will be cleared.':''),
@@ -216,5 +223,5 @@ export function propertyPhone({life,begin,button,dialog,body,driverId,minute,fee
     button('Get directions','Track in '+p.town,()=>track(p),false,'trackProperty');
     button('All properties','Return to the market',()=>hub(),false,'backMarket');
   }
-  return {hub,view:id=>detail(listing(id)),back:()=>back,reset:()=>{dialog.classList.remove('realty');back=null}};
+  return {hub,owner,view:id=>detail(listing(id)),back:()=>back,reset:()=>{dialog.classList.remove('realty','ownerPhone');delete dialog.dataset.shop;back=null}};
 }

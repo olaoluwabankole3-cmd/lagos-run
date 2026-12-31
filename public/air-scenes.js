@@ -48,9 +48,12 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     shot.motion?.tick(dt);
     const t=1-Math.exp(-shot.time*.7);
     const p=player.position,q=actor.position;
-    const angle=Math.atan2(q.x-p.x,q.z-p.z);
+    // Shoot across the short edge of the counter, above the displays.
+    // The player may be well off to one side of a six-metre till.
+    const bearing=Math.atan2(q.x-p.x,q.z-p.z);
+    const angle=shot.counter?Math.max(-.25,Math.min(.25,bearing)):bearing;
     const turn=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*(1-Math.exp(-10*dt));
-    player.rotation.y=turn(player.rotation.y,angle+Math.PI);
+    player.rotation.y=turn(player.rotation.y,bearing+Math.PI);
     actor.rotation.y=turn(actor.rotation.y,angle);
     shot.speaker?.userData.animate(shot.time,0,dt,'Idle');
     actor.userData.animate(shot.time,0,dt);
@@ -60,6 +63,11 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     const depth=dir*(shot.voice?1.83-.46*t:2.36-.63*t),side=shot.voice?.62-.14*t:.97-.24*t;
     const eye=new Vector3(subject.x-depth*Math.sin(angle)+side*Math.cos(angle),
       subject.y+1.63+.08*t,subject.z-depth*Math.cos(angle)-side*Math.sin(angle));
+    if(shot.counter){
+      eye.x=subject.x-Math.sin(angle)*depth;
+      eye.y=subject.y+1.94;
+      eye.z=subject.z-Math.cos(angle)*depth;
+    }
     const fraction=cameraClearance(target,eye,quay.camera);
     if(fraction<.84){
       eye.x-=2*side*Math.cos(angle);eye.z+=2*side*Math.sin(angle);
@@ -71,7 +79,7 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
   function scene(id,line,reverse=false){
     converse(quay.contacts[id].avatar,reverse?playerName():names[id]+'   /   '+(id==='efe'?'Quay FM':'Night Market'),line,reverse);
   }
-  function converse(actor,title,line,reverse=false){
+  function converse(actor,title,line,reverse=false,counter=false){
     // begin() clears the old shot. Keep the current facing through a reverse cut.
     const previous=shot?.actor===actor?[actor.rotation.y,player.rotation.y]:null;
     begin(title,line,'home');
@@ -80,7 +88,7 @@ export function airScenes({life,quay,player,driverId,playerName,dialog,body,begi
     const speaker=player.children.find(o=>o.visible&&o.userData.face);
     const voice=reverse&&speaker?.userData.face?.briggs&&line===raceLine?playLine(speaker):null;
     const motion=voice?exchange(speaker,actor,line,'Wary','recording'):exchange(reverse?speaker:actor,reverse?actor:speaker,line);
-    shot={speaker,voice,motion,actor,turn:actor.rotation.y,yaw:player.rotation.y,time:0,reverse};
+    shot={speaker,voice,motion,actor,counter,turn:actor.rotation.y,yaw:player.rotation.y,time:0,reverse};
     if(previous)[actor.rotation.y,player.rotation.y]=previous;
   }
   function commit(key,id,option){

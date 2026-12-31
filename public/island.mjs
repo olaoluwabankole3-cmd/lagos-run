@@ -1,6 +1,7 @@
 import {careerAction,misconduct,rosterHour} from './careers.mjs';
 import {closeBank,bankAction} from './banking.mjs';
-import {settleDay,branchShift,branchSale} from './property.mjs';
+import {settleDay} from './property.mjs';
+import {tradeHour,delivery,recordsHour,recordSales,businessAction} from './business.mjs';
 import {advanceGrowth} from './city-growth.mjs';
 import {readCare,recover,treat,settle} from './care.mjs';
 import {passengerState,ticketAction} from './terminal.mjs';
@@ -202,7 +203,7 @@ export function islandLife(storage,otherIncome=()=>0){
     },
     tradeTime(minute,dt){
       const r=data.district.records,before=r.stock;
-      if(!shopTick(r,minute,dt))return;
+      if(!recordSales(data.district,minute,dt,shopTick))return;
       dirty=true;
       if(r.stock!==before)save();
     },
@@ -222,13 +223,13 @@ export function islandLife(storage,otherIncome=()=>0){
       return amount;
     },
     get district(){return data.district;},
-    develop(start,minutes,disrupted=false,closed=false){
+    develop(start,minutes,disrupted=false,closed=false,shopClosed=false){
       if(Math.floor(start)===Math.floor(start+minutes))return false;
       const d=data.district;
       const changed=advanceGrowth(d.development,start,minutes,{
-        shift:(p,s,demand)=>branchShift(d,p,s,demand),
-        sale:(p,s,units)=>branchSale(d,p,s,units),
-        hour:h=>rosterHour(d,h,closed),
+        delivery:(p,s,normal)=>delivery(d,p,s,normal),
+        shift:(p,s,demand,hour)=>tradeHour(d,p,s,demand,hour),
+        hour:h=>{recordsHour(d,h,shopClosed);rosterHour(d,h,closed)},
         midnight:()=>{settleDay(d,disrupted);closeBank(d)}
       });
       dirty=true;
@@ -243,6 +244,11 @@ export function islandLife(storage,otherIncome=()=>0){
         if(request.type==='finish')profile.energy=Math.max(0,profile.energy-.12);
         dirty=true;save();
       }
+      return result;
+    },
+    manage(id,request,minute){
+      const result=businessAction(data.district,id,request,this.cash,minute);
+      if(result.ok){data.balance+=result.delta;dirty=true;save()}
       return result;
     },
     bank(request){

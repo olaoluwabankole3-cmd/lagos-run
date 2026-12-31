@@ -1,3 +1,4 @@
+import {readBusiness,closeShop,expense,owing,freeCash} from './business.mjs';
 import {hold,lien,payoff,pay} from './credit.mjs';
 import {flats,towns} from './mainland.mjs';
 import {estates,ikoyiSites} from './lekki.mjs';
@@ -44,6 +45,7 @@ function ledger(raw,p){
     pending:p.branch?int(raw?.pending):0,overhead:p.branch?int(raw?.overhead):0,net:int(raw?.net,-1e6,1e6),
     units:int(raw?.units),lastUnits:int(raw?.lastUnits),team:int(raw?.team,0,2,1)
   };
+  if(p.shop)a.business=readBusiness(raw?.business,p.id,a);
   if(!p.shop){
     const ask=int(raw?.asking,0,Math.round(p.price*.04));
     a.asking=ask>Math.round(p.price*.003)?ask:0;
@@ -66,6 +68,7 @@ export function readProperty(d,raw){
     if(p.branch?data?.owned===true&&ready(d,p):existingDeed(d,p)){
       const a=book.accounts[p.id]=ledger(data,p);
       if(p.branch)a.owned=true;
+      if(p.id==='records'&&!data?.business)a.receipts=d.records.sold*45;
       if(p.id==='suite'&&a.asking)d.suite.spawn=false;
     }
   }
@@ -84,14 +87,15 @@ export const serviceFee=(d,p)=>Math.max(3,Math.round(p.price*.003));
 export const repairCost=(d,p)=>Math.ceil((100-d.property.units[p.id].condition)*p.price/1550);
 export const fitCost=p=>Math.round(p.price*.16);
 export const rate=(d,p,option)=>Math.round(rent(d,p)*[.88,1,1.18][option]);
-export const available=(d,p)=>p.id==='records'?d.records.till:Math.max(0,account(d,p.id)?.balance||0);
+export const available=(d,p)=>p.shop&&account(d,p.id)?freeCash(d,p.id):Math.max(0,account(d,p.id)?.balance||0);
 export function sale(d,p){
   const gross=valuation(d,p),fee=Math.ceil(gross*.04);
   const stock=p.id==='records'?(6-d.records.stock)*20:0;
   const a=account(d,p.id);
-  const remainder=p.id==='records'?d.records.till:a.balance+a.pending-a.overhead;
+  const wages=p.shop?owing(a.business):0;
+  const remainder=(p.id==='records'?d.records.till:a.balance+a.pending-a.overhead)-wages;
   const secured=lien(d,p.id),mortgage=secured?payoff(secured):0;
-  return {gross,fee,stock,remainder,mortgage,net:gross-fee-stock+remainder-mortgage};
+  return {gross,fee,stock,remainder,mortgage,wages,net:gross-fee-stock+remainder-mortgage};
 }
 export function portfolio(d){
   let assets=0,collect=0,basis=0,count=0;
@@ -147,34 +151,12 @@ function settleRent(d,p,a){
   }
 }
 export const dailyWage=(p,team)=>(p.branch.i?36:13)*[1,2,4][team];
-export function branchShift(d,p,s,visits){
-  const a=account(d,p.id);
-  if(!a)return visits;
-  const team=a.team;
-  // Wages accrue for hours under management. Inventory is on consignment
-  // and the supplier is paid for each unit sold, even in a loss-making shift.
-  a.overhead+=dailyWage(listing(p.id),team)/(p.close-p.open);
-  return team===0?Math.min(visits,1):visits+(team===2?1:0);
-}
-export function branchSale(d,p,s,units){
-  const a=account(d,p.id);
-  if(!a)return;
-  a.units+=units;
-  a.pending+=price(p,s)*units;
-  a.overhead+=(price(p,s)-p.margin)*units;
-}
 export function settleDay(d,disrupted){
+  for(const p of properties)if(p.shop&&account(d,p.id))closeShop(d,p.id);
   closeMarkets(d,disrupted);
   for(const p of properties){
     const a=account(d,p.id);
-    if(!a)continue;
-    if(!p.shop)settleRent(d,p,a);
-    if(p.branch){
-      const cost=Math.round(a.overhead);
-      a.net=a.pending-cost;a.balance+=a.net;
-      a.receipts+=a.pending;a.costs+=cost;a.lastUnits=a.units;
-      a.units=a.overhead=a.pending=0;
-    }
+    if(a&&!p.shop)settleRent(d,p,a);
   }
 }
 export function releaseDeed(d,p){
@@ -204,8 +186,8 @@ export function propertyTrade(d,id,action,cash){
   if(action==='collect'){
     const due=available(d,p);
     if(!due)return fail('Nothing to collect yet.');
-    if(id==='records')d.records.till=0;
-    else a.balance=0;
+    if(id==='records')d.records.till-=due;
+    else a.balance-=due;
     a.drawn+=due;
     return ok('Transferred '+money(due)+' to your wallet.',due);
   }
@@ -224,7 +206,7 @@ export function propertyTrade(d,id,action,cash){
       const s=d.development[id],qty=Math.min(12,capacity(p.branch,s)-s.stock);
       const fee=qty*(p.branch.i?4:2);
       if(qty<=0||!(cash>=fee))return fail(qty<=0?'Shelves are full.':'Insufficient delivery funds.');
-      a.expenses+=fee;s.stock+=qty;
+      expense(a,fee);s.stock+=qty;a.business.today.received+=qty;
       return ok('Delivered '+qty+' units · '+money(fee)+' courier fee.',-fee);
     }
   }

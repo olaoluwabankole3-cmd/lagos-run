@@ -66,17 +66,18 @@ export function advanceGrowth(city,start,minutes,economy){
         }
         if(s.built===p.finish&&hour===p.open){
           // Overnight deliveries can run out before the evening rush.
-          s.stock=Math.min(capacity(p,s),s.stock+11+level(p,s)*5);
+          const normal=11+level(p,s)*5;
+          s.stock=Math.min(capacity(p,s),s.stock+(economy?.delivery?.(p,s,normal)??normal));
         }
         // Count the first customers on the first hourly tick after
         // completion, even when the entire shift was skipped at once.
         if(s.built===p.finish&&hour>p.open&&hour<=p.close){
           const peak=p.i?hour>=17:hour<11||hour===14;
           const demand=(peak?2:1)+(s.demand>=3?1:0)+level(p,s);
-          const visits=economy?economy.shift(p,s,demand):demand;
-          const sold=Math.min(visits,s.stock);
-          economy?.sale(p,s,sold);
-          sell(p,s,sold);s.missed+=demand-Math.min(demand,sold);
+          const visits=economy?.shift(p,s,demand,hour-1);
+          const sold=Math.min(visits??demand,s.stock);
+          if(visits==null)s.missed+=demand-sold;
+          sell(p,s,sold);
         }
       }
       if(phase(p,s)!==old)changed.add(p);

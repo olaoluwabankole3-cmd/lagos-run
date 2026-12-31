@@ -95,6 +95,10 @@ const save=readFoundationSave(progress);
 const orders=save.reconstruction;
 const jobOpen=k=>workPending(orders,k);
 const jobStatus=k=>worksBulletin(orders,k,save.minute,repairs.hold(k)||k==='quay'&&!!brigade.active);
+function recordShopClosed(){
+  const shop=quay.commerce.stores.get(records);
+  return !!(shop.outage||shop.evacuating||shop.duration||shop.history?.until>Date.now());
+}
 function elapse(minutes){
   const quayPhase=workStage(orders,'quay'),roadPhase=workStage(orders,'road');
   const midnight=save.minute+minutes>=1440;
@@ -108,7 +112,7 @@ function elapse(minutes){
     if(until>0&&until<=minutes)dispatchNotice(e.name+' · Shift starting. Clock in by '+clockText(e.start+15)+'.',5);
   }
   const store=hour&&career.job&&[...quay.commerce.stores.values()].find(s=>s.site.id===career.job.id);
-  const changed=life.develop(save.minute,minutes,jobOpen('quay'),!!(store&&(store.outage||store.evacuating||store.duration||store.history?.until>Date.now())));
+  const changed=life.develop(save.minute,minutes,jobOpen('quay'),!!(store&&(store.outage||store.evacuating||store.duration||store.history?.until>Date.now())),hour&&recordShopClosed());
   if(shift&&!career.job?.shift)district.endShift();
   save.minute=advanceWorks(orders,save.minute,minutes,repairs.hold('quay')||!!brigade.active,repairs.hold('road'));
   const q=workStage(orders,'quay'),r=workStage(orders,'road');
@@ -123,7 +127,9 @@ function elapse(minutes){
   if(midnight)quay.setSuite(life.district.suite,life.district.bank.holds.suite);
   if(midnight&&minutes<1){
     const due=portfolio(life.district).collect,bank=alertText(life.district);
-    if(bank)dispatchNotice('Quay Bank · '+bank,6);
+    const late=Object.values(life.district.property.accounts).some(a=>a.business?.staff.some(e=>e.overdue));
+    if(late)dispatchNotice('My businesses · Unpaid wages. Open Payroll to settle.',6);
+    else if(bank)dispatchNotice('Quay Bank · '+bank,6);
     else if(due)dispatchNotice('Island phone · ₦'+due.toLocaleString('en-NG')+' income available',4);
   }
   if(latest!==career.history[0]&&minutes<1)dispatchNotice(career.history[0].text,6);
@@ -385,8 +391,8 @@ panels.push(...streetProps);
 
 const weatherFx=createWeatherEffects(scene,{software,office:office?officeLayout:null});
 // Preserve the story contacts' existing headgear and keep each shopkeeper distinct.
-const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,54:1,57:1,58:0,59:4,60:6,61:8,62:2,63:4,64:8,65:0};
-const quay=makeQuay(scene,index=>(cast[quayCast[index]]??(index%3?tomi??resident:resident??tomi))?.userData.civilian?.({index})??makePerson({}));
+const quayCast={32:2,33:9,34:5,35:3,36:7,40:1,41:0,42:6,43:4,44:8,45:7,54:1,57:1,58:0,59:4,60:6,61:8,62:2,63:4,64:8,65:0,66:2,67:4,68:5};
+const quay=makeQuay(scene,index=>(cast[quayCast[index]]??(index%3?tomi??resident:resident??tomi))?.userData.civilian?.({index})??makePerson({}),life.district);
 panels.push(...quay.shops.props);
 const panelNearby=panelLookup(panels);
 let ferrySeconds=0,crossing=null;
@@ -5623,7 +5629,7 @@ function simulation(dt,poseDT=dt) {
   worldTime+=dt;
   if(Math.abs(player.position.x-centerX)<65&&Math.abs(player.position.z-shoreZ-30)<42)
     quay.shops.update(dt,save.minute,player.position,soundHit);
-  life.tradeTime(save.minute,dt);
+  if(life.district.records.owned&&!recordShopClosed())life.tradeTime(save.minute,dt);
   if(life.tickRun(dt))boardingHint("Time’s up · Return to your contact to try again");
   advanceWeather(weather,dt,afterRain?.007:.065,player.position.x,player.position.z,save.minute,flood.squall);
   flood.tick(dt,worldTime,player.position,v.length(),weather.rain,!brigade.active&&speech.hidden&&travel==='foot'&&canRespond());
@@ -7267,7 +7273,7 @@ function workSite(){
   if(!store&&!place.work)return;
   return place.id;
 }
-const district=districtPhone({workSite,link,fly,rideShuttle,railAvailable:()=>!desk.pending&&mode==='free'&&!!marketContact(),rideRail,collectVI,startAudio:()=>{audioOn();return audioContext;},
+const district=districtPhone({workSite,growth,link,fly,rideShuttle,railAvailable:()=>!desk.pending&&mode==='free'&&!!marketContact(),rideRail,collectVI,startAudio:()=>{audioOn();return audioContext;},
   party,spinRecord:(preview=false)=>{
     audioOn();
     if(preview){radio.preview(audioContext);boardingHint('Lagoon Sessions · 12 second preview');}

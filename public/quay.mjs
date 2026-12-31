@@ -1,3 +1,4 @@
+import {expense,freeCash} from './business.mjs';
 import {readCareer} from './careers.mjs';
 import {readBank,bankAction} from './banking.mjs';
 import {readProperty,propertyTrade,listed,listing} from './property.mjs';
@@ -117,7 +118,13 @@ export function trade(state,action,site,minute,cash,energy=0){
   const airport=addresses.find(a=>a.id===site);
   if(airport)return ikejaTrade(state,airport,action,cash,menu);
   const project=projects.find(p=>p.id===site||action==='dispatch'&&p.supplier===site);
-  if(project)return developmentTrade(state,project,site,action,minute,cash);
+  if(project){
+    const s=state.development[project.id],before=s.stock;
+    const result=developmentTrade(state,project,site,action,minute,cash);
+    const a=state.property.accounts[project.id];
+    if(a&&result.ok&&action==='unload')a.business.today.received+=s.stock-before;
+    return result;
+  }
   const addressML=mainlandSites.find(s=>s.id===site);
   if(addressML){
     const result=mainlandTrade(state,addressML,action,cash,menu);
@@ -165,10 +172,13 @@ export function trade(state,action,site,minute,cash,energy=0){
     if(action==='stock'){
       if(r.stock>3)return reject('Make room for three more records first.');
       if(cash<60)return reject('You need ₦60 for three records.');
-      r.stock+=3;state.property.accounts.records.expenses+=60;return done('Three records added to the display.',-60);
+      r.stock+=3;
+      const a=state.property.accounts.records;
+      expense(a,60);a.business.today.received+=3;
+      return done('Three records added to the display.',-60);
     }
-    if(action==='takings'&&r.till){
-      const total=r.till;r.till=0;state.property.accounts.records.drawn+=total;
+    if(action==='takings'&&freeCash(state,'records')){
+      const total=freeCash(state,'records');r.till-=total;state.property.accounts.records.drawn+=total;
       return done('Collected ₦'+total+' from the till.',total);
     }
   }
@@ -215,11 +225,11 @@ export function secondsToDock(seconds,stop){
 
 // Trading time advances only during active play. Waiting overnight or
 // skipping the clock never creates a batch of unearned sales.
-export function shopTick(r,minute,dt){
+export function shopTick(r,minute,dt,rate=45){
   if(!r.owned||!r.stock||!openAt(records,minute)||!Number.isFinite(dt)||dt<=0)return false;
   r.elapsed+=dt;
   while(r.elapsed>=45&&r.stock){
-    r.elapsed-=45;r.stock--;r.sold++;r.till+=45;
+    r.elapsed-=45;r.stock--;r.sold++;r.till+=rate;
   }
   if(!r.stock)r.elapsed=0;
   return true;

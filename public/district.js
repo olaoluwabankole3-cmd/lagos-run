@@ -1,3 +1,4 @@
+import {shops,freeCash,sellingPrice,person,onDuty,owing} from './business.mjs';
 import {careerPhone} from './career-phone.js';
 import {careerLine,employer,task} from './careers.mjs';
 import {bankPhone} from './bank-phone.js';
@@ -17,7 +18,7 @@ import {finishes,stories,stallPrice} from './quay-stories.mjs';
 import {linkX,docks,stops,fittings,mart,groceries,specials,menu,total,records,venues,openAt,centerX,shoreZ,secondsToDock} from './quay.mjs';
 import {clockText} from './foundation.mjs';
 
-export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideRail,collectVI,startAudio,get,life,quay,player,driverId,minute,seconds,board,equip,wait,allowed,onPause,onDelivery,showGuide,mission,onStory,playerName,party,spinRecord,pursuit,audio,reward}){
+export function districtPhone({workSite,growth,link,fly,rideShuttle,railAvailable,rideRail,collectVI,startAudio,get,life,quay,player,driverId,minute,seconds,board,equip,wait,allowed,onPause,onDelivery,showGuide,mission,onStory,playerName,party,spinRecord,pursuit,audio,reward}){
   const dialog=get('islandPhone'),body=get('islandContent'),header=get('islandTitle'),copy=get('islandCopy');
   const money=n=>'₦'+n.toLocaleString('en-NG');
   const district=life.district,story=life.story;
@@ -299,6 +300,38 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
     track:(key,exit=true)=>{pin=workPin=key;destination=null;if(exit)close()},
     clear:()=>{if(workPin&&pin===workPin)pin=null;workPin=null}
   });
+  function atWork(id){
+    const b=account(district,id)?.business;
+    if(!b)return;
+    const present=b.staff.filter(e=>onDuty(id,e,district.property.day,minute()/60));
+    const names=present.map(e=>person(id,e.i)).join(' and ');
+    button('Run business',names?names+' on duty':'Manage shifts, pay and stock',()=>market.owner.open(id),false,'manageShop');
+    for(const e of present){
+      const actor=id==='records'?quay.employee(e.i):growth.employee(id,e.i);
+      if(!actor?.visible||actor.position.distanceToSquared(player.position)>28)continue;
+      const name=person(id,e.i);
+      button('Speak to '+name,'Check in during the shift',()=>{
+        const stock=id==='records'?district.records.stock:district.development[id].stock;
+        const items=id==='records'?'records':id==='showroom'?'jersey packs':'loaves';
+        const opening=id==='records'?'I’ve got the new pressing on the deck. We have '+stock+' copies ready to sell.':
+          id==='showroom'?'I’ve sorted the kits by size. There are '+stock+' packs ready for the teams.':
+          'The first batch is out. We have '+stock+' loaves ready for the morning rush.';
+        const message=e.overdue?'I’ve worked my hours, but Friday’s pay hasn’t come through. Please check the payroll.':
+          !stock?'We’ve run out of '+items+'. I’ve had to turn people away. Can you arrange a delivery?':
+          b.today.queue?'People are leaving the queue. We could use another pair of hands out front.':
+          b.today.units?'We’ve sold '+b.today.units+' so far. '+(stock<=3?'Only '+stock+' left. Can we get more in?':'We still have '+stock+' on the shelves.'):opening;
+        scenes.converse(actor,name+'   /   '+shops[id].name,message,false,true);
+        if(e.check!==district.property.day&&!e.overdue){
+          for(const [choice,text] of [['thanks','Thanks for the update. I’ll take it from here.'],['push','Just get on with it.']])
+            button(text,'',()=>{
+              const r=life.manage(id,{type:'check',choice,i:e.i},minute());
+              feedback=r.message;market.owner.open(id);
+            },false,'staff-'+choice);
+        }
+        button('Let me check the books.','',()=>market.owner.open(id),false,'staff-books');
+      },false,'speak-'+e.i);
+    }
+  }
   const propertyLink=id=>button(account(district,id)?'Manage property':'Property market',
     'View valuation and options',()=>market.view(id),false,'propertyLink');
   const asking=id=>money(quote(district,id));
@@ -490,7 +523,7 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
       branch(p);
     }
     begin(p.title,p.town+' · '+status(p,s,minute()));
-    propertyLink(p.id);
+    atWork(p.id);propertyLink(p.id);
     if(city.parcel===p.id)button('Hand over supplies · '+money(p.fee),'Complete this delivery',()=>act('unload'),true,'unload');
     if(n<4){
       row('Construction',Math.ceil((p.finish-s.built)/60)+' work hours left');
@@ -673,6 +706,9 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
     if(pursuit.active())button('Surrender','Pay '+money(pursuit.fine())+' · Lose 2 reputation',()=>{close();pursuit.surrender();},true,'surrender');
     const job=mission();
     button(job.title,'Current objective and city map',job.open,true,'mission');
+    const owned=Object.keys(shops).map(id=>account(district,id)?.business).filter(Boolean);
+    const overdue=owned.some(b=>b.staff.some(e=>e.overdue));
+    button('My businesses',owned.length?(overdue?'Payroll overdue':owned.length+' owned · '+money(owned.reduce((v,b)=>v+owing(b),0))+' wages due'):'Buy a shop, hire staff and manage sales',market.owner.overview,overdue,'myBusiness');
     button('Careers',careerLine(district,minute()),career.hub,false,'careers');
     button('Quay Bank',alertText(district)||money(district.savings)+' saved · Loans, mortgages & credit',bank.hub,false,'bank');
     const estate=portfolio(district);
@@ -693,7 +729,7 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
       begin('Eko House',district.suite.owned?'Your waterfront home. Manage furniture in the entrance hall or sleep in the bedroom.':'Walk through the open entrance west of Quay FM. View the apartment for free before you buy.');
       button('Track Eko House',local()?'Follow the gold marker':'Take the Old Marina ferry to Àjàlá Quay',()=>locate('suite'),true,'suitePin');
     },false,'suiteListing');
-    button('Lagoon Records',district.records.owned?'Your business · '+money(district.records.till)+' in the till':'Buy music or own the shop · Àjàlá Quay',()=>contact('records'),false,'records');
+    button('Lagoon Records',district.records.owned?'Your business · '+money(freeCash(district,'records'))+' available':'Buy music or own the shop · Àjàlá Quay',()=>contact('records'),false,'records');
     if(!document.body.hasAttribute('data-solo'))button('Play together',party.status(),()=>party.menu({begin,button,body,row,dialog}),false,'party');
     if(next)button(next==='catch'?'Collect the cooler':'Deliver the catch','Sade’s Kitchen   ·   ₦250 on delivery',()=>locate(next),false,'track');
     else button('Work with Sade','Fish delivery   ·   Earn ₦250',()=>contact('kitchen'),false,'work');
@@ -710,7 +746,7 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
   function contact(id){
     const v=id==='mart'?mart:id==='records'?records:venues.find(v=>v.id===id);
     const r=district.records;
-    const line={records:r.owned?'Your record shop has '+r.stock+' copies left. Collect '+money(r.till)+' at the counter.':'Find the orange storefront east of Quay FM, behind Ayo Adire. Open 09:00 to 22:00. Lagoon Sessions costs ₦60. The business costs '+asking('records')+'.',
+    const line={records:r.owned?'Your record shop has '+r.stock+' copies left. Collect '+money(freeCash(district,'records'))+' at the counter.':'Find the orange storefront east of Quay FM, behind Ayo Adire. Open 09:00 to 22:00. Lagoon Sessions costs ₦60. The business costs '+asking('records')+'.',
       kitchen:district.order?'Bring the cooler back to my counter.':'Come by the kitchen. I pay ₦250 for a run to the fish stall.',
       cloth:district.prints?'The print is in your wardrobe.':'Our indigo adire costs ₦120. You can wear it straight out of the shop.',
       bank:'Your savings balance is '+money(district.savings)+'. Come to the counter for cash deposits or withdrawals.',
@@ -795,7 +831,7 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
     if(id==='records'){
       const r=district.records;
       if(pin===id)pin=null;
-      begin(records.name,r.owned?'Dami runs the counter. Each sale earns ₦45 every 45 seconds of play during opening hours.':'Dami · “Give the new pressing a spin. We recorded it just down the lane at Quay FM.”');
+      begin(records.name,r.owned?'Dami runs the counter. Each record sells for '+money(sellingPrice(district,id))+' during active play.':'Dami · “Give the new pressing a spin. We recorded it just down the lane at Quay FM.”');
       if(!r.vinyl)button('Buy Lagoon Sessions · ₦60','Unlock the record on your radio',()=>trade('vinyl'),true,'vinyl');
       else button('Play Lagoon Sessions','In your collection',()=>{spinRecord();close();},false,'spin');
       if(!r.owned){
@@ -807,7 +843,9 @@ export function districtPhone({workSite,link,fly,rideShuttle,railAvailable,rideR
       }else{
         row('Shelf stock',r.stock+' / 6 · '+r.sold+' sold');
         row('Till',money(r.till));
-        if(r.till)button('Collect '+money(r.till),'Transfer sales to your wallet',()=>trade('takings'),true,'takings');
+        atWork(id);
+        const available=freeCash(district,id);
+        if(available)button('Collect '+money(available),'Transfer sales to your wallet',()=>trade('takings'),true,'takings');
         if(r.stock<=3)button('Order three copies · ₦60','Refill the display',()=>trade('stock'),false,'stock');
       }
       propertyLink('records');

@@ -24,7 +24,7 @@ const files = new Map([
   ...[192,512].map(n=>['/lagos-'+n+'.png',['public/lagos-'+n+'.png','image/png']]),
   ...['actors',...optimizedFleet].map(id=>['/models/performance/'+id+'.bin',['public/models/performance/'+id+'.bin','application/octet-stream']]),
   ...['world-index.mjs','world-stream.mjs'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
-  ...['careers.mjs','career-phone.js','credit.mjs','banking.mjs','bank-phone.js','property.mjs','property-phone.js','city-growth.mjs','growth-scene.js','public-works.mjs','public-works-scene.js','flood.mjs','flood-service.js','flood-scene.js','fire.mjs','fire-service.js','fire-effects.js'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
+  ...['business.mjs','business-phone.js','careers.mjs','career-phone.js','credit.mjs','banking.mjs','bank-phone.js','property.mjs','property-phone.js','city-growth.mjs','growth-scene.js','public-works.mjs','public-works-scene.js','flood.mjs','flood-service.js','flood-scene.js','fire.mjs','fire-service.js','fire-effects.js'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
   ['/care.mjs',['public/care.mjs','text/javascript']],
   ['/hospital.js',['public/hospital.js','text/javascript']],
   ['/incident.mjs',['public/incident.mjs','text/javascript']],
@@ -196,6 +196,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/group.mp4','dist/group.mp4');
   await copyFile('docs/aftermath.mp4','dist/aftermath.mp4');
   for(const shot of ['crew','road','roller','restored','open'])await copyFile('docs/rebuild-'+shot+'.jpg','dist/rebuild-'+shot+'.jpg');
+  for(const shot of ['dashboard', 'interview', 'counter', 'employee', 'stock', 'payroll-touch', 'feedback-touch', 'profit', 'close', 'records', 'showroom-touch', 'shops'])await copyFile('docs/business-'+shot+'.jpg','dist/business-'+shot+'.jpg');
   for(const shot of ['vacancies', 'interview', 'contract-touch', 'team', 'ticket', 'promotion', 'salary', 'meeting', 'record'])await copyFile('docs/career-'+shot+'.jpg','dist/career-'+shot+'.jpg');
   for(const shot of ['home', 'home-touch', 'plan', 'score', 'notice', 'auction', 'sale'])await copyFile('docs/bank-'+shot+'.jpg','dist/bank-'+shot+'.jpg');
   for(const shot of ['market','lease','board','inside','retail','statement'])await copyFile('docs/property-'+shot+'.jpg','dist/property-'+shot+'.jpg');
