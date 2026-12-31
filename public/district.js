@@ -1,3 +1,6 @@
+import {bankPhone} from './bank-phone.js';
+import {alertText} from './banking.mjs';
+import {hold} from './credit.mjs';
 import {propertyPhone} from './property-phone.js';
 import {portfolio,listed,quote,account} from './property.mjs';
 import {marketPremium,projects,level,price,phase,hours,status,capacity} from './city-growth.mjs';
@@ -76,7 +79,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   }
   function close(){scenes.clear();dialog.close();feedback='';}
   function begin(title,text,section){
-    scenes.clear();market.reset();
+    scenes.clear();market.reset();bank.reset();
     if(!dialog.open){onPause();dialog.showModal();}
     get('islandTime').textContent=clockText(minute());
     get('islandBalance').textContent=money(life.cash);
@@ -267,6 +270,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   }
   let destination=null;
   const market=propertyPhone({life,begin,button,dialog,body,driverId,minute,
+    finance:id=>bank.apply(id),manageLoan:l=>bank.loan(l),
     feedback:text=>{feedback=text},
     track:p=>{
       pin=destination=null;
@@ -277,6 +281,10 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       if(p.id==='suite')quay.setSuite(district.suite);
       if(p.id==='records')quay.setRecords(district.records);
     }
+  });
+  const bank=bankPhone({life,begin,button,dialog,body,feedback:text=>{feedback=text},
+    track:()=>locate('bank'),changed:()=>quay.setSuite(district.suite,hold(district,'suite')),
+    property:id=>market.view(id),homes:()=>market.hub('Homes')
   });
   const propertyLink=id=>button(account(district,id)?'Manage property':'Property market',
     'View valuation and options',()=>market.view(id),false,'propertyLink');
@@ -352,6 +360,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       if(hood.order===id)button('Hand over the order','Collect '+money(e.fee),()=>act('handover'),true,'handover');
       button(owned?'Enter the estate':'Request a tour','Wait for the gate to slide open, then walk straight ahead.',()=>{link.visit(id);destination=id+'Home';close();},true,'visit');
     }else if(e){
+      if(hold(district,e.id))return market.view(e.id);
       begin(e.name+' · Villa',owned?'Your home in Lekki.':'Purchase includes access for both characters and an automatic gate.');
       if(listed(district,e.id))begin(e.name,'Reserved for tenants. Manage the lease on your phone.');
       else if(owned)button('Sleep eight hours','Restore stamina',()=>act('rest'),true,'sleepVilla');
@@ -496,6 +505,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   }
   function mainlandMenu(s,review=false){
     if(s.kind==='development')return branch(s);
+    if(hold(district,s.id))return market.view(s.id);
     const m=district.mainland,load=markets.find(a=>a.id===m.load);
     if(destination===s.id)destination=null;
     function act(key){
@@ -624,6 +634,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(destination)button('Clear directions','Return to your current job',()=>{destination=null;close();},false,'clearVI');
   }
   function ikoyiMenu(site,confirm=false){
+    if(hold(district,site.id))return market.view(site.id);
     const {title,id,hotel}=site,price=hotel?site.price:quote(district,id),owned=district.ikoyi.owned.includes(id);
     if(destination===id)destination=null;
     function act(action){
@@ -649,6 +660,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(pursuit.active())button('Surrender','Pay '+money(pursuit.fine())+' · Lose 2 reputation',()=>{close();pursuit.surrender();},true,'surrender');
     const job=mission();
     button(job.title,'Current objective and city map',job.open,true,'mission');
+    button('Quay Bank',alertText(district)||money(district.savings)+' saved · Loans, mortgages & credit',bank.hub,false,'bank');
     const estate=portfolio(district);
     button('Property market',estate.count?estate.count+' owned · '+money(estate.collect)+' to collect':'Buy homes, earn rent and manage businesses',
       ()=>market.hub(estate.count?'Owned':'Homes'),false,'property');
@@ -673,7 +685,6 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     else button('Work with Sade','Fish delivery   ·   Earn ₦250',()=>contact('kitchen'),false,'work');
     button('Quay Line 01','Free ferry   ·   Marina ⇄ Àjàlá',timetable,false,'line');
     button('Local directory','Opening hours, calls and directions',directory,false,'directory');
-    button('Quay Bank',money(district.savings)+' saved   ·   '+money(life.cash)+' in cash',()=>contact('bank'),false,'bank');
     button('How to play','Controls and city guide',showGuide,false,'controls');
     if(target())button('Directions to '+stops[target()].name,pin?'Clear personal waypoint':'Job marked on map',()=>{pin=null;close();},false,'clear');
   }
@@ -694,6 +705,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(v&&!openAt(v,minute()))get('islandFeedback').textContent='Closed until '+v.open+':00';
     if(id==='records'&&r.vinyl)button('Play Lagoon Sessions','From your record collection',()=>{spinRecord();close();},false,'spin');
     button('Track '+stops[id].name,local()?Math.ceil(distance(stops[id]))+' m away':'Take the ferry from Old Marina',()=>locate(id),true,'locate');
+    if(id==='bank')button('Online banking','Manage payments and credit',bank.hub,false,'online');
     button('Other contacts','Open the directory',directory);
   }
   function timetable(){
@@ -715,7 +727,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       }
       suiteMenu(id);
     }
-    if(listed(district,'suite'))return market.view('suite');
+    if(listed(district,'suite')||hold(district,'suite'))return market.view('suite');
     if(id==='suiteBed'){
       begin('Eko House · Bedroom','Sleep for eight hours to restore stamina.');
       button('Sleep eight hours','Wake at '+clockText((minute()+480)%1440),()=>use('rest'),true,'suiteRest');
@@ -804,6 +816,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     }else if(id==='bank'){
       begin('Quay Bank','Nneka   /   Savings balance · '+money(district.savings));
       offerStory(id);
+      button('Banking services','Transfers, loans and mortgages',bank.hub,false,'online');
       button('Deposit ₦50','Move cash into savings',()=>trade('deposit'),true,'deposit');
       button('Withdraw ₦50','Move savings back to your wallet',()=>trade('withdraw'),false,'withdraw');
     }else{
@@ -835,9 +848,9 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       button('Ask for directions','Mark '+stops[tip].name,()=>locate(tip),true,'tip');
     }else if(!scenes.interact(place.id))service(place.id);
   }
-  get('islandBack').onclick=()=>{feedback='';(market.back()||home)();};
+  get('islandBack').onclick=()=>{feedback='';(bank.back()||market.back()||home)();};
   get('islandClose').onclick=close;
   dialog.addEventListener('close',()=>{feedback='';});
   get('islandButton').onclick=()=>{if(allowed())home();};
-  return {dialog,lekkiGuide,clearAddress(){destination=null;},sceneFrame:scenes.frame,nearby,interact,guide,local,quest,tripTarget,get pin(){return pin;},clear(){pin=null;},restorePin(key){pin=key;}};
+  return {dialog,bank:bank.hub,lekkiGuide,clearAddress(){destination=null;},sceneFrame:scenes.frame,nearby,interact,guide,local,quest,tripTarget,get pin(){return pin;},clear(){pin=null;},restorePin(key){pin=key;}};
 }

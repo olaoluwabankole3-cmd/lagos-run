@@ -45,7 +45,10 @@ try{
  await p.tap('#islandContent [data-action="backMarket"]');
  await p.tap('#islandContent [data-action="lot-flatML0"]');
  assert.equal(await p.textContent('#islandTitle'),'Sabo Court');
- console.log('Offline property desk passed');
+ await p.tap('#islandContent [data-action="finance"]');
+ await p.tap('#islandContent [data-action="schedule"]');
+ assert.equal(await p.locator('.bankTable tbody tr').count(),10);
+ console.log('Offline property desk and mortgage schedule passed');
  assert.deepEqual(await p.evaluate(async()=>{
    const response=await fetch('/tare-race.mp3',{headers:{Range:'bytes=0-99'}});
    return [response.status,(await response.arrayBuffer()).byteLength];

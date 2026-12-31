@@ -1,3 +1,4 @@
+import {hold,lien,payoff,pay} from './credit.mjs';
 import {flats,towns} from './mainland.mjs';
 import {estates,ikoyiSites} from './lekki.mjs';
 import {projects,phase,price,capacity,level} from './city-growth.mjs';
@@ -22,7 +23,7 @@ const int=(n,min=0,max=1e8,fallback=0)=>Number.isSafeInteger(n)?bound(n,min,max)
 export const account=(d,id)=>d.property.accounts[id];
 export const listed=(d,id)=>!!account(d,id)?.asking;
 export function ready(d,p){
-  return !p.branch||d.development[p.id].built===p.branch.finish;
+  return !hold(d,p.id)&&(!p.branch||d.development[p.id].built===p.branch.finish);
 }
 function existingDeed(d,p){
   return p.book?d[p.book].owned.includes(p.id):d[p.id].owned;
@@ -39,7 +40,7 @@ function ledger(raw,p){
   const a={
     basis:int(raw?.basis,1,20000,p.price),balance:int(raw?.balance,p.branch?-1e7:0),
     receipts:int(raw?.receipts),costs:int(raw?.costs),drawn:int(raw?.drawn),
-    expenses:int(raw?.expenses),
+    expenses:int(raw?.expenses),finance:p.shop?0:int(raw?.finance),
     pending:p.branch?int(raw?.pending):0,overhead:p.branch?int(raw?.overhead):0,net:int(raw?.net,-1e6,1e6),
     units:int(raw?.units),lastUnits:int(raw?.lastUnits),team:int(raw?.team,0,2,1)
   };
@@ -89,7 +90,8 @@ export function sale(d,p){
   const stock=p.id==='records'?(6-d.records.stock)*20:0;
   const a=account(d,p.id);
   const remainder=p.id==='records'?d.records.till:a.balance+a.pending-a.overhead;
-  return {gross,fee,stock,remainder,net:gross-fee-stock+remainder};
+  const secured=lien(d,p.id),mortgage=secured?payoff(secured):0;
+  return {gross,fee,stock,remainder,mortgage,net:gross-fee-stock+remainder-mortgage};
 }
 export function portfolio(d){
   let assets=0,collect=0,basis=0,count=0;
@@ -175,6 +177,12 @@ export function settleDay(d,disrupted){
     }
   }
 }
+export function releaseDeed(d,p){
+  if(p.id==='suite'){d.suite.spawn=false;d.suite.fitted=[]}
+  if(p.id==='records')Object.assign(d.records,{till:0,stock:0,sold:0,elapsed:0});
+  setDeed(d,p,false);
+  delete d.property.accounts[p.id];
+}
 export function propertyTrade(d,id,action,cash){
   const p=listing(id);
   const fail=message=>({ok:false,message});
@@ -183,6 +191,7 @@ export function propertyTrade(d,id,action,cash){
   const a=account(d,id),u=d.property.units[id],v=valuation(d,p);
   if(action==='buy'){
     if(a)return fail('You already hold this deed.');
+    if(hold(d,id))return fail('Bank sale pending until day '+hold(d,id).until+'.');
     if(!ready(d,p))return fail('Sales open when construction finishes.');
     if(!(cash>=v))return fail('You need '+money(v-cash)+' more.');
     const entry=d.property.accounts[id]=ledger({basis:v},p);
@@ -204,10 +213,8 @@ export function propertyTrade(d,id,action,cash){
     if(a.left)return fail('Wait for the current lease to end.');
     const deal=sale(d,p);
     if(cash+deal.net<0)return fail('Cover the outstanding costs first.');
-    if(id==='suite'){d.suite.spawn=false;d.suite.fitted=[]}
-    if(id==='records')Object.assign(d.records,{till:0,stock:0,sold:0,elapsed:0});
-    setDeed(d,p,false);
-    delete d.property.accounts[id];
+    if(deal.mortgage)pay(d,lien(d,id),deal.mortgage,'Sale proceeds');
+    releaseDeed(d,p);
     return ok('Sale completed · '+p.title+' · '+money(deal.net)+' net.',deal.net);
   }
   if(p.branch){

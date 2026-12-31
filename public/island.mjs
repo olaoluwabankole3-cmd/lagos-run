@@ -1,3 +1,4 @@
+import {closeBank,bankAction} from './banking.mjs';
 import {settleDay,branchShift,branchSale} from './property.mjs';
 import {advanceGrowth} from './city-growth.mjs';
 import {readCare,recover,treat,settle} from './care.mjs';
@@ -225,10 +226,18 @@ export function islandLife(storage,otherIncome=()=>0){
       const changed=advanceGrowth(d.development,start,minutes,{
         shift:(p,s,demand)=>branchShift(d,p,s,demand),
         sale:(p,s,units)=>branchSale(d,p,s,units),
-        midnight:()=>settleDay(d,disrupted)
+        midnight:()=>{settleDay(d,disrupted);closeBank(d)}
       });
       dirty=true;
       return changed;
+    },
+    bank(request){
+      const result=bankAction(data.district,request,this.cash);
+      if(result.ok){
+        data.balance+=result.delta;
+        dirty=true;save();
+      }
+      return result;
     },
     trade(action,site,minute,id){
       const result=trade(data.district,action,site,minute,this.cash,data.drivers[id]?.energy);

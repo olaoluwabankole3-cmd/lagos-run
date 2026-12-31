@@ -1,3 +1,4 @@
+import {hold} from './credit.mjs';
 import {properties,account,valuation,money} from './property.mjs';
 import {linkX,centerX,suiteX,shoreZ} from './quay.mjs';
 import * as T from '/three.module.js';
@@ -454,6 +455,7 @@ function residences(scene,district,person,player,clock){
   function update(dt,t){
     for(const h of layouts){
       const p=h.p,a=account(district,p.id),dx=h.x-player.position.x;
+      const seized=hold(district,p.id);
       const near=Math.abs(dx)<35&&Math.abs(h.signZ-player.position.z)<35;
       if(near&&!h.board){
         h.board=sign(scene,h.x+h.signX,p.book==='lekki'?1.83:2.22,h.signZ,2.48,.77,'','','#153631','#fff2c9',p.book==='lekki'?Math.PI:0);
@@ -461,8 +463,8 @@ function residences(scene,district,person,player,clock){
       if(!h.board)continue;
       h.board.visible=near;
       if(near){
-        const top=a?.left?'OCCUPIED':a?.asking?'TO LET':a?'PRIVATE':'FOR SALE';
-        const text=a?.left?'RESIDENTS ONLY':a?.asking?money(a.asking)+'   /   DAY':a?'OWNER OCCUPIED':money(valuation(district,p));
+        const top=seized?'BANK SALE':a?.left?'OCCUPIED':a?.asking?'TO LET':a?'PRIVATE':'FOR SALE';
+        const text=seized?'FROM DAY '+seized.until:a?.left?'RESIDENTS ONLY':a?.asking?money(a.asking)+'   /   DAY':a?'OWNER OCCUPIED':money(valuation(district,p));
         if(h.copy!==top+text){
           const map=h.board.material.map,c=map.image.getContext('2d');
           c.fillStyle=a?.asking&&!a.left?'#893719':a?'#18473d':'#13324b';c.fillRect(0,0,768,192);
@@ -479,9 +481,9 @@ function residences(scene,district,person,player,clock){
         h.lamp.visible=inside&&Math.abs(dx)<6&&Math.abs(player.position.z-h.floorZ)<6;
       }
       const minute=clock();
-      const home=inside&&a?.left&&(minute>=1020&&minute<1380||minute>=360&&minute<600);
+      const home=inside&&(a?.left||seized?.leaseEnd>district.property.day)&&(minute>=1020&&minute<1380||minute>=360&&minute<600);
       if(home&&!h.actor){
-        h.actor=person(a.tenant,0);
+        h.actor=person((a||seized).tenant,0);
         h.actor.position.set(h.x-h.run,p.book==='lekki'?.67:.58,h.floorZ);
         h.actor.add(makeContactShadow(.7,.85,.4));scene.add(h.actor);
         h.side=1;h.pause=0;

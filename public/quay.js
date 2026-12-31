@@ -513,6 +513,8 @@ export function makeQuay(scene,character){
   }
   block(suiteX,3.15,40,2.4,.92,.36,ebony);
   sign(suiteX,3.05,39.74,4.7,.82,0x1b3833,'EKO HOUSE','LAGOON RESIDENCES    /    01');
+  const bankSign=sign(suiteX+3.65,1.58,39.68,2.25,.66,ebony,'BANK SALE','QUAY BANK');
+  bankSign.visible=false;
   const previewSign=sign(suiteX+3.65,1.58,39.68,2.25,.66,ebony,'OPEN HOUSE','WALK IN TO VIEW');
   const deedSign=sign(suiteX+3.65,1.58,39.68,2.25,.66,teal,'RESIDENCE 01','PRIVATE');
   roofs.push({x:suiteX,z:46,w:9.05,d:6});
@@ -612,8 +614,9 @@ export function makeQuay(scene,character){
       shape(drum,-5+1.4*j,.86,43.12,.68,.16,.68,0x30584c);
     }
   },[boundsFor(-5,42.45,4.94,2.08,1.22)]);
-  function setSuite(home){
-    previewSign.visible=!home.owned;deedSign.visible=home.owned;
+  function setSuite(home,held){
+    bankSign.visible=!!held;
+    previewSign.visible=!held&&!home.owned;deedSign.visible=home.owned;
     for(const key in additions)additions[key].group.visible=home.fitted.includes(key);
   }
   const mx=mart.x;

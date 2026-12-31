@@ -1,3 +1,4 @@
+import {alertText,atRisk} from './banking.mjs';
 import {quote,listed,portfolio} from './property.mjs';
 import {growthScene} from './growth-scene.js';
 import {projects,status as growthStatus} from './city-growth.mjs';
@@ -107,9 +108,11 @@ function elapse(minutes){
   if(q!==quayPhase||r!==roadPhase){
     if(minutes<1)dispatchNotice(q!==quayPhase?'Àjàlá Quay · '+programmes.quay[q][1]:'Broad Street · '+programmes.road[r][1],3.2);
   }
+  if(midnight)quay.setSuite(life.district.suite,life.district.bank.holds.suite);
   if(midnight&&minutes<1){
-    const due=portfolio(life.district).collect;
-    if(due)dispatchNotice('Island phone · ₦'+due.toLocaleString('en-NG')+' income available',4);
+    const due=portfolio(life.district).collect,bank=alertText(life.district);
+    if(bank)dispatchNotice('Quay Bank · '+bank,6);
+    else if(due)dispatchNotice('Island phone · ₦'+due.toLocaleString('en-NG')+' income available',4);
   }
   if(midnight||changed||q!==quayPhase||r!==roadPhase)persist();
 }
@@ -161,7 +164,15 @@ function refreshClock() {
     get('weatherReadout').textContent=weatherLabel(weather);
     get('clockReadout').textContent='Day '+orders.day+' · '+time;
     const works=[jobOpen('quay')?'Àjàlá Quay · '+jobStatus('quay'):'',jobOpen('road')?'Broad Street · '+jobStatus('road'):''];
+    const notice=alertText(life.district);
+    get('bankNotice').hidden=!notice;
+    if(notice)write(get('bankNotice'),'Quay Bank · '+notice+'  ›');
     write(get('workHours'),works.filter(Boolean).concat(projects.map(p=>p.town+' · '+branchStatus(p))).join('\n'));
+    const risk=atRisk(life.district);
+    const warning=risk.length?' · Risk losing '+risk.join(' and '):'';
+    write(get('nextWorkday'),'Wait until tomorrow · 09:30'+warning);
+    write(get('rest'),'Sleep 8 hours'+(save.minute>=960?warning:''));
+    get('nextWorkday').classList.toggle('risk',!!warning);
     get('nextWorkday').disabled=!canRespond()||!!flood.active||!!brigade.active||v.length()>1;
     const due=portfolio(life.district).collect;
     get('walletReadout').textContent='₦'+life.cash.toLocaleString('en-NG')+(due?' · ₦'+due.toLocaleString('en-NG')+' to collect on phone':'');
@@ -176,6 +187,7 @@ clockButton.onclick=()=>{
   refreshClock();
 };
 get('closeClock').onclick=()=>clockDialog.close();
+get('bankNotice').onclick=()=>{clockDialog.close();district.bank()};
 const weatherButtons=[...clockDialog.querySelectorAll('[data-weather]')];
 function refreshWeatherButtons() {
   for(const button of weatherButtons)
@@ -4018,7 +4030,7 @@ function enterCity(){
   recogniseLead();
   changeOutfit(life.profile(driverId()).outfit);
   applyGraphics();
-  quay.setSuite(life.district.suite);
+  quay.setSuite(life.district.suite,life.district.bank.holds.suite);
   if(life.custody)reset(true);
   else if(life.incident){
     visitStop(true);
@@ -4196,7 +4208,7 @@ addEventListener('keydown',e=>{
   if(district.dialog.open){
     if(!e.repeat){
       if(['KeyI','KeyE','Escape'].includes(e.code))district.dialog.close();
-      if(/^Digit[1-9]$/.test(e.code))get('islandContent').querySelectorAll('button')[Number(e.code.slice(-1))-1]?.click();
+      if(!district.dialog.classList.contains('banking')&&/^Digit[1-9]$/.test(e.code))get('islandContent').querySelectorAll('button')[Number(e.code.slice(-1))-1]?.click();
     }
     if(e.code==='Escape')e.preventDefault();
     return;

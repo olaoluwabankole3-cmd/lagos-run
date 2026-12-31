@@ -659,3 +659,62 @@ small.estateHint{font-size:12px;line-height:1.2;padding:2px 0 0;text-align:cente
  #islandPhone.realty .islandBar{margin:0 -15px;padding-left:15px;padding-right:15px}
  #islandPhone.realty #islandContent button[data-action="collectIncome"]{grid-column:1/-1}
 }
+
+/* Quay Bank · Island phone */
+#islandPhone.banking{background:linear-gradient(152deg,#103932,#081f21 70%)}
+.banking .islandBar{background:#10352f}
+.banking #islandBalance:before{content:'Wallet  ';font-size:11px;color:#c1e1d5}
+#islandPhone.banking #islandContent{gap:9px}
+#islandContent .bankLinks,.quayCard,.bankChoice,.bankScore,.bankTable,.bankLedger{grid-column:1/-1}
+.quayCard{padding:17px;border-radius:16px;color:#fff4d9;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at top right,#35927f55,transparent 68%),linear-gradient(120deg,#1b7064,#13463d);border:1px solid #d4edd72e;box-shadow:inset 0 1px 0 #d4edd718,0 6px 12px #07181838}
+.quayCard svg{position:absolute;right:-2%;top:2%;width:55%;max-height:58%;z-index:-1;stroke:#efcb81;stroke-width:1;fill:none;opacity:.78}
+.quayCard>div:last-child{display:flex;justify-content:space-between;gap:6px;border-top:1px solid #fff0ba44;margin-top:16px;padding-top:11px}
+.quayCard small,.bankChoice small,.bankScore small{display:block;letter-spacing:.1em;font-size:10px;font-weight:700;text-transform:uppercase;color:#c1e1d5}
+.quayCard b,.bankScore b{display:block;margin-top:4px;font-size:15px}
+.quayCard>div:first-of-type b,.bankScore b{font-size:30px;letter-spacing:-.035em}
+.quayCard>div:last-child>div:last-child b{color:#ffdd96}
+#islandContent .bankLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.banking #islandContent>button,.bankLinks button{line-height:1.25}
+#islandContent .bankLinks button{padding:13px 22px 13px 13px}
+#islandContent .bankLinks button:after{font-size:20px;color:#f7c878;right:9px}
+.bankAccount{grid-column:1/-1}
+#workClock .risk{color:#ffc4a5;background:#853d2938}
+.bankChoice small{margin:3px 0 6px}
+.bankChoice .estateTabs{margin-bottom:0}
+#islandContent .bankChoice input{font:700 21px Arial,sans-serif;letter-spacing:0}
+#islandContent .bankChoice input:focus{outline:2px solid #9de2be}
+.banking .estateNote.arrears{color:#ffd8bc;border-color:#ff9d72;background:#f8846712}
+.bankScore{background:#061f20;padding:15px;border-radius:12px}
+.bankScore>div:last-child{position:relative;height:7px;border-radius:8px;margin:14px 0 3px;background:linear-gradient(90deg,#e3896d,#efbf71 47%,#80e6b4 83%)}
+.bankScore>div:last-child:after{content:'';position:absolute;top:50%;left:var(--score);transform:translate(-50%,-50%);border-radius:50%;width:10px;height:10px;background:#0c372f;border:3px solid #fff}
+.bankLedger>div{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.38;border-bottom:1px solid #b1e1ce22;padding:11px 1px}
+.bankLedger small{flex:0 0 45px;color:#aecdc0}
+.bankLedger b{margin-left:auto;white-space:nowrap;color:#ffcb96}
+.bankLedger .inflow{color:#9ceab6}
+.bankTable{font-size:13px;text-align:right;border-collapse:collapse}
+.bankTable td,.bankTable th{padding:8px 4px;border-bottom:1px solid #ffffff16}
+.bankTable th:first-child{text-align:left;color:#afcebe}
+.bankTable thead th{color:#ffda91;font-size:12px}
+.bankTable td:nth-child(2){color:#a2ebbf;font-weight:700}
+#workClock #bankNotice{display:block;margin-top:10px;white-space:normal;text-align:left;color:#ffdd9e;line-height:1.4}
+#workClock #bankNotice[hidden]{display:none}
+@media(max-width:410px){
+ .quayCard{padding:13px}.quayCard b{font-size:13px}.quayCard small{font-size:9px}
+ #islandContent .bankLinks button{padding:11px 17px 11px 9px}
+ .bankTable td,.bankTable th{padding:7px 1px;font-size:11px}
+}
+@media(max-height:550px) and (min-width:550px){
+ #islandContent .bankLinks{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .bankChoice{grid-column:auto}
+ #islandPhone.banking #islandContent{gap:6px}
+ #islandPhone.banking h2{display:inline-block;vertical-align:baseline;margin:4px 10px 7px 0}
+ #islandPhone.banking #islandCopy{display:inline-block;margin:0 0 8px}
+ #islandPhone.banking #islandFeedback:not(:empty){margin:0 0 8px}
+ #islandContent button.bankAccount{display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap;padding:7px 26px 7px 12px;min-height:41px}
+ #islandContent button.bankAccount span{margin:0}
+ .banking .estateHint{padding:3px 0}
+ .quayCard{padding:12px 15px;display:flex;gap:6px;align-items:center;justify-content:space-between}
+ .quayCard svg{right:61%;max-height:100%;max-width:24%;opacity:.40}
+ .quayCard>div:last-child{margin:0;padding:0;width:60%;border:none}
+ #islandContent .bankLinks button{padding:10px 19px 10px 10px}
+}

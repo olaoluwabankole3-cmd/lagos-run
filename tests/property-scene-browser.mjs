@@ -10,6 +10,7 @@ page.on('pageerror',e=>errors.push(e.message));
 page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,250))});
 const src=await readFile('public/game.js','utf8');
 await page.route('**/game.js',r=>r.fulfill({contentType:'text/javascript',body:src.replace('function frame(time){','function frame(time){if(window.surveying)return;')+`
+import {offer as mortgageQuote} from './banking.mjs';
 window.housing=(photo)=>{
   window.surveying=true;
   const d=life.district;
@@ -46,7 +47,20 @@ window.housing=(photo)=>{
   const inside=capture(-458.6,2.12,601.94,-452.8,2.12,608.44);
   act('bakehouse','buy');act('bakehouse','full');walkIn(-412,604.7);
   const retail=capture(-408.55,2.78,602.36,-412.57,2.13,607.83);
-  return {board,inside,retail};
+  // Wait for the Yaba tenant to move out, then fund a new purchase.
+  const id='flatML0';
+  act(id,'renew');elapse(d.property.accounts[id].left*1440);
+  act(id,'sell');
+  const config={home:id,down:50};
+  requireOK(life.bank({type:'sign',...config,key:mortgageQuote(d,config).key}));
+  act(id,'quick');
+  elapse(21*1440);
+  if(d.mainland.owned.includes(id)||!d.bank.holds[id])throw Error('Bank failed to take possession');
+  walkIn(-454,608);
+  if(life.trade('rest',id,570,driverId()).ok)throw Error('Former owner kept access');
+  walkIn(-454,596.9);
+  const bank=capture(-456,2.17,593.65,-452.9,2.95,600.5);
+  return {board,inside,retail,bank};
 };
 `}));
 try{
@@ -55,5 +69,5 @@ try{
  await page.goto('http://localhost:3000/');await startGame(page);
  const shots=await page.evaluate(p=>window.housing(p),!!process.env.CAPTURE);
  for(const [name,data] of Object.entries(shots))if(data)await writeFile('../property-'+name+'.jpg',Buffer.from(data,'base64'));
- assert.deepEqual(errors,[]);console.log('Seven rental interiors, tenant rights and staffed branch passed');
+ assert.deepEqual(errors,[]);console.log('Seven rental interiors, tenant rights, staffed branch and repossession passed');
 }finally{await browser.close()}

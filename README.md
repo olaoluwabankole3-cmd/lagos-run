@@ -51,3 +51,17 @@ Open the **Island phone** with **I** or the phone icon. Choose **Property market
 These are simulated prices and compressed lease terms for the in-game wallet. The city advances during play and when using **World clock → Wait until tomorrow**, with no wall-clock earnings while closed. The portfolio is local to the current browser save.
 
 Run `npm test` and serve the static build on port 3000. Then run `node tests/property-browser.mjs`, `TOUCH=1 node tests/property-browser.mjs` and `node tests/property-scene-browser.mjs`. The browser tests use an isolated funded save.
+
+## Quay Bank
+
+Open **Island phone → Quay Bank** with **I** or the phone icon. Nneka also offers banking services at the quay. Your existing savings, wallet and deeds carry over. This is a fictional economy using the game clock. Closing the game pauses all loan deadlines and interest. The accounts belong to the current browser save.
+
+**Borrowing.** Compare a personal loan of ₦200, ₦400 or ₦700 over two or four game weeks. For housing, choose **Mortgages → Sabo Court → Explore a mortgage** or select any available home. You can put down 20%, 35% or 50% from your wallet and repay over six or ten weeks. The bank pays the balance directly to the seller. Shops remain cash purchases. Selling a mortgaged home settles its debt before you collect the proceeds.
+
+**Rates and credit.** New offers track the weekly base rate, deposit, term and credit score. Signed rates stay fixed. Interest accrues daily on unpaid principal. **Payment schedule** shows every instalment including the smaller final payment where applicable. The bank checks weekly commitments against your credit and recent property income. You can have one personal loan and two mortgages. **Credit report** explains recent score changes. Paying on time improves your score. Missed payments, collections and repossessions lower it. Staying debt-free helps rebuild poor credit.
+
+**Repaying.** Open an active loan to pay from your wallet or savings. Fees and interest are paid before principal. Extra payments lower interest without moving your next due date. Optional **Rent to savings** transfers new net rent before **Savings autopay** runs at midnight. Autopay uses only available savings, starting with mortgages. Cover any unpaid remainder manually. Open **Activity** for the last 48 events.
+
+**If you fall behind.** Bills fall due every seven game days. The bank gives two days of grace, then charges 2% of the unpaid instalment, rounded up, once per missed bill. **Request more time** offers a single rescheduling per loan and shows the revised cost. The world clock and phone show deadlines. A payment 14 days overdue sends an unsecured loan to collections with interest frozen. A mortgage that far overdue costs you the pledged home. Existing tenants keep the rest of their lease. The bank sells at 90% of current value, deducts a 4% sale fee, adds uncollected rent and settles the debt. Surplus goes to savings. Any shortfall must be paid before borrowing again.
+
+Run `npm test` and `npm run build:static`. With the build served on localhost port 3000, run `node tests/bank-browser.mjs`, `TOUCH=1 node tests/bank-browser.mjs`, `node tests/property-scene-browser.mjs` and `GAME_URL=http://127.0.0.1:3000/ node tests/offline-browser.mjs`.

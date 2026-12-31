@@ -1,3 +1,4 @@
+import {readBank,bankAction} from './banking.mjs';
 import {readProperty,propertyTrade,listed,listing} from './property.mjs';
 import {projects,readDevelopment,developmentTrade,marketSale} from './city-growth.mjs';
 import {addresses,ikejaState,ikejaTrade,inIkeja} from './ikeja.mjs';
@@ -91,6 +92,7 @@ export function districtState(saved){
     rides:value(saved?.rides),meals:value(saved?.meals),
     order:['collect','return'].includes(saved?.order)?saved.order:null};
   d.property=readProperty(d,saved?.property);
+  d.bank=readBank(d,saved?.bank);
   return d;
 }
 // Apply a transaction only after eligibility and place checks. The wallet and
@@ -166,10 +168,7 @@ export function trade(state,action,site,minute,cash,energy=0){
     }
   }
   if(site==='bank'&&(action==='deposit'||action==='withdraw')){
-    const deposit=action==='deposit';
-    if((deposit?cash:state.savings)<50)return reject(deposit?'You need ₦50 in cash.':'You need ₦50 in savings.');
-    state.savings+=deposit?50:-50;
-    return done(deposit?'₦50 deposited.':'₦50 withdrawn.',deposit?-50:50);
+    return bankAction(state,{type:action,amount:50},cash);
   }
   if(site==='kitchen'){
     if(action==='meal'){
