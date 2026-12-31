@@ -1,3 +1,4 @@
+import {settleDay,branchShift,branchSale} from './property.mjs';
 import {advanceGrowth} from './city-growth.mjs';
 import {readCare,recover,treat,settle} from './care.mjs';
 import {passengerState,ticketAction} from './terminal.mjs';
@@ -218,9 +219,14 @@ export function islandLife(storage,otherIncome=()=>0){
       return amount;
     },
     get district(){return data.district;},
-    develop(start,minutes){
+    develop(start,minutes,disrupted=false){
       if(Math.floor(start)===Math.floor(start+minutes))return false;
-      const changed=advanceGrowth(data.district.development,start,minutes);
+      const d=data.district;
+      const changed=advanceGrowth(d.development,start,minutes,{
+        shift:(p,s,demand)=>branchShift(d,p,s,demand),
+        sale:(p,s,units)=>branchSale(d,p,s,units),
+        midnight:()=>settleDay(d,disrupted)
+      });
       dirty=true;
       return changed;
     },

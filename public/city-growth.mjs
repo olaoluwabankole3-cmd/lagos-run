@@ -49,7 +49,7 @@ function sell(p,s,n){
 }
 // Accrue construction in complete game minutes and settle trade on the
 // hour. Split at every boundary so waiting and ordinary play agree.
-export function advanceGrowth(city,start,minutes){
+export function advanceGrowth(city,start,minutes,economy){
   let at=Math.floor(start),end=Math.floor(start+minutes);
   if(!Number.isFinite(end)||end<=at)return false;
   const changed=new Set();
@@ -72,13 +72,17 @@ export function advanceGrowth(city,start,minutes){
         // completion, even when the entire shift was skipped at once.
         if(s.built===p.finish&&hour>p.open&&hour<=p.close){
           const peak=p.i?hour>=17:hour<11||hour===14;
-          const visits=(peak?2:1)+(s.demand>=3?1:0)+level(p,s);
+          const demand=(peak?2:1)+(s.demand>=3?1:0)+level(p,s);
+          const visits=economy?economy.shift(p,s,demand):demand;
           const sold=Math.min(visits,s.stock);
-          sell(p,s,sold);s.missed+=visits-sold;
+          economy?.sale(p,s,sold);
+          sell(p,s,sold);s.missed+=demand-Math.min(demand,sold);
         }
       }
       if(phase(p,s)!==old)changed.add(p);
     }
+    // Settle once, after both branches have closed their sales books.
+    if(next%1440===0)economy?.midnight();
     at=next;
   }
   return changed.size?changed:false;

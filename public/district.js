@@ -1,3 +1,5 @@
+import {propertyPhone} from './property-phone.js';
+import {portfolio,listed,quote,account} from './property.mjs';
 import {marketPremium,projects,level,price,phase,hours,status,capacity} from './city-growth.mjs';
 import {servicePoints,nextService,ticketCode,gateName,hallName,bagTags} from './terminal.mjs';
 import {addresses,inIkeja,runs,curb} from './ikeja.mjs';
@@ -74,7 +76,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   }
   function close(){scenes.clear();dialog.close();feedback='';}
   function begin(title,text,section){
-    scenes.clear();
+    scenes.clear();market.reset();
     if(!dialog.open){onPause();dialog.showModal();}
     get('islandTime').textContent=clockText(minute());
     get('islandBalance').textContent=money(life.cash);
@@ -264,6 +266,21 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     button('Keep shopping','Browse both walls of the shop',close,false,'browse');
   }
   let destination=null;
+  const market=propertyPhone({life,begin,button,dialog,body,driverId,minute,
+    feedback:text=>{feedback=text},
+    track:p=>{
+      pin=destination=null;
+      if(p.id==='suite'||p.id==='records')locate(p.id);
+      else{destination=p.id;close()}
+    },
+    changed:p=>{
+      if(p.id==='suite')quay.setSuite(district.suite);
+      if(p.id==='records')quay.setRecords(district.records);
+    }
+  });
+  const propertyLink=id=>button(account(district,id)?'Manage property':'Property market',
+    'View valuation and options',()=>market.view(id),false,'propertyLink');
+  const asking=id=>money(quote(district,id));
   const hood=district.lekki;
   function lekkiGuide(){
     const run=runs.find(r=>r.id===destination);
@@ -336,19 +353,21 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       button(owned?'Enter the estate':'Request a tour','Wait for the gate to slide open, then walk straight ahead.',()=>{link.visit(id);destination=id+'Home';close();},true,'visit');
     }else if(e){
       begin(e.name+' · Villa',owned?'Your home in Lekki.':'Purchase includes access for both characters and an automatic gate.');
-      if(owned)button('Sleep eight hours','Restore stamina',()=>act('rest'),true,'sleepVilla');
-      else button('Buy villa · '+money(e.price),'Review the purchase',()=>{
+      if(listed(district,e.id))begin(e.name,'Reserved for tenants. Manage the lease on your phone.');
+      else if(owned)button('Sleep eight hours','Restore stamina',()=>act('rest'),true,'sleepVilla');
+      else button('Buy villa · '+asking(e.id),'Review the purchase',()=>{
         begin('Buy '+e.name+'?','The deed stays on this browser save.');
-        button('Confirm · '+money(e.price),'Pay from your wallet',()=>act('deed'),true,'deed');
+        button('Confirm · '+asking(e.id),'Pay from your wallet',()=>act('deed'),true,'deed');
         button('Cancel','Keep touring',()=>lekkiMenu(site),false,'cancelVilla');
       },true,'offerVilla');
+      propertyLink(e.id);
     }
     button('Close','Keep exploring',close,false,'leaveVenue');
   }
   function lekkiDirectory(){
     begin('Lekki · Admiralty',hood.deliveries+' deliveries · '+hood.owned.length+' villas owned. Use the Lekki–Ikoyi Bridge on the map to reach the district.');
     for(const c of counters.filter(c=>!c.estate||c.id===c.estate.id)){
-      button(c.estate?.name||c.title,c.estate?(hood.owned.includes(c.id)?'Your home':'Free tour · '+money(c.estate.price)):c.id==='grill'?'Ember Grill · Meals and deliveries':'Palm Exchange · Walk in from the boulevard',()=>{destination=c.id;close();},false,'route-'+c.id);
+      button(c.estate?.name||c.title,c.estate?(hood.owned.includes(c.id)?'Your home':'Free tour · '+asking(c.estate.id)):c.id==='grill'?'Ember Grill · Meals and deliveries':'Palm Exchange · Walk in from the boulevard',()=>{destination=c.id;close();},false,'route-'+c.id);
     }
     if(destination)button('Clear directions','Return to your current job',()=>{destination=null;close();},false,'clearLekki');
   }
@@ -449,6 +468,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       branch(p);
     }
     begin(p.title,p.town+' · '+status(p,s,minute()));
+    propertyLink(p.id);
     if(city.parcel===p.id)button('Hand over supplies · '+money(p.fee),'Complete this delivery',()=>act('unload'),true,'unload');
     if(n<4){
       row('Construction',Math.ceil((p.finish-s.built)/60)+' work hours left');
@@ -506,11 +526,13 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       else button('Find '+markets[1-s.i].title,'Cross by road or take the M1 behind the stalls',()=>{destination=markets[1-s.i].id;close();},true,'trackMarket');
       button('Find M1 station','Walk between the stalls',()=>{destination=stopsML[s.i].id;close();},false,'findRail');
     }else if(m.owned.includes(s.id)){
-      button('Rest at home','Sleep eight hours and restore energy',()=>act('rest'),true,'flatRest');
+      if(listed(district,s.id))row('Rental','Reserved for tenants');
+      else button('Rest at home','Sleep eight hours and restore energy',()=>act('rest'),true,'flatRest');
     }else if(review){
-      button('Confirm · '+money(s.price),'Pay once and keep the keys in this save',()=>act('deed'),true,'flatConfirm');
+      button('Confirm · '+asking(s.id),'Pay once and keep the keys in this save',()=>act('deed'),true,'flatConfirm');
       button('Cancel','Keep touring',()=>mainlandMenu(s),false,'flatCancel');
-    }else button('Buy flat · '+money(s.price),'Review the purchase',()=>mainlandMenu(s,true),true,'flatOffer');
+    }else button('Buy flat · '+asking(s.id),'Review the purchase',()=>mainlandMenu(s,true),true,'flatOffer');
+    if(s.kind==='flat'&&!review)propertyLink(s.id);
     const project=projects.find(p=>p.supplier===s.id);
     if(project){
       const state=district.development[project.id];
@@ -602,7 +624,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(destination)button('Clear directions','Return to your current job',()=>{destination=null;close();},false,'clearVI');
   }
   function ikoyiMenu(site,confirm=false){
-    const {title,id,price,hotel}=site,owned=district.ikoyi.owned.includes(id);
+    const {title,id,hotel}=site,price=hotel?site.price:quote(district,id),owned=district.ikoyi.owned.includes(id);
     if(destination===id)destination=null;
     function act(action){
       if(!dialog.open||nearby()!==site)return close();
@@ -612,11 +634,13 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       ikoyiMenu(site);
     }
     begin(title,owned?'Your waterfront home · Marina access included':hotel?'A stay includes permanent access to both private piers.':'Waterfront residence · Includes free rest and permanent marina access.');
-    if(hotel||owned)button(owned?'Rest at home':'Check in · '+money(price),'Sleep for eight hours and restore energy',()=>act('rest'),true,'ikoyiRest');
+    if(listed(district,id))row('Rental','Reserved for tenants');
+    else if(hotel||owned)button(owned?'Rest at home':'Check in · '+money(price),'Sleep for eight hours and restore energy',()=>act('rest'),true,'ikoyiRest');
     else if(confirm){
       button('Confirm purchase · '+money(price),'Pay from your wallet',()=>act('deed'),true,'ikoyiBuy');
       button('Cancel','Return to the lounge',()=>ikoyiMenu(site),false,'ikoyiCancel');
     }else button('Buy home · '+money(price),'Review purchase',()=>ikoyiMenu(site,true),true,'ikoyiOffer');
+    if(!hotel&&!confirm)propertyLink(id);
     button('Close','Return to Ikoyi',close,false,'leaveVenue');
   }
   function home(){
@@ -625,18 +649,21 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(pursuit.active())button('Surrender','Pay '+money(pursuit.fine())+' · Lose 2 reputation',()=>{close();pursuit.surrender();},true,'surrender');
     const job=mission();
     button(job.title,'Current objective and city map',job.open,true,'mission');
+    const estate=portfolio(district);
+    button('Property market',estate.count?estate.count+' owned · '+money(estate.collect)+' to collect':'Buy homes, earn rent and manage businesses',
+      ()=>market.hub(estate.count?'Owned':'Homes'),false,'property');
     button('Àjàlá Quay',life.air.partner?'Courier runs, Palm Court and your stall':story.stage==='done'?'Dead Air · A message from Fola':story.active?stories[story.stage][2]:'Stories, trust and your market stall',journal,false,'journal');
     button('Ikeja · Airport Road','Passenger fares, hotels and shopping',airportGuide,false,'ikeja');
     button('Mainland','Yaba, Surulere and the M1 shuttle',mainlandDirectory,false,'mainland');
     button('Victoria Island','Valet, courier jobs, dining and Pulse VI',viDirectory,false,'victoria');
     button('Ikoyi · Marina',marinaAccess(district.ikoyi)?'Member · Launch west, jet ski east':'Hotels and waterfront homes',()=>{
       begin('Ikoyi · Marina','Choose Ikoyi Marina on the map or take the east exit on the bridge. Hotels are north of the road, homes and piers to the south.');
-      for(const s of ikoyiSites)button(s.title,district.ikoyi.owned.includes(s.id)?'Your home':(s.hotel?'Stay · ':'Buy · ')+money(s.price),()=>{destination=s.id;close();},false,'route-'+s.id);
+      for(const s of ikoyiSites)button(s.title,district.ikoyi.owned.includes(s.id)?'Your home':(s.hotel?'Stay · '+money(s.price):'Buy · '+asking(s.id)),()=>{destination=s.id;close();},false,'route-'+s.id);
       if(destination)button('Clear directions','Return to your job',()=>{destination=null;close();},false,'clearIkoyi');
     },false,'ikoyi');
     button('Lekki · Admiralty','Shopping, Ember Grill and villa tours',lekkiDirectory,false,'lekki');
     button('Food bag · '+district.bag.length+' / 8','Eat, drink or track Quay Fresh and Sade’s Kitchen',bag,false,'bag');
-    button('Eko House',district.suite.owned?'Your home · '+district.suite.fitted.length+' of 3 upgrades':'Tour the waterfront apartment · ₦1,500',()=>{
+    button('Eko House',district.suite.owned?'Your home · '+district.suite.fitted.length+' of 3 upgrades':'Tour the waterfront apartment · '+asking('suite'),()=>{
       begin('Eko House',district.suite.owned?'Your waterfront home. Manage furniture in the entrance hall or sleep in the bedroom.':'Walk through the open entrance west of Quay FM. View the apartment for free before you buy.');
       button('Track Eko House',local()?'Follow the gold marker':'Take the Old Marina ferry to Àjàlá Quay',()=>locate('suite'),true,'suitePin');
     },false,'suiteListing');
@@ -658,7 +685,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
   function contact(id){
     const v=id==='mart'?mart:id==='records'?records:venues.find(v=>v.id===id);
     const r=district.records;
-    const line={records:r.owned?'Your record shop has '+r.stock+' copies left. Collect '+money(r.till)+' at the counter.':'Find the orange storefront east of Quay FM, behind Ayo Adire. Open 09:00 to 22:00. Lagoon Sessions costs ₦60. The business costs ₦750.',
+    const line={records:r.owned?'Your record shop has '+r.stock+' copies left. Collect '+money(r.till)+' at the counter.':'Find the orange storefront east of Quay FM, behind Ayo Adire. Open 09:00 to 22:00. Lagoon Sessions costs ₦60. The business costs '+asking('records')+'.',
       kitchen:district.order?'Bring the cooler back to my counter.':'Come by the kitchen. I pay ₦250 for a run to the fish stall.',
       cloth:district.prints?'The print is in your wardrobe.':'Our indigo adire costs ₦120. You can wear it straight out of the shop.',
       bank:'Your savings balance is '+money(district.savings)+'. Come to the counter for cash deposits or withdrawals.',
@@ -688,6 +715,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       }
       suiteMenu(id);
     }
+    if(listed(district,'suite'))return market.view('suite');
     if(id==='suiteBed'){
       begin('Eko House · Bedroom','Sleep for eight hours to restore stamina.');
       button('Sleep eight hours','Wake at '+clockText((minute()+480)%1440),()=>use('rest'),true,'suiteRest');
@@ -697,11 +725,12 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
     if(!home.owned){
       begin('Eko House','Tour the living room on the left and the bedroom on the right. The apartment includes the bed, lounge chairs and full-height lagoon windows.');
       button('Continue the tour','Walk around the apartment',close,false,'tour');
-      button('Buy Eko House · ₦1,500','Review the purchase',()=>{
+      button('Buy Eko House · '+asking('suite'),'Review the purchase',()=>{
         begin('Buy Eko House?','Both characters can use this home. Furniture upgrades cost extra. Your purchase stays on this browser save.');
-        button('Confirm purchase · ₦1,500','Pay from your wallet',()=>use('purchase'),true,'suiteBuy');
+        button('Confirm purchase · '+asking('suite'),'Pay from your wallet',()=>use('purchase'),true,'suiteBuy');
         button('Cancel','Keep touring',()=>suiteMenu(id),false,'suiteCancel');
       },true,'suiteOffer');
+      propertyLink('suite');
       return;
     }
     begin('Eko House','Welcome home, '+playerName()+'. Rest in the bedroom or furnish the lounge.');
@@ -710,6 +739,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       if(home.fitted.includes(f.id))row(f.name,'Installed');
       else button(f.name+' · '+money(f.price),'Buy and install',()=>use(f.id),false,f.id);
     }
+    propertyLink('suite');
     button('Back to the apartment','View your furnishings',close,false,'suiteClose');
   }
   function service(id){
@@ -743,9 +773,9 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       if(!r.vinyl)button('Buy Lagoon Sessions · ₦60','Unlock the record on your radio',()=>trade('vinyl'),true,'vinyl');
       else button('Play Lagoon Sessions','In your collection',()=>{spinRecord();close();},false,'spin');
       if(!r.owned){
-        button('View business · ₦750','Includes six records and a staffed counter',()=>{
-          begin('Buy Lagoon Records?','Pay ₦750 from your wallet. Dami sells one record for ₦45 every 45 seconds of active play from 09:00 to 22:00. Restock three copies for ₦60.');
-          button('Confirm purchase · ₦750','Own the business on this save',()=>trade('deed'),true,'deed');
+        button('View business · '+asking('records'),'Includes six records and a staffed counter',()=>{
+          begin('Buy Lagoon Records?','Pay '+asking('records')+' from your wallet. Dami sells one record for ₦45 every 45 seconds of active play from 09:00 to 22:00. Restock three copies for ₦60.');
+          button('Confirm purchase · '+asking('records'),'Own the business on this save',()=>trade('deed'),true,'deed');
           button('Go back','Keep browsing',()=>service(id),false,'cancelDeed');
         },false,'viewDeed');
       }else{
@@ -754,6 +784,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
         if(r.till)button('Collect '+money(r.till),'Transfer sales to your wallet',()=>trade('takings'),true,'takings');
         if(r.stock<=3)button('Order three copies · ₦60','Refill the display',()=>trade('stock'),false,'stock');
       }
+      propertyLink('records');
       return;
     }
     if(id==='kitchen'){
@@ -804,7 +835,7 @@ export function districtPhone({link,fly,rideShuttle,railAvailable,rideRail,colle
       button('Ask for directions','Mark '+stops[tip].name,()=>locate(tip),true,'tip');
     }else if(!scenes.interact(place.id))service(place.id);
   }
-  get('islandBack').onclick=()=>{feedback='';home();};
+  get('islandBack').onclick=()=>{feedback='';(market.back()||home)();};
   get('islandClose').onclick=close;
   dialog.addEventListener('close',()=>{feedback='';});
   get('islandButton').onclick=()=>{if(allowed())home();};

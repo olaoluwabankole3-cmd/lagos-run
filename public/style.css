@@ -593,3 +593,69 @@ body.inspecting #cityTouch{display:none!important}
 #workClock{border-left:3px solid #ffad39;padding:4px 0 4px 12px;margin:14px 0}
 #workClock .eyebrow{font-size:10px;line-height:1.5}
 #workClock button{margin:0;padding:9px 12px}
+
+/* Island phone · real estate */
+#islandPhone.realty{width:min(478px,94vw);background:linear-gradient(150deg,#123e36 0%,#0c2827 45%,#0b2021 100%);padding:0 20px 20px;scrollbar-width:thin;scrollbar-color:#577471 transparent;font-variant-numeric:tabular-nums}
+.realty .islandBar{position:sticky;top:0;z-index:1;padding:13px 0 9px;background:#113932}
+#islandPhone.realty h2{margin:8px 0 3px}
+#islandPhone.realty p{margin-bottom:11px}
+#islandPhone.realty #islandContent{grid-template-columns:minmax(0,1fr);gap:8px}
+.estateFacts,.estateHero,.estateTabs,.estateItem,.estateHint,.estateNote{grid-column:1/-1}
+.estateFacts,.estateHero{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px 6px;border-radius:13px;background:#041f20a6;padding:12px}
+.estateFacts small,.estateHero small{display:block;font-size:10px;letter-spacing:.07em;text-transform:uppercase;font-weight:700;color:#aac9bd}
+.estateFacts b,.estateHero b{display:block;font-size:16px;margin-top:4px;letter-spacing:-.02em}
+.estateHero{grid-template-columns:1fr auto;align-items:center;padding:12px 17px;background:linear-gradient(115deg,#255347,#1a463d 65%,#143d39);border:1px solid #8ee2ba35}
+.estateHero b{font-size:28px;letter-spacing:-.04em}
+.estateHero .marketLine{width:126px;text-align:right}
+.marketLine{color:#a7efba}
+.marketLine.down{color:#ffac89}
+.marketLine svg{width:100%;display:block}
+.marketLine polygon{fill:currentColor;opacity:.12}
+.marketLine polyline{stroke:currentColor;fill:none;stroke-linejoin:round;stroke-width:3}
+.marketLine small{color:inherit;font-size:11px;letter-spacing:0;text-transform:none;white-space:nowrap}
+.estateNote,.estateHint{letter-spacing:normal;font-weight:500;font-size:13px;line-height:1.45;color:#c2d9cd;padding:6px 3px}
+small.estateHint{font-size:12px;line-height:1.2;padding:2px 0 0;text-align:center}
+.estateNote{background:#ffffff08;border-left:2px solid #f4bb69;padding:9px 12px}
+.estateTabs{display:flex;gap:3px;background:#001c1d82;border-radius:12px;padding:4px;margin:3px 0 4px}
+#islandContent .estateTabs button{padding:9px 2px;border:0;min-height:34px;flex:1;font-size:13px;text-align:center;border-radius:9px;background:transparent}
+#islandContent .estateTabs button[aria-pressed=true]{background:#eee4c9;color:#143b33}
+#islandContent .estateTabs button:after,#islandContent button.estateItem:after{display:none}
+#islandContent button.estateItem{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:1px 11px;align-items:center;padding:12px}
+#islandContent button.estateItem.held{border-color:#8bd4a963;background:#20745535}
+.estateItem>svg{grid-row:1/3;padding:6px;border-radius:9px;background:#f4be6316;stroke:#f4be73;stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:2;width:36px}
+.estateItem.held>svg{stroke:#a0efbd;background:#a0efbd15}
+.estateItem strong{align-self:end;line-height:1.15}
+#islandContent .estateItem span{align-self:start;color:#d1e6de;line-height:1.3;margin-top:2px}
+.estateQuote{grid-column:3;grid-row:1/3;text-align:right;font-size:15px}
+.estateQuote .marketLine{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-top:3px}
+.estateQuote svg{width:45px}
+@media(max-width:410px){
+ #islandPhone.realty{padding:0 12px 12px}.estateQuote svg{display:none}
+ #islandContent button.estateItem{grid-template-columns:minmax(0,1fr) auto}.estateItem>svg{display:none}.estateQuote{grid-column:2}
+ .estateFacts b{font-size:14px}
+}
+@media(max-height:550px) and (min-width:550px){
+ #islandPhone.realty{width:min(660px,94vw);padding:0 15px 16px}
+ #islandPhone.realty #islandContent{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .realty .islandBar{padding:6px 0}
+ #islandPhone.realty h2{font-size:20px;margin-top:4px}
+ #islandPhone.realty p{font-size:12px;margin:3px 0 8px}
+ .estateFacts,.estateHero{padding:8px 12px}
+ .estateHero b{font-size:22px}.estateHero .marketLine{width:90px}
+ .estateTabs{margin:0}
+ #islandContent button.estateItem{padding:8px 12px}
+}
+#islandPhone.realty{scroll-padding-top:58px}
+#islandPhone.realty .islandBar{margin:0 -20px;padding-left:20px;padding-right:20px}
+@media(min-height:551px){
+ #islandPhone.realty #islandContent{gap:7px}
+ #islandContent button.estateItem{padding-block:8px}
+ #islandPhone.realty #islandContent>button:not(.estateItem){padding-block:10px}
+}
+@media(max-width:410px){
+ #islandPhone.realty .islandBar{margin:0 -12px;padding-left:12px;padding-right:12px}
+}
+@media(max-height:550px) and (min-width:550px){
+ #islandPhone.realty .islandBar{margin:0 -15px;padding-left:15px;padding-right:15px}
+ #islandPhone.realty #islandContent button[data-action="collectIncome"]{grid-column:1/-1}
+}

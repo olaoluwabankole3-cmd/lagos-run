@@ -60,10 +60,6 @@ export function transact(d,site,key,cash,groceries){
     return ok('Order delivered · ₦'+e.fee+' received.',e.fee);
   }
   if(e&&site===e.id+'Home'){
-    if(key==='deed'&&!state.owned.includes(e.id)){
-      if(cash<e.price)return fail('You need ₦'+(e.price-cash)+' more.');
-      state.owned.push(e.id);return ok('Welcome home. The gate will now open automatically.',-e.price);
-    }
     if(key==='rest'&&state.owned.includes(e.id))return ok('Eight hours later · Stamina restored.');
   }
   return fail('This option is unavailable.');
@@ -84,13 +80,11 @@ export function ikoyiState(saved){
 export const marinaAccess=s=>s.member||s.owned.length>0;
 export function ikoyiTrade(state,s,action,cash){
   const owned=state.owned.includes(s.id);
-  const purchase=action==='deed'&&!s.hotel&&!owned;
-  if(!purchase&&!(action==='rest'&&(s.hotel||owned)))return {ok:false,message:'Check your property rights.'};
+  if(action!=='rest'||!(s.hotel||owned))return {ok:false,message:'Check your property rights.'};
   const price=owned?0:s.price;
   if(!(cash>=price))return {ok:false,message:'Insufficient funds.'};
-  if(purchase)state.owned.push(s.id);
   if(s.hotel)state.member=true;
-  return {ok:true,delta:price?-price:0,message:purchase?'Keys collected. Both private piers are yours to use.':'Eight hours later · Energy restored. Marina access included.'};
+  return {ok:true,delta:price?-price:0,message:'Eight hours later · Energy restored. Marina access included.'};
 }
 const bend=3.4*Math.PI;
 export const ikoyiLap=2*(118+bend);

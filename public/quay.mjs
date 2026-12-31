@@ -1,3 +1,4 @@
+import {readProperty,propertyTrade,listed,listing} from './property.mjs';
 import {projects,readDevelopment,developmentTrade,marketSale} from './city-growth.mjs';
 import {addresses,ikejaState,ikejaTrade,inIkeja} from './ikeja.mjs';
 import {mainlandSites,mainlandState,mainlandDeck,mainlandTrade} from './mainland.mjs';
@@ -81,7 +82,7 @@ export function districtState(saved){
   const value=n=>Number.isSafeInteger(n)&&n>=0?n:0;
   const shop=saved?.records,owned=shop?.owned===true;
   const suite=saved?.suite,hasSuite=suite?.owned===true;
-  return {development:readDevelopment(saved?.development),ikeja:ikejaState(saved?.ikeja),mainland:mainlandState(saved?.mainland),vi:viState(saved?.vi),ikoyi:ikoyiState(saved?.ikoyi),lekki:lekkiState(saved?.lekki),bag:readBag(saved?.bag),basket:[],suite:{owned:hasSuite,spawn:hasSuite&&suite.spawn===true,
+  const d={development:readDevelopment(saved?.development),ikeja:ikejaState(saved?.ikeja),mainland:mainlandState(saved?.mainland),vi:viState(saved?.vi),ikoyi:ikoyiState(saved?.ikoyi),lekki:lekkiState(saved?.lekki),bag:readBag(saved?.bag),basket:[],suite:{owned:hasSuite,spawn:hasSuite&&suite.spawn===true,
     fitted:fittings.filter(f=>hasSuite&&Array.isArray(suite.fitted)&&suite.fitted.includes(f.id)).map(f=>f.id)},
     records:{owned,vinyl:shop?.vinyl===true,stock:owned?Math.min(6,value(shop.stock)):0,
     till:owned?value(shop.till):0,sold:owned?value(shop.sold):0,
@@ -89,10 +90,23 @@ export function districtState(saved){
     savings:value(saved?.savings),orders:value(saved?.orders),prints:saved?.prints===true,
     rides:value(saved?.rides),meals:value(saved?.meals),
     order:['collect','return'].includes(saved?.order)?saved.order:null};
+  d.property=readProperty(d,saved?.property);
+  return d;
 }
 // Apply a transaction only after eligibility and place checks. The wallet and
 // inventory are saved together by the owner of the island ledger.
 export function trade(state,action,site,minute,cash,energy=0){
+  if(action.startsWith('property/'))return propertyTrade(state,site,action.slice(9),cash);
+  const id=site==='palmHome'?'palm':site==='coralHome'?'coral':site;
+  // The remote broker and in-person purchases share an atomic deed transfer.
+  const building=listing(id);
+  if(building&&(building.book!=='lekki'||site!==id)){
+    if(action===(id==='suite'?'purchase':'deed')){
+      if(id==='records'&&!openAt(records,minute))return {ok:false,message:'Closed. Come back at 9:00.'};
+      return propertyTrade(state,id,'buy',cash);
+    }
+    if(!building.shop&&listed(state,id))return {ok:false,message:'This home is reserved for tenants.'};
+  }
   const airport=addresses.find(a=>a.id===site);
   if(airport)return ikejaTrade(state,airport,action,cash,menu);
   const project=projects.find(p=>p.id===site||action==='dispatch'&&p.supplier===site);
@@ -121,10 +135,6 @@ export function trade(state,action,site,minute,cash,energy=0){
     return foodTrade(state,action,site,cash,energy);
   if(site==='suite'){
     const home=state.suite;
-    if(action==='purchase'&&!home.owned){
-      if(cash<1500)return reject('You need ₦1,500 to buy Eko House.');
-      home.owned=true;return done('Welcome home. Your keys are ready.',-1500);
-    }
     if(!home.owned)return reject('Buy Eko House before managing it.');
     if(action==='wake'){
       home.spawn=!home.spawn;
@@ -144,19 +154,14 @@ export function trade(state,action,site,minute,cash,energy=0){
       r.vinyl=true;
       return done('Now playing Lagoon Sessions. Select it again on your radio.',-60);
     }
-    if(action==='deed'&&!r.owned){
-      if(cash<750)return reject('You need ₦750 in cash to buy Lagoon Records.');
-      r.owned=true;r.stock=6;
-      return done('The shop is yours. Dami will run the counter.',-750);
-    }
     if(!r.owned)return reject('Only the owner can manage this shop.');
     if(action==='stock'){
       if(r.stock>3)return reject('Make room for three more records first.');
       if(cash<60)return reject('You need ₦60 for three records.');
-      r.stock+=3;return done('Three records added to the display.',-60);
+      r.stock+=3;state.property.accounts.records.expenses+=60;return done('Three records added to the display.',-60);
     }
     if(action==='takings'&&r.till){
-      const total=r.till;r.till=0;
+      const total=r.till;r.till=0;state.property.accounts.records.drawn+=total;
       return done('Collected ₦'+total+' from the till.',total);
     }
   }

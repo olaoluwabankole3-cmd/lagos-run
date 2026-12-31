@@ -49,10 +49,6 @@ export function mainlandTrade(d,s,action,cash,menu){
  }
  if(s.kind==='flat'){
    const owned=state.owned.includes(s.id);
-   if(action==='deed'&&!owned){
-     if(cash<s.price)return short;
-     state.owned.push(s.id);return done('Keys collected. Rest here whenever you like.',-s.price);
-   }
    if(action==='rest'&&owned)return done('Eight hours later · Energy restored.');
  }
  return fail('That choice is no longer available.');

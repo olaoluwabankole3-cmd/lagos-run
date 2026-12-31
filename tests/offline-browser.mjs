@@ -39,6 +39,13 @@ try{
  await p.tap('#touchTalk');
  await p.waitForSelector('#islandContent [data-action="findSupplier"]');
  console.log('Offline construction site and shipment directions passed');
+ await p.tap('#islandContent [data-action="propertyLink"]');
+ await p.waitForSelector('#islandPhone.realty');
+ assert.equal(await p.textContent('#islandTitle'),'Sabo Bakehouse');
+ await p.tap('#islandContent [data-action="backMarket"]');
+ await p.tap('#islandContent [data-action="lot-flatML0"]');
+ assert.equal(await p.textContent('#islandTitle'),'Sabo Court');
+ console.log('Offline property desk passed');
  assert.deepEqual(await p.evaluate(async()=>{
    const response=await fetch('/tare-race.mp3',{headers:{Range:'bytes=0-99'}});
    return [response.status,(await response.arrayBuffer()).byteLength];

@@ -39,3 +39,15 @@ Crews build from 07:00 to 12:00 and 13:00 to 18:00. Each delivery saves up to 15
 Once the shutters open, walk inside and use **Visit** at the counter. The bakehouse sells Agege bread from 07:00 to 20:00. The sports hall sells jersey packs from 09:00 to 21:00. Customers buy stock by the hour, busy periods vary by shop and shipments replenish the shelves. Sales fund extra capacity, a drinks counter or team orders, and eventually flagship prices. Yesterday’s footfall increases today's price for freight sold in that neighbourhood. Check the quote before crossing on the M1.
 
 For regression checks, run `npm test` and serve the static build on port 3000. Run `node tests/growth-browser.mjs` and `TOUCH=1 node tests/growth-browser.mjs` for desktop and touch flows.
+
+## Property market
+
+Open the **Island phone** with **I** or the phone icon. Choose **Property market** to compare seven homes and three businesses. A deed bought in person and one bought by phone carry the same rights and price. Use **Owned** to collect earnings, read income statements or review a sale. Old deeds still work. On older saves without a receipt, invested capital starts at the original list price.
+
+- **Rentals.** Pick a home, review the purchase, then select **List for rent**. A lower asking rent usually fills a vacancy sooner. A tenant pays after the first full day in residence, with service fees deducted. Each lease lasts seven game days. Renewals depend on rent and condition. Use **End after this lease** to reclaim a home. You cannot rest in a listed home or sell during a tenancy. Listing Eko House clears its wake-up point.
+- **Operations.** Sabo Bakehouse and Stadium Sports Hall become available when construction finishes. Staff coverage changes sales capacity and hourly payroll. Suppliers charge for units sold. Express shipments have a separate courier fee. Losses carry forward. Lagoon Records keeps its existing active-play sales schedule and six-record capacity.
+- **Investments.** The charts show neighbourhood price movements, while individual valuations also reflect wear, renovations and business expansion. The first partial game day holds launch prices. Regional activity, local demand and the market cycle affect later closes. Sale proceeds include settled and pending income, costs and a 4% agent fee. Missing Lagoon Records stock is deducted at replacement cost.
+
+These are simulated prices and compressed lease terms for the in-game wallet. The city advances during play and when using **World clock → Wait until tomorrow**, with no wall-clock earnings while closed. The portfolio is local to the current browser save.
+
+Run `npm test` and serve the static build on port 3000. Then run `node tests/property-browser.mjs`, `TOUCH=1 node tests/property-browser.mjs` and `node tests/property-scene-browser.mjs`. The browser tests use an isolated funded save.

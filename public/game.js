@@ -1,3 +1,4 @@
+import {quote,listed,portfolio} from './property.mjs';
 import {growthScene} from './growth-scene.js';
 import {projects,status as growthStatus} from './city-growth.mjs';
 import {publicWorks} from './public-works-scene.js';
@@ -94,7 +95,8 @@ const jobOpen=k=>workPending(orders,k);
 const jobStatus=k=>worksBulletin(orders,k,save.minute,repairs.hold(k)||k==='quay'&&!!brigade.active);
 function elapse(minutes){
   const quayPhase=workStage(orders,'quay'),roadPhase=workStage(orders,'road');
-  const changed=life.develop(save.minute,minutes);
+  const midnight=save.minute+minutes>=1440;
+  const changed=life.develop(save.minute,minutes,jobOpen('quay'));
   save.minute=advanceWorks(orders,save.minute,minutes,repairs.hold('quay')||!!brigade.active,repairs.hold('road'));
   const q=workStage(orders,'quay'),r=workStage(orders,'road');
   if(changed&&minutes<1){
@@ -105,7 +107,11 @@ function elapse(minutes){
   if(q!==quayPhase||r!==roadPhase){
     if(minutes<1)dispatchNotice(q!==quayPhase?'Àjàlá Quay · '+programmes.quay[q][1]:'Broad Street · '+programmes.road[r][1],3.2);
   }
-  if(changed||q!==quayPhase||r!==roadPhase)persist();
+  if(midnight&&minutes<1){
+    const due=portfolio(life.district).collect;
+    if(due)dispatchNotice('Island phone · ₦'+due.toLocaleString('en-NG')+' income available',4);
+  }
+  if(midnight||changed||q!==quayPhase||r!==roadPhase)persist();
 }
 const album=readAlbum({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
 const weather=save.weather;
@@ -117,6 +123,7 @@ let atLookout=false;
 const marinaJob=createMarinaJob(save,persist);
 const life=islandLife(progress,()=>marinaJob.cash+album.payout);
 const development=life.district.development;
+life.district.property.day=orders.day;
 const branchStatus=p=>growthStatus(p,development[p.id],save.minute);
 const radio=islandRadio(()=>life.district.records.vinyl);
 let storageReady=true;
@@ -156,7 +163,8 @@ function refreshClock() {
     const works=[jobOpen('quay')?'Àjàlá Quay · '+jobStatus('quay'):'',jobOpen('road')?'Broad Street · '+jobStatus('road'):''];
     write(get('workHours'),works.filter(Boolean).concat(projects.map(p=>p.town+' · '+branchStatus(p))).join('\n'));
     get('nextWorkday').disabled=!canRespond()||!!flood.active||!!brigade.active||v.length()>1;
-    get('walletReadout').textContent='₦'+life.cash.toLocaleString('en-NG');
+    const due=portfolio(life.district).collect;
+    get('walletReadout').textContent='₦'+life.cash.toLocaleString('en-NG')+(due?' · ₦'+due.toLocaleString('en-NG')+' to collect on phone':'');
     get('saveReadout').textContent=storageReady?'Saved on this browser':'Saving unavailable in this browser';
   }
 }
@@ -357,7 +365,7 @@ let linkStage=0;
 const groundHeight=(x,z)=>linkDeck(x,z)?linkHeight(z):quayDeck(x,z)?quayHeight:onBridge(x,z)?bridgeDeckHeight:0;
 const player=new T.Group();
 scene.add(player);
-const growth=growthScene({scene,city:development,indexOutline,player,clock:()=>save.minute,
+const growth=growthScene({scene,city:development,district:life.district,indexOutline,player,clock:()=>save.minute,
   person:(i,area)=>(cast[(i+area*5)%10]??resident??tomi)?.userData.civilian?.({index:126+area*5+i})??makePerson({})});
 const blocked=(x,z,radius=pedestrianRadius)=>linkDeck(x,z,radius)?(link.blocked(x,z,radius)||cityBlocked(x,z,radius,true)):office?.blocks(x,z,radius)||
   (!onBridge(x,z,-radius)&&(inWater(x,z)||cityBlocked(x,z,radius)));
@@ -1207,7 +1215,7 @@ function groundPassable(x,z,height,radius=.22,useLanding=false) {
   return !blocked(x,z,radius)&&!cycling?.nearPier(x,z,radius);
 }
 const footSpaceIsFree=(x,z,height=0,allowOwnBike=false)=>{
-  if(z>590&&growth.blocks(x,z))return false;
+  if(z>390&&x< -115&&growth.blocks(x,z))return false;
   if(link.terminal.blocks(x,z)||!groundPassable(x,z,height,pedestrianRadius,true)) return false;
   if(police.some(u=>u.detail&&u.driver.parent===scene&&Math.hypot(x-u.driver.position.x,z-u.driver.position.z)<.62))return false;
   if(brigade.active&&brigade.crew.some(a=>a.visible&&Math.abs(a.position.y-height)<1.5&&Math.hypot(a.position.x-x,a.position.z-z)<.61))return false;
@@ -6112,7 +6120,7 @@ function guideMission(){
   if(quay.inSuite(p.x,p.z)&&!life.run){
     const h=life.district.suite;
     objective(h.owned?'YOUR HOME   /   ÀJÀLÁ':'OPEN HOUSE   /   ÀJÀLÁ','Eko House',
-      h.owned?'Furnish at the entrance · Sleep in the bedroom':'Free tour · ₦1,500 to own · Enquire at the entrance');
+      listed(life.district,'suite')?'Rental · Manage on your phone':h.owned?'Furnish at the entrance · Sleep in the bedroom':'Free tour · ₦'+quote(life.district,'suite').toLocaleString('en-NG')+' to own · Enquire at the entrance');
     if(place)tip('E','Home',place.title);
     else pointTo(h.owned&&p.x>stops.suite.x+2?stops.suiteBed:stops.suite,1.4);
     return;
@@ -6863,6 +6871,7 @@ function frame(time){
     }else interruptGame(true);
   }
 }
+let pausedBackdrop='';
 function runFrame(time) {
   const dt=Math.max(0,Math.min((time-previous)/1000,.15));
   previous=time;
@@ -6872,7 +6881,14 @@ function runFrame(time) {
     if(monitor.enabled)monitor.start(playing);
     trialDevice.update(time,playing);
   }
-  if(stopped){resolution.reset();accumulator=0;requestAnimationFrame(frame);return;}
+  if(stopped){pausedBackdrop='';resolution.reset();accumulator=0;requestAnimationFrame(frame);return;}
+  // The property desk and clock are DOM overlays on a paused city. Reuse
+  // the last background between changes, especially on software WebGL.
+  if((district.dialog.open&&district.dialog.classList.contains('realty'))||clockDialog.open){
+    const stamp=[innerWidth,innerHeight,save.minute,weatherLabel(weather),driverId(),graphicsLost].join('/');
+    if(stamp===pausedBackdrop){requestAnimationFrame(frame);return}
+    pausedBackdrop=stamp;
+  }else pausedBackdrop='';
   if(divisionView){stationFrame(dt);requestAnimationFrame(frame);return;}
   if(custodyView){custodyFrame(dt);requestAnimationFrame(frame);return;}
   if(active&&!controls.open&&!district.dialog.open&&!photoMode&&!clockDialog.open&&!pairing.open&&!streetMap.open&&!garageDialog.open) {

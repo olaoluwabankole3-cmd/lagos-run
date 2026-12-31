@@ -1,3 +1,5 @@
+import {properties,account,valuation,money} from './property.mjs';
+import {linkX,centerX,suiteX,shoreZ} from './quay.mjs';
 import * as T from '/three.module.js';
 import {projects,phase,hours,capacity} from './city-growth.mjs';
 import {shift} from './public-works.mjs';
@@ -296,9 +298,11 @@ function shop(parent,p){
   }
   sign(extension.root,5.58,.86,2.95,2.19,.58,p.i?'TEAM ORDERS':'COLD ZOBO',
     p.i?'CUSTOM JERSEYS':'SABO   /   YABA',p.i?'#153b69':'#075447');
+  const owner=sign(root,-3.73,1.68,.009,1.9,.57,'LOCAL OWNER','INDEPENDENT BRANCH','#153839');
   const extra=extension.seal();
   const lamp=new T.PointLight(0xffd49b,24,11,1.5);lamp.position.set(0,3.05,4.87);root.add(lamp);
-  return (n,s,open,near,dt,expanded)=>{
+  return (n,s,open,near,dt,expanded,managed)=>{
+    owner.visible=!!managed;
     store.visible=n>=3;extra.visible=expanded;lamp.visible=open&&near;
     shutter.position.y=dt?T.MathUtils.damp(shutter.position.y,open?3.43:0,6,dt):open?3.43:0;
     shutter.scale.y=Math.max(.001,1-shutter.position.y/3.43);
@@ -326,7 +330,18 @@ function attendants(scene,p,person){
   ];
   const cursor=[0,0,0],rest=[0,1,0],bench=pos(-3.15,2.12),supply=pos(2.43,2.88);
   let carrying=true;
-  function tick(n,t,dt,working,open,player,near){
+  let assistant;
+  function tick(n,t,dt,working,open,player,near,team){
+    if(near&&open&&team===2&&!assistant)assistant=actor(5,-.62,7.52);
+    if(assistant){
+      assistant.visible=near&&open&&team===2;
+      if(assistant.visible){
+        face(assistant,Math.sin(t*.61)>.42?player:pos(-2.2,6.4),dt);
+        assistant.userData.animate?.(t+.21,0,dt,'Idle');
+        const stock=pos(-.85,6.77);stock.y+=1.37;
+        reachFor(assistant,-1,stock,Math.max(0,Math.sin(t*1.96)));
+      }
+    }
     builder.visible=near&&working;clerk.visible=near&&open;
     parcel.visible=builder.visible&&carrying;
     if(builder.visible){
@@ -363,7 +378,136 @@ function attendants(scene,p,person){
   return {tick,people:[clerk,...clients]};
 }
 
-export function growthScene({scene,city,indexOutline,person,player,clock}){
+// Entrance plaques, rental activity and the permanent finish package share
+// the same deeds as the phone. Create meshes only when a block streams in.
+function residences(scene,district,person,player,clock){
+  const layouts=properties.filter(p=>!p.shop).map(p=>{
+    const x=p.book==='lekki'?linkX+p.x:p.id==='suite'?centerX+suiteX:p.x;
+    const [signX,signZ,floorZ,ceiling,run]=p.book==='mainland'?[3.3,600.38,606,4.46,3.1]:
+      p.book==='ikoyi'?[3.2,447.83,452.6,4.42,2.6]:
+      p.book==='lekki'?[8.6,570.27,544.2,4.68,2.05]:[-2.6,shoreZ+39.61,shoreZ+45.45,4.05,1.4];
+    return {p,x,signX,signZ,floorZ,ceiling,run};
+  });
+  function fit(h){
+    const g=kit(scene,h.x,.55,h.floorZ);
+    const c=h.p.book==='ikoyi'?0x28667a:h.p.book==='lekki'?0x8f4834:green;
+    const y=h.p.book==='lekki'?.134:h.p.book==='ikoyi'?.076:h.p.book==='mainland'?.046:.049;
+    const rug=h.p.id==='suite'?1.72:3.56;
+    g.b(0,y,0,rug,.015,2.33,ink);
+    g.b(0,y+.011,0,rug-.12,.016,2.2,cream);
+    g.b(0,y+.022,0,rug-.25,.017,2.07,c);
+    for(const edge of [-1,1])for(let k=-5;k<=5;k++){
+      g.b(rug*.077*k,y+.034,edge*.83,.14,.01,.14,k%2?cream:yellow,cube,
+        new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI/4));
+    }
+    if(h.p.book==='mainland'){
+      // Build into the existing seating, bed and wall footprints.
+      const walnut=0x79452c,brass=0xe4b460,linen=0xd6b78b;
+      g.b(0,2,16.76,25.8,3.97,.1,0xf6dfb3);
+      for(let j=-9;j<=9;j++)g.b(j*.29,1.91,16.62,.17,3.8,.19,walnut);
+      for(const side of [-1,1]){
+        const x=side*7,edge=12.74*side;
+        g.b(edge,1.9,6,.085,3.8,21.5,0xfbe4bc);
+        for(const z of [-1.5,4.6,10.7]){
+          g.b(edge-side*.09,2.06,z,.12,2.43,4.5,ink);
+          g.b(edge-side*.18,2.06,z,.11,2.26,4.28,glass);
+          for(let k=-2;k<=2;k++)g.b(edge-side*.26,2.06,z+k*.68,.065,2.3,.054,brass);
+          for(const i of [-1,1])for(let j=0;j<5;j++)
+            g.b(edge-side*(.3+.09*(j%2)),1.9,z+i*(2.12+j*.107),.14,3.6,.16,j%2?linen:cream);
+        }
+        for(let j=-1;j<=1;j++){
+          g.b(x+j*1.29,.73,3.91,1.24,.17,1.04,0x9d613a);
+          g.b(x+j*1.29,1.06,4.38,1.24,.79,.19,linen);
+        }
+        for(const i of [-1,1]){
+          g.b(x+1.56*i,1.04,4.06,.51,.53,.21,brass,cube,new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),i*.23));
+          g.b(x+1.84*i,.82,3.97,.31,.54,1.36,walnut);
+          g.b(x+i*.86,1.1,12.9,1.51,.27,.87,paint);
+        }
+        g.b(x,.51,2,3.05,.09,1.23,linen);
+        g.b(x,.7,2,.37,.3,.37,green,drum);
+        for(let j=-3;j<=3;j++)g.rod(x,.81,2,x+j*.114,1.16+Math.cos(j)*.12,2+Math.sin(j)*.23,.083,0x4b8647);
+        g.b(x,1.01,11.06,4.02,.22,1.14,green);
+        g.b(x,1.14,10.71,4.02,.04,.13,brass);
+        g.b(x,1.07,14.14,4.32,1.82,.24,walnut);
+        for(let j=-7;j<=7;j++)g.b(x+j*.28,1.48,13.98,.249,.92,.16,linen);
+        for(let i=-1;i<=1;i++){
+          const cx=x+1.5*i;
+          g.b(cx,2.61,16.63,1.36,1.84,.08,ink);
+          g.b(cx,2.61,16.58,1.24,1.7,.06,i===0?0xca5934:0xda9727);
+          g.b(cx,2.89,16.53,.67,.039,.67,cream,drum,new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),1.57));
+          for(let k=-3;k<=3;k++)g.b(cx+k*.16,2.02+Math.sin(k+i)*.12,16.48,.15,.62+.24*Math.sin(k+i),.035,green);
+        }
+      }
+    }
+    const top=h.ceiling-.55;
+    for(const offset of [-1,0,1]){
+      const height=.54+.18*Math.cos(offset*2);
+      g.b(offset*.67,top-height/2,0,.02,height,.02,iron);
+      for(let i=0;i<6;i++)g.b(offset*.67,top-height-i*.053,0,.28+i*.053,.036,.28+i*.053,wood,drum);
+      g.b(offset*.67,top-height-.29,0,.49,.038,.49,cream,drum);
+    }
+    h.finish=g.seal();
+    h.lamp=new T.PointLight(0xffdca7,12,6,1.6);h.lamp.position.set(0,top-1,0);
+    h.finish.add(h.lamp);
+  }
+  function update(dt,t){
+    for(const h of layouts){
+      const p=h.p,a=account(district,p.id),dx=h.x-player.position.x;
+      const near=Math.abs(dx)<35&&Math.abs(h.signZ-player.position.z)<35;
+      if(near&&!h.board){
+        h.board=sign(scene,h.x+h.signX,p.book==='lekki'?1.83:2.22,h.signZ,2.48,.77,'','','#153631','#fff2c9',p.book==='lekki'?Math.PI:0);
+      }
+      if(!h.board)continue;
+      h.board.visible=near;
+      if(near){
+        const top=a?.left?'OCCUPIED':a?.asking?'TO LET':a?'PRIVATE':'FOR SALE';
+        const text=a?.left?'RESIDENTS ONLY':a?.asking?money(a.asking)+'   /   DAY':a?'OWNER OCCUPIED':money(valuation(district,p));
+        if(h.copy!==top+text){
+          const map=h.board.material.map,c=map.image.getContext('2d');
+          c.fillStyle=a?.asking&&!a.left?'#893719':a?'#18473d':'#13324b';c.fillRect(0,0,768,192);
+          c.fillStyle='#fff5d8';c.strokeStyle='#f4cd86';c.lineWidth=6;c.strokeRect(8,8,752,176);
+          c.textAlign='center';c.font='900 79px Arial';c.fillText(top,384,90,710);
+          c.font='bold 48px Arial';c.fillText(text,384,153,700);
+          map.needsUpdate=true;h.copy=top+text;
+        }
+      }
+      const inside=near&&Math.abs(dx)<15&&Math.abs(player.position.z-h.floorZ)<14;
+      if(inside&&district.property.units[p.id].improved&&!h.finish)fit(h);
+      if(h.finish){
+        h.finish.visible=inside;
+        h.lamp.visible=inside&&Math.abs(dx)<6&&Math.abs(player.position.z-h.floorZ)<6;
+      }
+      const minute=clock();
+      const home=inside&&a?.left&&(minute>=1020&&minute<1380||minute>=360&&minute<600);
+      if(home&&!h.actor){
+        h.actor=person(a.tenant,0);
+        h.actor.position.set(h.x-h.run,p.book==='lekki'?.67:.58,h.floorZ);
+        h.actor.add(makeContactShadow(.7,.85,.4));scene.add(h.actor);
+        h.side=1;h.pause=0;
+      }
+      if(!h.actor)continue;
+      const b=h.actor;
+      b.visible=!!home;
+      if(!b.visible)continue;
+      const close=player.position.distanceTo(b.position)<1.35;
+      let speed=0;
+      if(close||h.pause>0){
+        h.pause=Math.max(0,h.pause-dt);
+        face(b,close?player.position:{x:h.x,z:h.floorZ+1.3},dt);
+      }else if(dt){
+        const target={x:h.x+h.side*h.run,z:h.floorZ};
+        speed=walk(b,[target],.75,dt);
+        if(Math.abs(b.position.x-target.x)<.05){h.side*=-1;h.pause=4+2*Math.sin(t)}
+      }
+      b.userData.animate?.(t,speed,dt,speed?'Walk':'Idle');
+    }
+  }
+  return {update,blocks:(x,z)=>layouts.some(h=>h.actor?.visible&&Math.hypot(x-h.actor.position.x,z-h.actor.position.z)<.55)};
+}
+
+export function growthScene({scene,city,indexOutline,person,player,clock,district}){
+  const homes=residences(scene,district,person,player,clock);
   const plots=projects.map(p=>{
     const s=city[p.id],ready=()=>s.built===p.finish;
     const open=()=>hours(p,s,clock());
@@ -402,6 +546,7 @@ export function growthScene({scene,city,indexOutline,person,player,clock}){
     return {p,s,open,access,expanded};
   });
   function update(dt,t,compact){
+    homes.update(dt,t);
     for(const a of plots){
       const {p,s}=a;
       const d=Math.hypot(player.position.x-p.x,player.position.z-609);
@@ -415,13 +560,13 @@ export function growthScene({scene,city,indexOutline,person,player,clock}){
       const n=phase(p,s),working=n<4&&shift(clock());
       if(within){
         const expanded=a.expanded();
-        a.build(n,a.open(),expanded);a.yard(n,t,working);a.store(n,s,a.access(),d<17,dt,expanded);
+        a.build(n,a.open(),expanded);a.yard(n,t,working);a.store(n,s,a.access(),d<17,dt,expanded,account(district,p.id));
       }
       if(near&&!a.actors)a.actors=attendants(scene,p,i=>person(i,p.i));
-      a.actors?.tick(n,t,dt,working,a.open(),player.position,near);
+      a.actors?.tick(n,t,dt,working,a.open(),player.position,near,account(district,p.id)?.team);
     }
   }
-  const blocks=(x,z)=>plots.some(a=>a.actors?.people.some(b=>b.visible&&Math.hypot(x-b.position.x,z-b.position.z)<.55));
+  const blocks=(x,z)=>homes.blocks(x,z)||plots.some(a=>a.actors?.people.some(b=>b.visible&&Math.hypot(x-b.position.x,z-b.position.z)<.55));
   let bundle;
   function carry(actor){
     if(!actor){if(bundle)bundle.visible=false;return}
