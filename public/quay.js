@@ -1,3 +1,4 @@
+import {buildingFinish} from './realism.js';
 import {onDuty,person} from './business.mjs';
 import {reachFor} from './lead-character.js';
 import {treeBlocks} from './flood.mjs';
@@ -76,6 +77,14 @@ function quaySurface(obstacles,roofs,wide=false){
       float base=smoothstep(-.1,.0,quayPos.z)*(1.-smoothstep(.05,2.7,quayPos.y));
       float occ=mix(1.,shade,base*(1.-.48*wall));
       diffuseColor.rgb*=mix(vec3(.12,.15,.19),vec3(.94,.96,1.),occ)*stone*(1.-.39*skirt);
+      // Rain tracks under eaves on plaster, and varied joints on rendered walls.
+      if(wall>.8){
+        float streak=texture2D(quayGrain,surface*vec2(.57,.047)).r;
+        float stain=smoothstep(.12,.42,.62-streak)*(.16+.15*skirt);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.71,.64,.52),stain);
+        float line=abs(fract((quayPos.y-.11)*.3125)-.5);
+        diffuseColor.rgb*=1.-.18*(1.-smoothstep(.0,.008+fwidth(line),line))*(1.-smoothstep(.02,.14,fwidth(line)));
+      }
       // Weathered recessed edges along the slab joints.
       if(quayAxis.y>.95&&abs(quayPos.y-(quayExtent.x>100.0 ? 0.525 : 0.0))<.002&&quayPos.z>=0.){
         vec2 seams=abs(mod(quayPos.xz+vec2(0.,1.),2.)-1.);
@@ -138,7 +147,7 @@ function kit(parent){
   function block(...args){shape(box,...args);}
   function finish(surface,cellSize=80){
     for(const [geometry,items] of batches){
-      const material=surface??new T.MeshStandardMaterial({roughness:.76});
+      const material=surface??buildingFinish(new T.MeshStandardMaterial({roughness:.76}));
       const tiles=surface&&items.length>120?cells(items,cellSize):[items];
       for(const tile of tiles){
         const mesh=new T.InstancedMesh(geometry,material,tile.length);

@@ -129,7 +129,15 @@ export function animateWater(material) {
         wave+=.029*lagoonWave(waterP,vec2(.97,-.24),23.9,-4.26);
         vec2 capillary=texture2D(ripples,warped*vec2(.021,.054)+lagoonTime*vec2(.013,.022)).rg-.5;
         capillary+=texture2D(ripples,waterP.yx*vec2(.182,.093)-lagoonTime*vec2(.043,.015)).ba-.5;
-        wave+=.22*capillary;
+        // Wind ripples run across the longer swell. Keep them off the
+        // horizon where one pixel spans too much water for specular detail.
+        vec2 windUV=mat2(.74,.67,-.67,.74)*warped;
+        vec2 current=texture2D(ripples,windUV*vec2(.008,.042)+vec2(-.002,.005)*lagoonTime).ra-.5;
+        float chop=1.-smoothstep(.04,.76,length(fwidth(lagoonXZ)));
+        wave=wave*(.87+.26*current.r)+(.18+.1*chop)*capillary;
+        wave+=current*(.12+.16*chop);
+        wave+=.024*lagoonWave(windUV+capillary*.08,vec2(.43,.9),39.,-5.31);
+        float crest=smoothstep(.23,.46,length(wave))*(.31+.69*chop);
         wave*=1.07+cloudCover*.8;
         normal=normalize(normal+mat3(viewMatrix)*vec3(wave.x,0.0,wave.y));
       `)
@@ -148,9 +156,12 @@ export function animateWater(material) {
           vec3 reflectedCity=texture2D(lagoonReflection,clamp(coord,.001,.999)).rgb;
           sky=mix(sky,reflectedCity,smoothstep(.0,.076,min(margin.x,margin.y))*.91);
         }
-        vec3 waterTint=mix(vec3(.011,.065,.072),vec3(.027,.137,.132),tide*.31+.42);
-        outgoingLight=mix(outgoingLight*.49+waterTint*sunlight,sky,.13+.58*grazing);
-        float spark=pow(glint,720.)*7.+pow(glint,46.)*.34;
+        vec3 waterTint=mix(vec3(.009,.054,.064),vec3(.033,.145,.132),tide*.28+.46+current.x*.31);
+        vec3 scatter=vec3(.14,.26,.23)*crest*(.42+.58*glint);
+        waterTint+=scatter;
+        outgoingLight=mix(outgoingLight*.49+waterTint*sunlight,sky,.095+.60*grazing);
+        float spark=pow(glint,640.)*(4.1+3.*chop)+pow(glint,58.)*.34;
+        outgoingLight+=sunlight*crest*vec3(.098,.138,.146)*(.35+cloudCover);
         outgoingLight+=mix(vec3(1.,.91,.72),vec3(1.,.51,.19),amber)*spark*(1.-cloudCover)*sunlight;
         outgoingLight+=vec3(.54,.72,1.)*lunar*.83*pow(clamp(-dot(reflected,sunBearing),0.,1.),480.);
         #include <opaque_fragment>

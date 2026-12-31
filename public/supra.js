@@ -122,13 +122,23 @@ export function sportsCoupe(color,{component:part,batchParts:batch,skyCoat,plate
  for(let j=-2;j<=2;j++)part(root,trim,j*.153,.243,2.167,.019,.144,.109);
  for(const s of [-1,1]){
   const path=a=>a.map(([x,y,z])=>[x*s,y,z]);
+  // Recessed intake vanes, projector housings and rear reflectors.
+  for(let j=0;j<5;j++){
+    part(root,gun,s*(.532-j*.006),.246+j*.041,-2.194,.168+j*.019,.009,.012);
+  }
+  line(root,gun,path([[.1,.193,-2.185],[.46,.186,-2.18],[.65,.192,-2.167],[.789,.21,-2.09]]),.012,16);
+  line(root,red,path([[.625,.426,2.176],[.736,.432,2.17],[.822,.456,2.102]]),.014,12);
+  part(root,trim,s*.608,.363,2.17,.24,.028,.018);
   sheet(root,black,[[[.012*s,.205,-2.195],[.39*s,.205,-2.195]],[[.012*s,.468,-2.19],[.274*s,.468,-2.19]]]);
   sheet(root,trim,[[[.436*s,.226,-2.19],[.626*s,.226,-2.19]],[[.34*s,.443,-2.19],[.648*s,.465,-2.19]]]);
   for(let j=0;j<7;j++)part(root,gun,s*(.198-.007*j),.235+j*.032,-2.197,.364-.014*j,.006,.006);
   const eyes=[[.298,.516,-2.18],[.465,.55,-2.181],[.65,.56,-2.172],[.773,.595,-2.112],[.826,.64,-2.02]];
   line(root,trim,path(eyes),.052);
   line(root,led,path(eyes.map(([x,y,z])=>[x,y-.022,z-.049])),.009);
-  for(let i=0;i<4;i++)oval(root,led,s*(.432+i*.064),.554+i*.003,-2.232,.022,.015,.008);
+  for(let i=0;i<4;i++){
+    oval(root,alloy,s*(.432+i*.064),.554+i*.003,-2.229,.029,.022,.009);
+    oval(root,led,s*(.432+i*.064),.554+i*.003,-2.234,.018,.012,.008);
+  }
   const lights=[[.354,.638,2.15],[.421,.711,2.159],[.624,.726,2.154],[.771,.718,2.137],[.858,.73,2.055],[.903,.769,1.959]];
   line(root,trim,path(lights),.053);
   line(root,brake,path(lights.map(([x,y,z])=>[x+.009,y+.012,z+.051])),.014);
@@ -144,10 +154,18 @@ export function sportsCoupe(color,{component:part,batchParts:batch,skyCoat,plate
    root.add(pivot);pivot.position.set(s*.80,.342,z);pivot.add(wheel);
    wheels.push({pivot,wheel,front:z<0});
    const lathe=(mat,profile)=>part(wheel,mat,0,0,0,1,1,1,new T.LatheGeometry(profile.map(([r,x])=>new T.Vector2(r,x)),44).rotateZ(pi/2));
-   lathe(rubber,[[.23,-.121],[.299,-.127],[.333,-.105],[.342,-.086],[.342,.086],[.333,.105],[.299,.127],[.23,.121]]);
+   const tread=[[.23,-.121],[.284,-.13],[.303,-.125],[.333,-.105],[.342,-.086]];
+   for(const x of [-.065,-.022,.022,.065])tread.push([.342,x-.005],[.335,x],[.342,x+.005]);
+   lathe(rubber,[...tread,[.342,.086],[.333,.105],[.303,.125],[.284,.13],[.23,.121]]);
+   lathe(gun,[[.229,.121],[.239,.128],[.242,.129],[.246,.122]]);
+   for(const r of [.262,.289,.307])lathe(trim,[[r,.126],[r+.002,.132],[r+.004,.126]]);
    lathe(gun,[[.238,-.12],[.244,.119],[.232,.126],[.224,.116],[.224,-.12]]);
    const disc=(m,x,r,d)=>part(wheel,m,x*s,0,0,1,1,1,new T.CylinderGeometry(r,r,d,36).rotateZ(pi/2));
    disc(gun,0,.226,.061);disc(alloy,.054,.185,.012);disc(trim,.102,.063,.064);disc(alloy,.136,.029,.005);
+   for(let k=0;k<20;k++){
+     const a=k*pi*.1;
+     part(wheel,trim,s*.061,.157*Math.cos(a),.157*Math.sin(a),.003,.012,.012).rotation.x=a;
+   }
    oval(pivot,red,s*.076,.01,.144,.018,.085,.038);
    for(let i=0;i<5;i++){
     const p=(a,r,x)=>[s*x,r*Math.cos(a),r*Math.sin(a)],a=i*2*pi/5;

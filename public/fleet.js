@@ -1,5 +1,5 @@
 import {MeshoptDecoder} from '/meshopt_decoder.module.js';
-import {packedIndices} from '/render-budget.js';
+import {contactLight,packedIndices} from '/render-budget.js';
 import * as T from '/three.module.js';
 import {GLTFLoader} from '/loaders/GLTFLoader.js';
 
@@ -72,7 +72,8 @@ export function loadFleet(style){
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const model=loader.loadAsync('/models/performance/'+(mobileAssets?'mobile-':'')+id+'.glb')
     .catch(()=>loader.loadAsync('/models/drive-'+id+'.glb'));
-  pending.set(id,Promise.all([model,packedIndices(id).catch(()=>null)]).then(([{scene},levels])=>{
+  pending.set(id,Promise.all([model,packedIndices(id).catch(()=>null)]).then(async ([{scene},levels])=>{
+   await contactLight(scene);
    registerLevels(scene,levels);
    const far=scene.getObjectByName('far');
    if(far)far.geometry.computeVertexNormals();
@@ -100,7 +101,10 @@ export function roadModel(style,{makeContactShadow,skyCoat,batchParts,plateTextu
  const base=.09,hip=seat+base,bar=hip+.377,xSeat=id==='camry'?.365:.425;
  const mesh=name=>source.getObjectByName(name).clone();
  const body=mesh('body'),paint=body.material.clone();
- paint.name='Automotive paint';skyCoat(paint,.103);
+ paint.name='Automotive paint';
+ paint.roughness=id==='danfo'?.43:.31;
+ paint.metalness=id==='danfo'?.16:.29;
+ skyCoat(paint,id==='danfo'?.065:.132);
  const glass=new T.MeshStandardMaterial({color:0x20303b,transparent:true,opacity:.49,depthWrite:false,side:T.DoubleSide,metalness:.2,roughness:.19});
  glass.name='Safety glazing';skyCoat(glass,.49);
  const front=mesh('glass');front.material=glass;body.material=paint;

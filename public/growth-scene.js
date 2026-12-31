@@ -1,3 +1,4 @@
+import {buildingFinish} from './realism.js';
 import {onDuty} from './business.mjs';
 import {hold} from './credit.mjs';
 import {properties,account,valuation,money} from './property.mjs';
@@ -13,7 +14,7 @@ import {reachFor} from './lead-character.js';
 const ink=0x192b31,cream=0xffeac3,paint=0xf4f2dc,glass=0x284351,green=0x096657,
   cement=0xa9957e,iron=0x5b6668,brick=0xb64e2b,wood=0x9e5733,yellow=0xffb317;
 const cube=new T.BoxGeometry(),drum=new T.CylinderGeometry(.5,.5,1,16);
-const finish=new T.MeshStandardMaterial({roughness:.78});
+const finish=buildingFinish(new T.MeshStandardMaterial({roughness:.78}));
 function group(parent,x=0,y=0,z=0){
   const g=new T.Group();parent.add(g);g.position.set(x,y,z);return g;
 }

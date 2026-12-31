@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1413">
+<title>Lagos Run · Phase 13 comparisons</title>
+<style>
+@font-face{font-family:Anton;src:url(/anton.ttf);font-display:swap}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--yellow:#ffd072;--ivory:#fff9ea;--line:#faf5dd2e;--split:43%}
+body{margin:0;background:#0d1413;color:var(--ivory);font:15px/1.5 Arial,Helvetica,sans-serif}
+main{margin:auto;width:min(1220px,94vw,calc(117vh + 286px));padding:0 0 24px}
+nav,header,.tools,.caption{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav{border-bottom:1px solid var(--line);padding:18px 0}
+.logo{text-decoration:none;color:var(--ivory);font:italic 27px/1 Anton,sans-serif;letter-spacing:-.4px}
+.logo span{color:var(--yellow)}
+.flag{display:inline-block;width:21px;height:14px;margin:0 11px 1px 1px;background:linear-gradient(90deg,#008751 33%,#fff 33%,#fff 67%,#008751 67%)}
+.play{background:var(--yellow);padding:10px 17px;border-radius:3px;text-decoration:none;color:#161c18;font-size:14px;font-weight:800}
+.play:hover{background:var(--ivory)}
+header{margin:20px 0 16px}
+h1{font:clamp(29px,3.4vw,48px)/1.19 Anton,Impact,sans-serif;margin:5px 0 0;text-transform:uppercase;letter-spacing:.2px}
+small,.tag{font-size:11px;letter-spacing:2px;font-weight:800;text-transform:uppercase}
+small{color:var(--yellow)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,a:focus-visible,.compare:focus-within{outline:3px solid var(--yellow);outline-offset:4px}
+.tools{gap:8px;font-size:13px;color:#bfcbc7}
+.tools button{border:1px solid var(--line);width:39px;height:39px;color:var(--ivory);font-size:21px;border-radius:50%}
+.tools button:hover{background:#253331}
+.tools output{margin-right:7px;font-variant-numeric:tabular-nums}
+.compare{position:relative;overflow:hidden;aspect-ratio:16/9;background:#1b2826;border-radius:5px;isolation:isolate;user-select:none}
+.stack,.compare img,input,.rule{position:absolute;inset:0;width:100%;height:100%}
+.compare img{display:block;pointer-events:none}
+.before{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.tag{position:absolute;top:15px;left:16px;background:#0c1414dc;padding:6px 10px;border-radius:2px;letter-spacing:1.4px}
+.tag.new{right:16px;left:auto;background:var(--yellow);color:#171812}
+.rule{left:var(--split);width:2px;background:#fff9e8;transform:translateX(-50%);box-shadow:0 0 8px #0005}
+.rule i{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ivory);width:43px;height:43px;display:grid;place-items:center;border-radius:50%;box-shadow:0 2px 10px #0006}
+input{opacity:0;cursor:ew-resize;margin:0;touch-action:pan-y;appearance:none}
+input::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+input::-moz-range-thumb{width:1px;height:100%;border:0}
+.caption{align-items:flex-start;padding:14px 0 19px;color:#d2dbd6}
+.caption p{margin:0}
+.caption span{white-space:nowrap;color:#a5b5ae;font-size:13px}
+#strip{display:flex;gap:10px;overflow:auto;scrollbar-width:thin;scroll-snap-type:x proximity;padding:5px 5px 10px;margin:0 -5px}
+#strip button{flex:1 0 117px;display:flex;flex-direction:column;gap:7px;text-align:left;scroll-snap-align:start;font-weight:700;font-size:13px;color:#b7c4c0}
+#strip button[aria-pressed=true]{color:var(--yellow)}
+#strip img{aspect-ratio:16/9;object-fit:cover;width:100%;border-radius:3px;opacity:.65;outline-offset:-2px}
+#strip button:hover img,#strip button[aria-pressed=true] img{opacity:1}
+#strip button[aria-pressed=true] img{outline:2px solid var(--yellow)}
+footer{margin-top:12px;color:#a5b5ae;font-size:13px}
+footer a{color:var(--ivory)}
+@media(max-width:660px){nav{padding:14px 0}.logo{font-size:23px}.play{font-size:13px;padding:9px 12px}.caption{flex-direction:column;gap:5px;font-size:14px}.tools output{display:none}.tools button{width:34px;height:34px}.rule i{width:34px;height:34px}.tag{font-size:9px;top:9px;left:8px;padding:4px 7px}.tag.new{right:8px}header{margin:16px 0}main{width:94vw}}
+@media(max-height:510px) and (orientation:landscape){main{width:min(94vw,151vh);padding-top:7px}nav{display:none}header{margin:4px 0 10px}header small{display:none}h1{font-size:24px}.tools button{width:30px;height:30px}.caption{padding:8px 0 12px;font-size:13px}.caption span{display:none}}
+</style>
+</head>
+<body>
+<main>
+<nav><a class="logo" href="/"><i class="flag"></i>LAGOS <span>RUN</span></a><a class="play" href="/">Play Lagos Run &nbsp; <svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M1 11 11 1M2 1h9v9"/></svg></a></nav>
+<header>
+<div><small>Phase 13 &nbsp; / &nbsp; In-game captures</small><h1 id="title">Broad Street</h1></div>
+<div class="tools"><output id="counter"></output><button id="prev" aria-label="Previous view">←</button><button id="next" aria-label="Next view">→</button></div>
+</header>
+<div class="compare">
+<div id="stack" class="stack"></div>
+<div class="rule"><i><svg width="26" height="16" viewBox="0 0 26 16" fill="none" stroke="#0c1414" stroke-width="2.3"><path d="M9 3 4 8l5 5M17 3l5 5-5 5"/></svg></i></div>
+<input type="range" aria-label="Compare previous build on the left and Phase 13 on the right" min="0" max="100" value="43" id="split">
+</div>
+<div class="caption"><p aria-live="polite" id="note">Loading the comparison…</p><span>Drag the divider to compare</span></div>
+<div id="strip" role="group" aria-label="Scene selection"></div>
+<footer>Captured in the browser on High with the same camera and time of day. Traffic and poses can vary. <a id="full" href="/realism/city-after.jpg">Open full-size image <svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M1 11 11 1M2 1h9v9"/></svg></a></footer>
+</main>
+<script>
+const views=[
+ ['city','Broad Street','Pavement joints, glass and different shop displays are visible on both sides of the road.'],
+ ['tare','Tare Briggs','Look at the light on Tare’s cheek, the stubble under his chin and the knit of his vest.'],
+ ['car','Sports coupé','The skyline moves across the paint and windscreen as the viewing angle changes.'],
+ ['guide','Kemi at dispatch','Kemi now uses a character from the uploaded cast. A manifest board hangs behind the desk.'],
+ ['water','Old Marina','Roller shutters, roof tanks, vents and weathered plaster give the service buildings detail.'],
+ ['range','Range Rover','Look at the paint around the doors, the window reflections and the wheel arches.'],
+ ['wet','After the rain','Shop lights and the evening sky reflect off wet asphalt.'],
+ ['blue','At dusk','Blinds, recessed window frames and room lighting break up the rows of windows.']
+];
+const el=id=>document.getElementById(id),slider=el('split'),strip=el('strip');
+let current=0,serial=0;
+function divide(){
+  document.documentElement.style.setProperty('--split',slider.value+'%');
+  slider.setAttribute('aria-valuetext',slider.value+' percent before, '+(100-slider.value)+' percent after');
+}
+slider.oninput=divide;divide();
+async function select(i){
+  const ticket=++serial;
+  current=(i+views.length)%views.length;
+  const [id,title,note]=views[current];
+  const pair=['after','before'].map(side=>{
+    const img=new Image();img.className=side;img.alt=title+' '+side;img.src='/realism/'+id+'-'+side+'.jpg';return img;
+  });
+  const item=strip.children[current];
+  for(const b of strip.children)b.setAttribute('aria-pressed',String(b===item));
+  strip.scrollLeft=item.offsetLeft-strip.children[0].offsetLeft-(strip.clientWidth-item.offsetWidth)/2;
+  try{await Promise.all(pair.map(img=>img.decode()))}
+  catch{if(ticket===serial)el('note').textContent='Could not load this view. Select it again to retry.';return}
+  if(ticket!==serial)return;
+  for(const img of pair){
+    const label=document.createElement('span');
+    label.className='tag'+(img.className==='after'?' new':'');
+    label.textContent=img.className==='after'?'Phase 13':'Before';
+    const layer=document.createElement('div');layer.className='stack '+img.className;
+    img.className='';layer.append(img,label);
+    if(label.classList.contains('new'))el('stack').replaceChildren(layer);else el('stack').append(layer);
+  }
+  el('counter').textContent=String(current+1).padStart(2,'0')+' / '+String(views.length).padStart(2,'0');
+  el('title').textContent=title;el('note').textContent=note;
+  el('full').href=pair[0].src;
+  history.replaceState(null,'','#'+id);
+}
+views.forEach(([id,title],i)=>{
+  const b=document.createElement('button'),img=new Image();
+  img.alt='';img.src='/realism/'+id+'-thumb.jpg';b.append(img,title);b.onclick=()=>select(i);strip.append(b);
+});
+el('prev').onclick=()=>select(current-1);el('next').onclick=()=>select(current+1);
+select(Math.max(0,views.findIndex(([id])=>'#'+id===location.hash)));
+</script>
+</body>
+</html>

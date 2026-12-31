@@ -1,3 +1,5 @@
+import {contactLight} from '/render-budget.js';
+import {coast} from '/daylight.js';
 import {condition,advanceBody,stumble} from './condition.mjs';
 import {flutter} from './breeze.mjs';
 import {dailyRig} from '/daily.js';
@@ -72,7 +74,7 @@ function portraitSurface(mat,index){
     previous.call(this,shader,renderer);
     Object.assign(shader.uniforms,{
       eyePair:{value:[lx,ly,rx,ry]},eyeDepth:{value:depth},portraitLight:climate.uSkyFill,
-      portraitRain:climate.uRain,attention:this.userData.attention??{value:[0,0,0]}
+      portraitSun:coast.sunBearing,portraitCloud:coast.cloudCover,portraitRain:climate.uRain,attention:this.userData.attention??{value:[0,0,0]}
     });
     shader.vertexShader='varying vec3 atlasPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
@@ -82,7 +84,7 @@ function portraitSurface(mat,index){
     shader.vertexShader='uniform float portraitRain; uniform vec4 eyePair;\n'+shader.vertexShader;
     flutter(shader,`(1.-smoothstep(.115,.19,abs(position.x)))*
       smoothstep(.27,.52,eyePair.y-position.y)*(1.-smoothstep(.66,.78,eyePair.y-position.y))`,'portraitRain');
-    shader.fragmentShader='varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform float eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform vec3 portraitSun; uniform float portraitCloud,eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
     .replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
       vec3 base=diffuseColor.rgb;
@@ -91,7 +93,12 @@ function portraitSurface(mat,index){
         *(1.-smoothstep(.092,.137,abs(local.y+.025)));
       float warmth=(base.r-base.b)/max(.012,base.r);
       float skinMask=smoothstep(.14,.48,warmth)*smoothstep(.009,.06,base.r);
-      float skinWeight=skinMask*max(face,.67*(1.-smoothstep(.05,.11,local.y))*smoothstep(.24,.32,abs(atlasPoint.x)));
+      float exposed=(1.-smoothstep(.05,.11,local.y))*smoothstep(.12,.22,abs(atlasPoint.x));
+      float skinWeight=skinMask*max(face,.84*exposed);
+      ${lead?`
+        // Neck, shoulders and the back of the head on the sleeveless rig.
+        skinWeight=max(skinWeight,skinMask*(1.-cloth)*smoothstep(.98,1.16,bindPoint.y));
+      `:''}
       float roots=smoothstep(.035,.10,local.y)*(1.-smoothstep(.012,.08,base.r));
       float fabric=1.-smoothstep(-.24,-.145,local.y);
       float nearDetail=1.-smoothstep(2.8,7.,vViewPosition.z);
@@ -101,21 +108,36 @@ function portraitSurface(mat,index){
       vec2 tx=dFdx(vMapUv),ty=dFdy(vMapUv);
       float pixel=max(length(ax),length(ay));
       vec2 micro=vec2(0.);
-      float cornea=0.,glintLight=0.;
+      float cornea=0.,glintLight=0.,stubble=0.,thread=0.;
+      float tZone=face*(1.-smoothstep(.012,.041,abs(local.x)))*(1.-smoothstep(.018,.074,abs(local.y+.02)));
+      float nap=0.;
       if(nearDetail>0.){
         float resolved=nearDetail*(1.-smoothstep(.001,.0038,pixel));
         // Recover local contrast from the existing atlas mip chain. Bound
         // the correction at UV seams and fade it before minification.
         if(face>.01&&resolved>0.){
-          vec3 soft=textureLod(map,vMapUv,1.25).rgb;
+          vec3 soft=textureLod(map,vMapUv,1.8).rgb;
           vec3 contrast=clamp((base-soft)/max(base+soft,vec3(.035)),vec3(-.32),vec3(.32));
-          diffuseColor.rgb*=1.+contrast*face*resolved*.53;
+          diffuseColor.rgb*=1.+contrast*face*resolved*.88;
+          ${lead?`
+          // Keep the short greying beard and cropped hair attached in bind space.
+          float chin=1.-smoothstep(.038,.074,abs(local.x));
+          stubble=chin*smoothstep(.078,.105,-local.y)*(1.-smoothstep(.118,.15,-local.y));
+          stubble=max(stubble,smoothstep(.058,.092,local.y)*(1.-smoothstep(.052,.096,abs(local.x))));
+          stubble*=face*resolved;
+          `:''}
         }
         vec3 grain=fract(floor(atlasPoint*690.)*vec3(.1031,.103,.0973));
         grain+=dot(grain,grain.yzx+33.33);
         micro=(fract((grain.xy+grain.zz)*grain.yx)-.5)*resolved;
         float weave=sin(atlasPoint.y*850.)*sin((atlasPoint.x+atlasPoint.z)*683.);
-        diffuseColor.rgb*=1.+.065*micro.x*skinWeight+.056*weave*fabric*resolved+.18*micro.y*roots;
+        // Fine warp and weft interrupt the broader knit in the atlas.
+        float rib=sin(990.*(atlasPoint.x+atlasPoint.z*.61)+2.*sin(atlasPoint.y*54.));
+        thread=(weave*.59+rib*.41)*fabric*resolved*(1.-skinWeight);
+        diffuseColor.rgb*=1.+.106*micro.x*skinWeight+.15*thread+.28*micro.y*roots;
+        diffuseColor.rgb*=1.+stubble*(micro.y*.57-.13);
+        nap=clamp(fabric*(1.-skinWeight),0.,1.);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.96,.975,1.01),skinWeight);
         if(face>.45&&abs(local.y)<.022){
           vec2 eye=atlasPoint.xy-(local.x>0.?eyePair.xy:eyePair.zw);
           vec2 unit=eye/vec2(.021,.008);
@@ -139,7 +161,7 @@ function portraitSurface(mat,index){
         }
       }
       metalnessFactor*=1.-max(face,skinWeight);
-      roughnessFactor=mix(roughnessFactor,.55-.19*wetFace+.10*micro.x,skinWeight);
+      roughnessFactor=mix(roughnessFactor,.59-.18*wetFace+.13*micro.x-.105*tZone,skinWeight);
       roughnessFactor=mix(roughnessFactor,.68-.24*portraitRain,roots);
       // Damp shoulders and hems first. Work in bind space so patches follow the cloth.
       float soak=portraitRain;
@@ -154,16 +176,35 @@ function portraitSurface(mat,index){
       ${lead?'':'diffuseColor.rgb*=1.-portraitRain*(.08+.18*fabric);'}
     `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
-      normal=normalize(normal+vec3(micro,0.)*(.065*skinWeight+.105*roots));
+      vec3 pores=vec3(micro.x,micro.y,micro.x-micro.y);
+      normal=normalize(normal+mat3(viewMatrix)*pores*(.095*skinWeight+.14*roots+.10*stubble)
+                           +vec3(thread*.085,thread*.037,0.));
     `).replace('#include <opaque_fragment>',`
       vec3 viewRay=normalize(vViewPosition);
       float rim=1.-clamp(dot(viewRay,normal),0.,1.);
-      float skyWrap=clamp(.54+.46*normal.y,0.,1.);
+      vec3 worldN=normal*mat3(viewMatrix);
+      float skyWrap=clamp(.54+.46*worldN.y,0.,1.);
+      // Warm short-distance light wrap on cheeks and ears. Reduce in occlusion,
+      // under heavy cloud and after dark. No new point lights in the crowd.
+      float keyLight=smoothstep(.0,.19,portraitSun.y)*(1.-portraitCloud);
+      float ndl=dot(worldN,portraitSun);
+      float wrap=max(0.,1.-abs(ndl+.09)*2.25);
+      vec3 indirect=reflectedLight.indirectDiffuse;
+      outgoingLight+=indirect*vec3(.64,.205,.115)*wrap*skinWeight*keyLight;
+      float horizon=pow(1.-abs(reflect(-viewRay,normal).y),4.);
+      outgoingLight+=portraitLight*vec3(.82,.91,1.)*(.009+.019*wetFace)*horizon*skinWeight*(.43+rim);
+      outgoingLight+=indirect*nap*(.1+.52*rim*rim)*(1.-.52*soak);
+      outgoingLight*=1.-.13*skinWeight*(1.-tZone);
+      #ifdef USE_ENVMAP
+        // The photographed atlas already carries some diffuse skylight.
+        outgoingLight*=1.-.18*skinWeight;
+      #endif
+      outgoingLight+=vec3(.068,.074,.084)*stubble*pow(rim,2.)*portraitLight;
       vec3 bounce=vec3(.20,.23,.29)*skyWrap+vec3(.18,.095,.065);
       outgoingLight+=portraitLight*diffuseColor.rgb*bounce*(.68*skinWeight+.25*face+.34*fabric)*(1.-.35*smoothstep(.16,.55,base.r));
       outgoingLight+=skinWeight*rim*rim*vec3(.52,.18,.085)*(reflectedLight.indirectDiffuse+.35*reflectedLight.directDiffuse);
       outgoingLight+=portraitLight*rim*rim*(.032*roots+.017*fabric+.013*skinWeight)*vec3(.78,.86,1.);
-      outgoingLight+=portraitLight*(vec3(.68,.75,.81)*glintLight+cornea*(.22*diffuseColor.rgb+vec3(.008,.005,.003)));
+      outgoingLight+=portraitLight*(vec3(.81,.86,.89)*glintLight+cornea*(.22*diffuseColor.rgb+vec3(.008,.005,.003)));
       #include <opaque_fragment>
     `);
   };
@@ -416,6 +457,7 @@ export async function loadCharacter({file,name},compactAssets=false) {
   const variant=compactAssets&&/^\/models\/(tare|resident)\.glb$/.test(file);
   const {scene,animations}=await (variant?loader.loadAsync(file.replace('/models/','/models/performance/mobile-'))
     .catch(()=>loader.loadAsync(file)):loader.loadAsync(file));
+  await contactLight(scene);
   const prepared=new Set();
   scene.traverse(object=>{
     if(!object.isMesh) return;

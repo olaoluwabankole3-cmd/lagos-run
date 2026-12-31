@@ -241,3 +241,48 @@ export function buildingRuns(root){
     }
   };
 }
+
+// The full and compact GLBs share vertex order. Attach the bake before
+// creating the reduced index views so every actor and all its LODs share it.
+let contactData;
+export function decodeContact(buffer){
+  const view=new DataView(buffer),table=new Map();
+  for(let i=0;i<buffer.byteLength;){
+    if(i+8>buffer.byteLength)throw Error('Truncated contact header');
+    const n=view.getUint32(i,true),m=view.getUint32(i+4,true),key=n+':'+m;
+    i+=8;
+    if(!n||!m||m%3||i+n>buffer.byteLength||table.has(key))throw Error('Invalid contact data');
+    table.set(key,new Uint8Array(buffer,i,n));i+=n;
+  }
+  return table;
+}
+export async function contactLight(root){
+  contactData??=fetch(assetURL('/models/performance/contact.bin')).then(async res=>{
+    if(!res.ok)throw Error('Contact data missing');
+    return decodeContact(await res.arrayBuffer());
+  }).catch(error=>console.warn('Using base model lighting',error));
+  const fields=await contactData;
+  if(!fields)return;
+  const shared=new Set();
+  root.traverse(mesh=>{
+    const g=mesh.geometry;
+    if(!g?.index||g.attributes.color)return;
+    const field=fields.get(g.attributes.position.count+':'+g.index.count);
+    if(!field)return;
+    const rgb=new Uint8Array(field.length*3);
+    for(let i=0;i<field.length;i++){
+      const amount=Math.min(184,field[i]*.83);
+      rgb[3*i]=255-amount;
+      rgb[3*i+1]=255-amount*.96;
+      rgb[3*i+2]=255-amount*.88;
+    }
+    g.setAttribute('color',new BufferAttribute(rgb,3,true));
+    mesh.material.vertexColors=true;shared.add(mesh.material);
+  });
+  // Wheels and shell can share one material with unbaked glass or a distant proxy.
+  root.traverse(mesh=>{
+    const g=mesh.geometry;
+    if(!g||g.attributes.color||!shared.has(mesh.material))return;
+    g.setAttribute('color',new BufferAttribute(new Uint8Array(g.attributes.position.count*3).fill(255),3,true));
+  });
+}

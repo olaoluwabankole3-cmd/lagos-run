@@ -1,14 +1,29 @@
+import {shopDisplay} from '/realism.js';
 import * as T from '/three.module.js';
 import {daylight} from '/foundation.mjs';
 
-// Integrate a shallow layer of mist along the view ray. Work in the
-// existing vertex fog path, including for instanced and skinned geometry.
+// Interpolate a ray, not its length. The island ground quad spans more
+// than two kilometres, so its vertices can all be in the far fog even
+// when a fragment is directly underneath the camera.
+for(const chunk of ['fog_pars_vertex','fog_pars_fragment']){
+  T.ShaderChunk[chunk]=T.ShaderChunk[chunk].replace('varying float vFogDepth;', 'varying vec4 mistRay;');
+}
 T.ShaderChunk.fog_vertex=`
 #ifdef USE_FOG
   vec3 fogRay=mvPosition.xyz*mat3(viewMatrix);
   float cameraLayer=exp(-max(0.,cameraPosition.y)*.057);
   float surfaceLayer=exp(-max(0.,cameraPosition.y+fogRay.y)*.057);
-  vFogDepth=length(fogRay)*(.52+.25*(cameraLayer+surfaceLayer));
+  mistRay=vec4(fogRay,.50+.25*(cameraLayer+surfaceLayer));
+#endif`;
+T.ShaderChunk.fog_fragment=`
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float opticalDepth=fogDensity*mistRay.w;
+    float fogFactor=1.-exp(-opticalDepth*opticalDepth*dot(mistRay.xyz,mistRay.xyz));
+  #else
+    float fogFactor=smoothstep(fogNear,fogFar,length(mistRay.xyz)*mistRay.w);
+  #endif
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,fogFactor);
 #endif`;
 
 // Matching sky radiance for glass, paint and water, including devices
@@ -54,16 +69,16 @@ const anchorPoints=[
 
 
 export function createDaylight(scene, renderer, sun, hemi, software) {
-  const daylightColor=new T.Color(0xffeddb);
+  const daylightColor=new T.Color(0xfff0db);
   const duskColor=new T.Color(0xffb369);
-  const diffuseSky=new T.Color(0xc4dafe);
+  const diffuseSky=new T.Color(0xc2dcff);
   const stormSky=new T.Color(0xbdccdc);
   const pavement=new T.Color(0x887869);
   const eveningBounce=new T.Color(0xc88256);
   const moonGlow=new T.Color(0x6285b8);
   const nightFog=new T.Color(0x18263b);
-  const dayFog=new T.Color(0xb1c2cb);
-  const duskFog=new T.Color(0xe7ac86);
+  const dayFog=new T.Color(0x9ab3c5);
+  const duskFog=new T.Color(0xe3a57b);
   const dawnFog=new T.Color(0xf1bfaa);
   const rainFog=new T.Color(0x667c8a);
   const sunDirection=coast.sunBearing.value;
@@ -118,6 +133,11 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
           storm*=.58+.34*variation;
         }
         vec3 color=mix(night,mix(clouds,storm,cover),day);
+        // Blue skylight at the zenith gives way to warmer, dustier air near the lagoon.
+        float azimuth=dot(ray,sunDirection);
+        float clarity=day*(1.-cover)*smoothstep(.06,.58,above);
+        color*=mix(vec3(1.),vec3(.77,.89,1.035),clarity*(.7-.29*azimuth));
+        color+=vec3(.19,.087,.031)*dusk*exp(-above*4.)*(1.-cover);
         float sunDot=clamp(dot(ray,sunDirection),0.,1.);
         // Dust and water vapour scatter low sunlight towards the viewer.
         float air=exp(-above*7.);
@@ -252,15 +272,15 @@ export function createDaylight(scene, renderer, sun, hemi, software) {
       coast.groundSun.value.set(-sunDirection.x*reach,-sunDirection.z*reach,
         renderer.shadowMap.enabled?0:beam);
       sun.color.copy(moonGlow).lerp(daylightColor,day).lerp(duskColor,amber*(1-.18*period.morning)).lerp(stormSky,rain*.58);
-      sun.intensity=.22*coast.lunar.value+3.83*beam*(1-.17*amber);
-      hemi.intensity=.43+.14*coast.lunar.value+day*(1.22+.35*rain)+.24*amber;
+      sun.intensity=.22*coast.lunar.value+4.05*beam*(1-.19*amber);
+      hemi.intensity=.43+.14*coast.lunar.value+day*(1.04+.47*rain)+.16*amber;
       hemi.color.copy(diffuseSky).lerp(stormSky,rain).lerp(moonGlow,.65*night).lerp(dawnFog,.22*amber);
       hemi.groundColor.copy(pavement).lerp(eveningBounce,amber*.64).lerp(moonGlow,.48*night);
-      sun.shadow.radius=1.35+amber*1.15+rain*1.6;
+      sun.shadow.radius=1.65+amber*1.25+rain*1.85;
       sun.shadow.intensity=.38*coast.lunar.value+.96*Math.sqrt(beam);
-      sun.shadow.normalBias=.019+.018*(1-illumination.y);
-      scene.environmentIntensity=.045+.30*day*(1-.29*rain);
-      renderer.toneMappingExposure=1.04+.17*night-.05*amber;
+      sun.shadow.normalBias=.013+.015*(1-illumination.y);
+      scene.environmentIntensity=.045+.225*day*(1-.29*rain);
+      renderer.toneMappingExposure=1.06+.17*night-.035*amber;
       scene.fog.color.copy(nightFog).lerp(dayFog,day)
         .lerp(duskFog,amber*.76).lerp(dawnFog,.31*period.mist*(1-rain))
         .lerp(rainFog,rain*(.12+day*.64));
@@ -341,32 +361,13 @@ export function broadShops(scene,origin){
     const mat=new T.MeshBasicMaterial({map});
     inks.push([mat,power]);return mat;
   }
-  const shop=print(1024,320,(g,w,h)=>{
-    const shade=g.createLinearGradient(0,0,0,h);
-    shade.addColorStop(0,'#150f0c');shade.addColorStop(.28,'#bc7742');shade.addColorStop(1,'#130e11');
-    g.fillStyle=shade;g.fillRect(0,0,w,h);
-    let seed=521;
-    function random(){seed=seed*16807%2147483647;return seed/2147483647;}
-    for(let i=115;i<300;i+=44){
-      for(let x=0;x<w;x+=13){
-        g.fillStyle='hsl('+random()*55+' 48% '+(20+random()*36)+'%)';
-        g.fillRect(x,i-random()*12,11,28);
-      }
-      g.fillStyle='#2a1813';g.fillRect(0,i+27,w,10);
-    }
-    for(let x=0;x<=w;x+=128){
-      g.fillStyle='#172021';g.fillRect(x-9,0,18,h);
-      g.fillStyle='#fff1b8';g.fillRect(x+28,48,72,4);
-      g.fillStyle='#80a6be26';g.fillRect(x+10,0,109,h);
-    }
-    g.fillStyle='#141214';g.fillRect(0,285,w,35);
-  },.67);
   function shopfront(d,x,angle,w,name,caption,bg,ink,blade){
     const group=new T.Group();district.add(group);
     group.position.copy(broadPoint(origin,d,x));
     group.rotation.y=origin.yaw+(x>0?-1:1)*Math.PI/2+angle;
     fronts.push({center:group.localToWorld(new T.Vector3(0,3.6,1.2)),color:new T.Color(bg).lerp(new T.Color(ink),.18),d:0});
     panel(group,steel,0,1.69,.09,w,3.38,.18);
+    const shop=shopDisplay(print,name,bg,ink,coast,skyReflection);
     panel(group,shop,0,1.41,.186,w-.12,2.54);
     const brand=print(1536,208,(g,W,H)=>{
       g.fillStyle=bg;g.fillRect(0,0,W,H);
@@ -411,7 +412,7 @@ export function broadShops(scene,origin){
   shopfront(72,-12.82,.066,11,'ÀDÙKÉ','B A L O G U N    /    T E X T I L E S','#065443','#ffdf74','ADU');
   shopfront(65,7.88,.071,5,'YEMI','B A R B E R','#612923','#ffd1af');
   return player=>{
-    for(const [mat,power] of inks)mat.color.setScalar(power*(1.36-.42*coast.sunlight.value));
+    for(const [mat,power] of inks)mat.color.setScalar(power*(1.24-.61*coast.sunlight.value));
     for(const front of fronts)front.d=front.center.distanceToSquared(player);
     fronts.sort((a,b)=>a.d-b.d);
     for(let i=0;i<4;i++){

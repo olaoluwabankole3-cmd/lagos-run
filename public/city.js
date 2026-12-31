@@ -1,3 +1,4 @@
+import {cityCoat,cityLight} from '/realism.js';
 import {fitGlazing} from '/glazing.js';
 import {roadModel} from '/fleet.js';
 import {sportsCoupe} from '/supra.js';
@@ -201,20 +202,45 @@ const wheelTrim=new T.MeshStandardMaterial({color:0x313537,roughness:.39,metalne
 const clearGlass=new T.MeshPhysicalMaterial({transparent:true,opacity:.43,depthWrite:false,color:0x25393c,roughness:.18,metalness:.28,clearcoat:.85,side:T.DoubleSide});
 // Reflect the same HDR panorama as the background, including on low-power devices.
 function skyCoat(material,strength){
-  material.customProgramCacheKey=()=> 'sky-coat-'+strength;
+  const paint=material.name==='Automotive paint';
+  const pane=material.name==='Safety glazing';
+  material.customProgramCacheKey=()=> 'coastal-'+strength+'-'+paint+'-'+pane;
   material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,coast);
+    Object.assign(shader.uniforms,coast,cityLight);
     shader.fragmentShader=`
       uniform vec3 sunBearing;
       uniform float sunlight,amber,cloudCover;
       ${skyReflection}
+      ${cityCoat}
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 viewToEye=normalize(vViewPosition);
       vec3 reflectionDir=reflect(-viewToEye,normal)*mat3(viewMatrix);
       vec3 skySample=coastalReflection(reflectionDir);
-      float edge=pow(1.-abs(dot(viewToEye,normal)),3.);
-      float shine=${strength.toFixed(2)}*(.42+.58*edge)*smoothstep(-.12,.24,reflectionDir.y);
-      outgoingLight+=skySample*shine;
+      float edge=pow(1.-clamp(abs(dot(viewToEye,normal)),0.,1.),4.);
+      vec3 panel=cameraPosition-vViewPosition*mat3(viewMatrix);
+      float d=length(vViewPosition);
+      vec3 district=paintReflection(skySample,reflectionDir,panel,d);
+      float openness=sampleDistrict(panel.xz).g;
+      float alignment=max(0.,dot(reflectionDir,sunBearing));
+      float spec=pow(alignment,540.)*sunlight*(1.-cloudCover);
+      float strength=${strength.toFixed(3)};
+      ${paint?`
+        // Dielectric top coat above a coloured base. Preserve dark trim and
+        // wheel arches on the single-atlas vehicles.
+        float varnish=smoothstep(.003,.028,max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b));
+        strength=varnish*(strength+.16);
+        float shoulder=smoothstep(-.6,.18,reflectionDir.y);
+        outgoingLight*=.84+.16*openness;
+        outgoingLight+=district*strength*(.36+.64*edge)*(.48+.52*shoulder);
+        outgoingLight+=vec3(1.,.86,.68)*spec*varnish*openness*1.4;
+      `:pane?`
+        float paneAlpha=.06+.16*edge;
+        diffuseColor.a=mix(diffuseColor.a,.94,paneAlpha);
+        outgoingLight=outgoingLight*.72+district*strength*(.60+.72*edge);
+        outgoingLight+=vec3(.72,.87,1.)*spec*openness*.82;
+      `:`
+        outgoingLight+=district*strength*(.52+.48*edge);
+      `}
       #include <opaque_fragment>
     `);
   };

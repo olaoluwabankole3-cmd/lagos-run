@@ -99,3 +99,11 @@ Press **I** or use the phone icon and choose **My businesses**. First-time owner
 **Service and profit.** Adjust walk-in prices, check for lost orders and answer complaints by the next evening. Staff, queues, empty shelves and pricing affect satisfaction and future demand. Use **Profit & loss** for today’s running totals, a seven-day comparison and fourteen daily statements. Net income includes inventory costs, cover, wages earned and direct expenses. Shop cash also reflects withdrawals, payment dates and the timing of settlement. The property statement shows the return since purchase. Figures are in fictional game naira.
 
 Run `node --test tests/business.test.mjs` for the simulation. With the static build on port 3000, run `node tests/business-browser.mjs` and `TOUCH=1 node tests/business-browser.mjs` to check ownership, interviews, staffing at all three locations, stock, complaints, payroll, reports and persistence on an isolated funded save.
+
+## Phase 13 lighting and materials
+
+Compare eight matched in-game views at [/realism/](https://lagos-run-ebon.vercel.app/realism/). Drag the divider or use the arrow keys. The static build keeps these comparison images out of the offline game download.
+
+Run `node tools/bake-island-light.mjs` after changing the island buildings or roads. This generates the height, sky visibility and kerb data used for nearby reflections and street shading. Moving traffic is absent from the height map. Run `node tools/bake-contact-light.mjs` after changing a character or vehicle mesh. Full and compact versions share the shading data and must keep the same vertex order. Both generated files are checked in.
+
+Run `npm test` and `npm run build:static`, then serve `dist` on port 3000. Run `node tests/realism-browser.mjs` for the game and `node tests/realism-gallery-browser.mjs` for the comparisons. Use `SHOTS=./capture` to save images. For the game test, `TOUCH=1` exercises compact rendering and `PBR=1` forces the hardware shading path in software Chromium. `BENCH=1` records five synchronous render times per view, which include GPU readback and do not measure gameplay frame rate.

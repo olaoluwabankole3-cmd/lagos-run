@@ -1,3 +1,5 @@
+import {rooftops,plasterDetail} from './roofline.js';
+import {paneCoordinates,cityLight,fieldGLSL,windowFinish} from './realism.js';
 import {assetURL} from './render-budget.js';
 import {worldIndex} from './world-index.mjs';
 import {streamTiles} from './world-stream.mjs';
@@ -76,6 +78,12 @@ export async function loadBlenderCity({software=false,mobile=false,compactAssets
     const treated=new Set();
     root.traverse(object => {
       if(object.isMesh) for(const mat of Array.isArray(object.material)?object.material:[object.material]){
+        if(mat.name==='Game glazing'){
+          if((object.userData.DetailLayer??object.parent?.userData.DetailLayer)==='frontage'){
+            paneCoordinates(object);
+            mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1;
+          }else paneCoordinates(object,true);
+        }
         if(treated.has(mat)) continue;
         treated.add(mat);
         if(/glazing|masonry|urban soil|asphalt aggregate|weathered cement|painted timber|marine blue|faded blue enamel|concrete roofs|exposed aggregate/i.test(mat.name)) treatSurface(mat);
@@ -113,6 +121,7 @@ export async function loadBlenderCity({software=false,mobile=false,compactAssets
     return {root,update,bridgeMaterial};
   }
   const base=prepare(city);
+  const skyline=rooftops(city);
   const stream=streamTiles(split?worldIndex:[],{
     software,
     online:()=>navigator.onLine||!!document.body.dataset.offlineReady,
@@ -145,18 +154,35 @@ export async function loadBlenderCity({software=false,mobile=false,compactAssets
   });
   function updateDetail(p,compact=false,velocity,view=null){
     sceneryView=view;
-    base.update(p,compact);stream.update(p,velocity,compact);
+    skyline(p,compact,view);base.update(p,compact);stream.update(p,velocity,compact);
   }
   return {city,landing,obstacles,updateDetail,bridgeMaterial:base.bridgeMaterial,stream:stream.stats};
 
 }
 
-function treatSurface(material) {
+export function treatSurface(material) {
   const glazing=/glazing/i.test(material.name);
   const pavement=/soil|asphalt|cement|aggregate/i.test(material.name);
-  material.customProgramCacheKey=()=>glazing?'glass':pavement?'pavement':'rendered cement';
+  const land=/Urban soil/.test(material.name);
+  const road=/asphalt/.test(material.name);
+  const windows=material.name==='Game glazing'||/^Island glazing/.test(material.name);
+  if(road){
+    // The lane paint shares a quantized surface with the asphalt.
+    material.polygonOffset=true;material.polygonOffsetUnits=1;
+    material.polygonOffsetFactor=.52;
+  }
+  const wall=/Weathered masonry/.test(material.name);
+  material.customProgramCacheKey=()=>windows?'island panes':glazing?'glass':land?'pavers':road?'aggregate':pavement?'pavement':wall?'plaster':'rendered cement';
   material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,coast);
+    Object.assign(shader.uniforms,coast,cityLight);
+    if(wall){
+      shader.vertexShader='attribute vec3 elevation; varying vec3 wallLayout;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n wallLayout=elevation;');
+      shader.fragmentShader='varying vec3 wallLayout;\n'+shader.fragmentShader;
+    }
+    if(windows){
+      shader.vertexShader='attribute vec4 bayInfo; varying vec4 bay;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n bay=bayInfo;');
+      shader.fragmentShader='varying vec4 bay;\n'+shader.fragmentShader;
+    }
     shader.vertexShader='varying vec3 facadeP;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
       facadeP=(modelMatrix*vec4(transformed,1.)).xyz;
@@ -166,6 +192,8 @@ function treatSurface(material) {
       uniform float sunlight,cloudCover,amber;
       uniform vec3 sunBearing,litFronts[4],frontColors[4];
       ${glazing?skyReflection:''}
+      ${land||road||wall?fieldGLSL:''}
+      uniform vec3 groundSun;
       float grainAt(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
         q+=dot(q,q.yzx+33.33);
@@ -187,11 +215,51 @@ function treatSurface(material) {
       vec3 glassSky=coastalReflection(reflected);
       float border=.03+.17*patina(vec2(atan(reflected.z,reflected.x)*29.,6.));
       float skyAmount=.18+.82*smoothstep(border-.07,border+.08,reflected.y);
+      ${windows?windowFinish+' else ':''}{
       outgoingLight=outgoingLight*.6+glassSky*skyAmount*(.11+.47*grazing)*(.63+.66*tint);
       float inside=step(.74,tint)*(.67+.33*smoothstep(.15,.73,fract(facadeP.y*3.5)));
       outgoingLight+=mix(vec3(1.2,.61,.26),vec3(.64,.85,1.),step(.934,tint))*inside*(1.-smoothstep(.06,.62+.36*tint,sunlight));
+      }
     `:pavement?`
-      float patches=patina(facadeP.xz*.45)*.55+patina(facadeP.xz*2.9)*.45;
+      vec2 p=facadeP.xz;
+      float patches=patina(p*.45)*.55+patina(p*2.9)*.45;
+      ${land||road?`
+      vec3 zone=sampleDistrict(p);
+      float shelter=1.-zone.g;
+      float dustRim=zone.b*(.42+.88*patches);
+      // Shadow maps cover the player. Extend roofs into the distance
+      // and give the phone path the same moving sun without a shadow pass.
+      float sunReach=groundSun.z>0.?groundSun.z:smoothstep(16.,29.,length(vViewPosition))*sunlight*(1.-cloudCover);
+      float blocked=0.;
+      if(sunReach>.01&&sunBearing.y>.01){
+        for(int i=0;i<5;i++){
+          float r=2.5+float(i)*(2.5+1.4*float(i));
+          float roofHeight=sampleDistrict(p+sunBearing.xz*r).r*127.5;
+          blocked=max(blocked,smoothstep(.4,2.7,roofHeight-facadeP.y-r*sunBearing.y));
+        }
+      }
+      outgoingLight*=mix(vec3(1.),vec3(.31,.41,.56),blocked*sunReach);
+      outgoingLight*=1.-shelter*vec3(.69,.64,.52);
+      outgoingLight=mix(outgoingLight,outgoingLight*vec3(1.3,.91,.62),dustRim*.67);
+      `:''}
+      ${land?`
+      vec2 slab=mat2(.97167,-.23631,.23631,.97167)*p/vec2(.94,.59);
+      vec2 aa=max(vec2(.001),fwidth(slab));
+      slab.x+=.5*mod(floor(slab.y),2.);
+      vec2 joint=abs(fract(slab)-.5);
+      vec2 edge=smoothstep(.487-aa*.47,.5+aa*.53,joint)*(1.-smoothstep(.03,.35,aa));
+      float variation=grainAt(floor(slab));
+      float seam=max(edge.x,edge.y);
+      outgoingLight*=vec3(1.18,1.13,1.07)*(.69+.37*variation+.21*patches)*(1.-.66*seam);
+      outgoingLight*=1.-.24*dustRim;
+      `:''}
+      ${road?`
+      outgoingLight*=mix(vec3(.90,.93,.98),vec3(1.09,.99,.91),patches);
+      #ifdef USE_ENVMAP
+        outgoingLight*=.86;
+      #endif
+      outgoingLight+=vec3(.021,.012,.006)*dustRim*sunlight;
+      `:''}
       outgoingLight*=.74+.31*patches;
       outgoingLight*=mix(vec3(.91,.88,.84),vec3(.91,.96,1.),smoothstep(.3,.67,patches));
     `:`
@@ -201,6 +269,18 @@ function treatSurface(material) {
       float splash=1.-smoothstep(.04,1.84,facadeP.y-stain*.71);
       outgoingLight*=mix(vec3(.98,1.,1.),vec3(.55,.46,.38),stain*.23+splash*.67);
       outgoingLight*=.89+.13*patina(surface*5.7);
+      ${wall?`
+      vec3 facing=normal*mat3(viewMatrix);
+      vec3 elevation=wallLayout;
+      float shade=1.-sampleDistrict(facadeP.xz+facing.xz*1.3).g;
+      float run=patina(surface*vec2(7.,.32));
+      float base=1.-smoothstep(.08,.39,facadeP.y-.15*run);
+      float salt=smoothstep(.34,.76,.44*run+.38*stain+.3*splash);
+      outgoingLight*=1.-.45*base;
+      outgoingLight*=mix(vec3(1.),vec3(.79,.71,.59),salt);
+      outgoingLight*=1.-shade*(1.-smoothstep(.5,13.,facadeP.y))*vec3(.54,.50,.42);
+      ${plasterDetail}
+      `:''}
     `)+`
       if(facadeP.y<11.){
         vec3 spill=vec3(0.);

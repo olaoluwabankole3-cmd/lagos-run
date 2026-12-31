@@ -1,3 +1,5 @@
+import {officeTrim} from '/roofline.js';
+import {cityLight,loadIslandLight} from '/realism.js';
 import {employer,careerLine,absenceRisk} from './careers.mjs';
 import {alertText,atRisk} from './banking.mjs';
 import {quote,listed,portfolio} from './property.mjs';
@@ -275,6 +277,7 @@ const pressure=()=>photoMode?0:automatic()?resolution.tier:graphics.quality==='l
 const compactView=()=>!photoMode&&graphics.quality!=='high'&&(mobile||pressure()>=2);
 function applyGraphics() {
   const high=graphics.quality==='high';
+  cityLight.fineFinish.value=compactView()?0:1;
   const low=graphics.quality==='low';
   const pixels=innerWidth*innerHeight;
   const base=software?Math.min(1,Math.sqrt(595000/pixels)):Math.min(1.6,devicePixelRatio,Math.sqrt(3200000/pixels));
@@ -332,6 +335,7 @@ if(!intro.open) intro.showModal();
 const leads=[{name:'Tomi Adebayo',file:'/models/tomi.glb'},{name:'Tare Briggs',file:'/models/tare.glb'},{name:'Resident',file:'/models/resident.glb'}];
 const compactAssets=mobile&&graphics.quality!=='high';
 configureFleet(compactAssets);
+loadIslandLight(compactAssets);
 const citizens=Array.from({length:10},(_,id)=>({name:'Citizen '+id,file:'/models/'+(compactAssets?'lite-':'citizen-')+id+'.glb'}));
 let readyGroups=0,totalGroups=0;
 function trackLoad(task){
@@ -527,7 +531,7 @@ for(const button of document.querySelectorAll('[data-outfit]'))button.onclick=()
   changeOutfit(life.profile(driverId()).outfit);
   refreshClock();
 };
-const trial=makeMarinaTrial(bridgeDeckHeight,Boolean(blenderCity?.landing),(tomi??tare)?.userData.civilian?.({index:12,clerk:true}),office,officeLayout);
+const trial=makeMarinaTrial(bridgeDeckHeight,Boolean(blenderCity?.landing),(cast[5]??tomi??tare)?.userData.civilian?.({index:12,clerk:true}),office,officeLayout);
 scene.add(trial.group);
 const footShadow=makeContactShadow(1.12,1.42,software?.86:.48);
 const guideShadow=makeContactShadow(.94,1.22,software?.75:.4);
@@ -535,7 +539,8 @@ guideShadow.position.copy(trial.guide.avatar.position).y+=.018;
 trial.group.add(guideShadow);
 if(office) {
   scene.add(trial.guide.avatar,guideShadow);
-  const officeLamp=new T.PointLight(0xffd69e,17,7,1.65);
+  officeTrim(scene,office,officeLayout,trial.yaw);
+  const officeLamp=new T.PointLight(0xffe4c3,10,7,1.65);
   officeLamp.position.copy(office.point(25.14,-5.71)).y=2.47;
   scene.add(officeLamp);
 }
@@ -923,7 +928,8 @@ const currentSpec=()=>borrowed?fleetSpecs[borrowed.style]:garage[carIndex];
 const isRoadCar=style=>!['bicycle','motorbike','jetski','boat'].includes(style);
 function equipDriver(record,index){
   if(record.space)return;
-  const actor=(tomi??tare)?.userData.civilian({index:index+23})??makePerson({shirt:0x557066,skin:0x805433});
+  const driver=record.style==='police'?tomi:cast[[0,6,4,1,8,7,5][index%7]];
+  const actor=(driver??tomi??tare)?.userData.civilian({index:index+23})??makePerson({shirt:0x557066,skin:0x805433});
   record.driver=actor;
   if(record.style==='police')uniform(actor,2+index%4);
   record.occupied=true;

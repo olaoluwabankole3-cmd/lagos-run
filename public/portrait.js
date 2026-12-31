@@ -247,7 +247,12 @@ export function streetLens(renderer,camera,scene){
         arm=mat2(-.73737,.67549,-.67549,-.73737)*arm;
         glow+=bright(sampleAt(arm*float(i)*1.6));
       }
-      c=max(vec3(0.),c+clamp(c-mid,-.095,.095)*.32)+glow*.014;
+      // Lift medium-frequency texture without outlining skin or adding
+      // a second bright edge to a chrome highlight at low resolution.
+      vec3 detail=c-mid;
+      float contrast=length(detail)/(length(c)+length(mid)+.055);
+      float sharpen=mix(.38,-.12,smoothstep(.15,.53,contrast));
+      c=max(vec3(0.),c+clamp(detail,-.16,.16)*sharpen)+glow*.011;
       vec2 delta=uv0-sun.xy;
       delta.x*=px.y/px.x;
       if(sun.z>0.){
@@ -260,8 +265,8 @@ export function streetLens(renderer,camera,scene){
       }
       c*=exp2(texture2D(exposureMap,vec2(.5)).r-.5);
       float l=dot(c,vec3(.2126,.7152,.0722));
-      c=mix(vec3(l),c,1.08);
-      c*=mix(vec3(.92,1.,1.09),vec3(1.06,1.012,.954),smoothstep(.0,.52,l));
+      c=mix(vec3(l),c,1.035);
+      c*=mix(vec3(.946,1.,1.08),vec3(1.042,1.011,.966),smoothstep(.0,.52,l));
       c*=1.-.38*dot(uv0-.5,uv0-.5);
       gl_FragColor=vec4(max(c,vec3(0.)),1.);
       #include <tonemapping_fragment>

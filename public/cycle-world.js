@@ -1,3 +1,6 @@
+import {treatSurface} from '/blender-city.js';
+import {wind} from '/breeze.mjs';
+import {paneCoordinates,harbourTrees} from '/realism.js';
 import * as T from '/three.module.js';
 import { GLTFLoader } from '/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/meshopt_decoder.module.js';
@@ -69,6 +72,17 @@ export async function loadCycling() {
   route.add(road);
   route.position.copy(origin);
   route.rotation.y=heading;
+  route.updateMatrixWorld(true);
+  const dressed=new Set();
+  route.traverse(mesh=>{
+    if(!mesh.isMesh)return;
+    const mat=mesh.material;
+    if(/^Island glazing/.test(mat.name))paneCoordinates(mesh);
+    if(dressed.has(mat))return;
+    dressed.add(mat);
+    if(/^Island canopy/.test(mat.name))harbourTrees(mat,wind);
+    else if(/^Island (glazing|street infill|roof)/.test(mat.name))treatSurface(mat);
+  });
 
   return { course, route, bicycle, obstacles, yaw:heading-Math.PI/2, world, local, surface,
     pierContact:hull=>supports.some(point=>circleTouches(hull,point.x,point.z,.73)),
