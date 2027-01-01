@@ -241,7 +241,9 @@ function workTeam(scene,make,shadow,sound){
       key==='roller'?[.213,1.077,-.368]:key==='saw'?[.186,1.06,-.454]:[.213,1.05,-.41];
     for(const i of [-1,1]){
       if(key==='paddle'&&i<0)continue;
-      reachFor(a,i,g.localToWorld(wrist.set(i*x,y,z)),1);
+      const horizontal=key==='breaker'||key==='roller'||key==='saw';
+      const radius=key==='breaker'?.034:key==='paddle'?.015:key==='meter'?.018:.026;
+      reachFor(a,i,g.localToWorld(wrist.set(i*x,y,z)),1,horizontal?'tool':'handle',radius);
     }
   }
   // A small local particle pool for the breaker and saw, shared by both jobs.

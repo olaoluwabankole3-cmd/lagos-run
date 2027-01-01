@@ -377,7 +377,7 @@ function attendants(scene,p,person){
       parcel.rotation.y=builder.rotation.y;
       parcel.position.copy(builder.position).add(new T.Vector3(-Math.sin(builder.rotation.y)*.4,1.11,-Math.cos(builder.rotation.y)*.4));
       if(parcel.visible)for(const side of [-1,1])
-        reachFor(builder,side,parcel.localToWorld(new T.Vector3(side*.268,0,0)),.98);
+        reachFor(builder,side,parcel.localToWorld(new T.Vector3(side*.268,0,0)),.98,'support');
     }
     if(clerk.visible){
       face(clerk,player.distanceTo(clerk.position)<3.76?player:pos(0,5.2),dt);
@@ -607,7 +607,7 @@ export function growthScene({scene,city,indexOutline,person,player,clock,distric
     bundle.visible=true;
     actor.getWorldQuaternion(bundle.quaternion);
     bundle.position.copy(actor.localToWorld(new T.Vector3(0,1.12,-.398)));
-    for(const i of [-1,1])reachFor(actor,i,bundle.localToWorld(new T.Vector3(i*.243,-.06,0)),1);
+    for(const i of [-1,1])reachFor(actor,i,bundle.localToWorld(new T.Vector3(i*.243,-.06,0)),1,'support');
   }
   return {update,blocks,carry,employee:(id,i)=>plots.find(a=>a.p.id===id)?.actors?.hires.get(i)};
 }

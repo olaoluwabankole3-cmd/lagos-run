@@ -1,3 +1,4 @@
+import {palmPosition,turnWrist} from './hands.js';
 import * as T from '/three.module.js';
 import {setTask} from './daily.js';
 import {centerX,shoreZ,deck,mart,venues,records,openAt} from './quay.mjs';
@@ -95,7 +96,7 @@ export function shopLife(scene,resident,locals,blocked){
     const go=(x,z,next,seat=false)=>{
       if(walk(p,point(x,0,z),dt,player,seat))phase(p,next);
     };
-    const plan={kind:'shop',start:0,carry:p.carry?1:0};
+    const plan={kind:'shop',stock:kind,start:0,carry:p.carry?1:0};
     if(p.state==='browse'){
       const scan=hasItem(p);
       face(a,scan||kind==='bank'?-Math.PI/2:Math.PI,dt);
@@ -169,7 +170,7 @@ export function shopLife(scene,resident,locals,blocked){
     const dx=a.position.x-s.source.x,dz=a.position.z-s.source.z;
     const angle=Math.atan2(dx,dz)-a.rotation.y;
     const rise=p.avatar.userData.daily?.rise??0;
-    setTask(a,{kind:'shop',start:0,seated:seated(p),rise,carry:p.carry?1:0,flinch,
+    setTask(a,{kind:'shop',stock:p.kind,start:0,seated:seated(p),rise,carry:p.carry?1:0,flinch,
       look:Math.atan2(Math.sin(angle),Math.cos(angle)),side:p.side||1},t);
   }
   function cooperate(s,dt,player){
@@ -223,7 +224,7 @@ export function shopLife(scene,resident,locals,blocked){
             const x=s.outage?centerX+site.x:player.x,z=s.outage?shoreZ+20:player.z;
             face(p.avatar,Math.atan2(p.avatar.position.x-x,p.avatar.position.z-z),dt*.4);
           }
-          setTask(p.avatar,{kind:'shop',start:0,wait:true,seated:seated(p),carry:p.carry?1:0},p.watchTime);
+          setTask(p.avatar,{kind:'shop',stock:p.kind,start:0,wait:true,seated:seated(p),carry:p.carry?1:0},p.watchTime);
         }
         continue;
       }
@@ -250,22 +251,35 @@ export function shopLife(scene,resident,locals,blocked){
       if(!s.active||s.evacuating||s.outage){item.visible=cash.visible=false;continue;}
       item.visible=hasItem(p)&&(!p.carry||a.visible);
       if(p.carry&&a.visible){
-        const wrist=p.wrist??=a.getObjectByName('wristR');
-        if(wrist)wrist.getWorldPosition(item.position);
-        else item.position.copy(a.position).add(new T.Vector3(0,1,0));
-        item.position.add(new T.Vector3(-.04,.017,-.102).applyQuaternion(a.quaternion));
+        const vinyl=p.kind==='vinyl';
+        const mode=vinyl?'sleeve':'support';
         item.quaternion.copy(a.quaternion);
-        if(p.kind==='vinyl')item.rotateY(Math.PI/2);
-        if(p.state==='browse')item.rotateX(.3*Math.sin(3*p.t));
+        if(p.state==='browse')item.rotateX(.21*Math.sin(3*p.t));
+        const wrist=p.wrist??=a.getObjectByName('wristR');
+        if(wrist){
+          // Keep the box on the palm, or pinch the lower edge of a record.
+          const pose=item.quaternion.clone();
+          if(!vinyl)pose.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),-Math.PI/2));
+          pose.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));
+          turnWrist(wrist,pose);
+        }
+        if(!palmPosition(a,1,mode,item.position))item.position.copy(a.position).add(new T.Vector3(0,1,0));
+        if(vinyl)item.translateY(.114);
+        else item.translateY(p.kind==='cloth'?.021:.095);
       }else{item.position.copy(p.shelf);item.rotation.set(0,0,0);}
       // An interruption freezes the exchange. A note already on the counter stays there.
       cash.visible=!(s.history?.until>Date.now())&&!s.incident&&a.visible&&p.state==='pay'&&p.t>.12&&p.t<2.16;
       if(cash.visible){
         const hand=p.t<1.18?a:s.clerk.avatar;
-        hand.getObjectByName('wristL')?.getWorldPosition(cash.position);
+        // The thumb presses the note onto the index finger. Lay it
+        // flat as the cashier takes over at the counter.
+        const wrist=hand.getObjectByName('wristL');
+        const pose=hand.quaternion.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,0,-Math.PI/2,'ZXY')));
+        if(wrist)turnWrist(wrist,pose);
+        if(!palmPosition(hand,-1,'pinch',cash.position))wrist?.getWorldPosition(cash.position);
         const transfer=smooth(p.t,.72,1.02)*(1-smooth(p.t,1.31,1.7));
         cash.position.lerp(point(s.lane+.16,1.002,s.till),transfer);
-        cash.rotation.set(.32*(1-transfer),.2,.06);
+        cash.quaternion.copy(hand.quaternion).slerp(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),.2),transfer);
       }
     }
   }

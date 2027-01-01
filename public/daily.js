@@ -1,3 +1,4 @@
+import {holdProp,handCenter,turnWrist} from './hands.js';
 import * as T from '/three.module.js';
 import {exchange,socialCue,subtitleTrack} from '/face.mjs';
 
@@ -38,6 +39,7 @@ const phrase=subtitleTrack('Hello? Yes, I am on my way. See you soon.');
 const emergency=subtitleTrack('Please send help! There was a crash.');
 const smooth=T.MathUtils.smoothstep;
 const v=(...args)=>new T.Vector3(...args);
+const horizontal=v(1,0,0);
 function prop(kind){
   if(!props.has(kind)){
     const group=new T.Group();group.name="daily-"+kind;
@@ -46,16 +48,53 @@ function prop(kind){
       mesh.position.set(x,y,z);group.add(mesh);return mesh;
     };
     if(kind==='phone'){
-      part(new T.BoxGeometry(.012,.154,.076),0x151b24,0,0,0,.26);
-      part(new T.BoxGeometry(.003,.143,.068),0x255671,-.006,0,0,.18);
-      const lens=part(new T.CylinderGeometry(.008,.008,.003,10),0x4c5560,.007,.058,.02);
-      lens.rotation.z=Math.PI/2;
+      // The handset is held across its short edge. Round the case and
+      // recess the screen so it stays readable in the close camera.
+      const plate=(x,w,h,r,d,color)=>{
+        const s=new T.Shape();
+        s.moveTo(-w+r,-h);s.lineTo(w-r,-h);
+        s.quadraticCurveTo(w,-h,w,-h+r);s.lineTo(w,h-r);
+        s.quadraticCurveTo(w,h,w-r,h);s.lineTo(-w+r,h);
+        s.quadraticCurveTo(-w,h,-w,h-r);s.lineTo(-w,-h+r);
+        s.quadraticCurveTo(-w,-h,-w+r,-h);
+        const geo=new T.ExtrudeGeometry(s,{curveSegments:4,steps:1,depth:d,bevelSize:.0008,bevelThickness:.0007,bevelSegments:2});
+        geo.rotateY(Math.PI/2);
+        return part(geo,color,x-d/2,0,0,.25);
+      };
+      plate(0,.037,.076,.009,.009,0x232932).material.metalness=.44;
+      plate(-.005,.034,.073,.008,.00065,0x19344c);
+      for(const y of [.045,.063]){
+        const lens=part(new T.CylinderGeometry(.0078,.0078,.004,20),0x101822,.006,y,.023,.15);
+        lens.rotation.z=Math.PI/2;
+      }
+      part(new T.SphereGeometry(.0027,10,6),0xf2ecce,.0055,.055,.009);
     }else if(kind==='drink'){
-      part(new T.CylinderGeometry(.033,.034,.15,14),0x89b8c8,0,0,0,.19);
-      part(new T.CylinderGeometry(.014,.033,.036,14),0xb5d9db,0,.093,0,.18);
-      part(new T.CylinderGeometry(.014,.014,.022,12),0xc1e8e8,0,.122,0);
-      part(new T.CylinderGeometry(.034,.035,.057,14),0x14749b,0,.006,0);
-      part(new T.CylinderGeometry(.0345,.035,.011,14),0xf1f6e8,0,.018,0);
+      // Ribbed PET bottle with an open lip, inset base and printed wrap.
+      const profile=[[0,-72],[14,-72],[24,-77],[29,-77],[33,-74],[34,-71]];
+      for(const y of [-66,-55,-44,-33,42,53,64])profile.push([34,y-2],[32.6,y],[34,y+2]);
+      profile.push([34,72],[33,78],[30,85],[19,96],[15,102],[13,107],[13,110],
+        [16,111],[16,114],[13,114],[13,118],[14,119],[14,121],[13,122],
+        [13,130],[14,131],[14,133],[11,133],[11,117],[0,115]);
+      const shell=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r*.001,y*.001)),28);
+      const bottle=part(shell,0xa7cbd3,0,0,0,.18);
+      bottle.material.metalness=.16;
+      const label=document.createElement('canvas');
+      label.width=512;label.height=160;
+      const ctx=label.getContext('2d');
+      ctx.fillStyle='#067782';ctx.fillRect(0,0,512,160);
+      ctx.fillStyle='#003d5e';
+      ctx.beginPath();ctx.moveTo(0,85);
+      for(let x=0;x<512;x+=256)ctx.bezierCurveTo(x+123,22,x+178,127,x+256,85);
+      ctx.lineTo(512,160);ctx.lineTo(0,160);ctx.fill();
+      ctx.textAlign='center';ctx.fillStyle='#f5ecd2';
+      ctx.fillRect(0,5,512,3);ctx.fillRect(0,152,512,3);
+      for(const x of [128,384]){
+        ctx.font='italic bold 64px serif';ctx.fillText('ÀJÀLÁ',x,90);
+        ctx.font='bold 13px sans-serif';ctx.fillText('S P R I N G   W A T E R',x,120);
+      }
+      const wrap=part(new T.CylinderGeometry(.0348,.0348,.065,28,1,true),0xffffff,0,.004,0,.38);
+      const ink=new T.CanvasTexture(label);ink.colorSpace=T.SRGBColorSpace;
+      wrap.material.map=ink;
     }else{
       // A wrapped bread roll. The top shortens after each bite.
       const roll=part(new T.SphereGeometry(.046,12,9),0xd98834,0,.035,0);
@@ -168,6 +207,7 @@ export function dailyRig(actor,reach){
   const world=p=>actor.localToWorld(p);
   const local=b=>actor.worldToLocal(b.getWorldPosition(v()));
   const face=actor.userData.face;
+  const orientation=new T.Quaternion(),tiltAxis=new T.Euler(),offset=v();
   function bottle(p){
     if(!items.has('drink')){
       const obj=prop('drink');actor.add(obj);items.set('drink',obj);
@@ -177,8 +217,7 @@ export function dailyRig(actor,reach){
   }
   return {
     alignGrip(){
-      if(held?.visible&&held.name==='daily-umbrella')
-        held.position.copy(local(limbs[1][5])).add(v(-.032,.01,-.07));
+      if(held?.visible&&held.name==='daily-umbrella')holdProp(actor,held,'umbrella');
     },
     restore(){
       if(!applied)return;
@@ -228,7 +267,7 @@ export function dailyRig(actor,reach){
           const frame=umbrella(plan.index);items.set(kind,frame);actor.add(frame);
         }
         held=items.get(kind);heldProps.set(actor,held);held.visible=true;
-        held.position.copy(local(hand)).add(fingers.multiplyScalar(.078));
+
         held.rotation.set(.12+.022*Math.sin(t*1.8),0,.19+.03*Math.sin(t*1.1));
         const spread=.055+.945*smooth(plan.open,.31,1);
         held.scale.set(spread,smooth(plan.open,0,.36),spread);
@@ -255,22 +294,32 @@ export function dailyRig(actor,reach){
         const giving=kind==='offer',carrying=kind==='carry';
         const out=carrying?0:smooth(t,.07,.66)*(1-smooth(t,.87,1.47));
         const grip=carrying?1:giving?1-smooth(t,.84,1.45):smooth(t,.1,.66);
+        // Shift the shoulder forward before straightening the elbow.
+        // The receiving palm is lower and needs a little more reach.
+        spine.rotateX(-(giving?.092:.15)*out);
+        head.rotateX(.047*out);
         const wrist=local(hand);
-        const target=v(.25,1.10,-.24);
+        const target=v(.254,1.15,-.28);
+        // Two hands reach around one bottle. Each palm takes its own
+        // band of the cylinder, keeping the rim in place on transfer.
+        const band=(giving?.041:-.041)*out/actor.scale.y;
         if(!carrying){
           const midpoint=actor.worldToLocal(plan.peer.clone()).multiplyScalar(.5);
-          midpoint.y=(giving?1.19:1.09)/actor.scale.y;
-          midpoint.z+=.083;midpoint.x+=.046;
-          target.lerp(midpoint,out);
+          midpoint.y+=1.14/actor.scale.y+band;
+          handCenter(actor,1,kind,offset).applyAxisAngle(horizontal,-Math.PI/2);
+          target.lerp(midpoint.sub(offset),out);
         }
-        const palm=hand.getWorldQuaternion(new T.Quaternion());
         reach(upper,lower,hand,world(wrist.lerp(target,grip)),direction(v(.47,-1,.16)));
-        const bend=new T.Quaternion().setFromAxisAngle(direction(v(1,0,0)),1.87*grip);
-        hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(bend).multiply(palm));
-        if(carrying||giving===(t<.76)){
-          bottle(local(hand).add(v(-.046,giving?-.05:.05,-.083)));
+        const showing=carrying||giving===(t<.76);
+        if(showing){
+          bottle(local(hand));
+          holdProp(actor,held,kind,grip);
+          held.position.y-=band;
           if(carrying)held.scale.setScalar(1-smooth(t,7.48,8));
           if(giving)held.scale.setScalar(smooth(t,0,.18));
+        }else{
+          orientation.setFromAxisAngle(horizontal,-Math.PI/2).premultiply(rotation);
+          turnWrist(hand,orientation,grip);
         }
         return;
       }
@@ -323,35 +372,35 @@ export function dailyRig(actor,reach){
       const call=kind==='phone',drink=kind==='drink';
       const pulse=(a,b,c,d)=>smooth(t,a,b)*(1-smooth(t,c,d));
       const lift=call?smooth(t,0,.67):pulse(.36,1.12,1.65,2.32)+pulse(3,3.76,4.26,4.98);
-      const weight=smooth(t,0,.36)*(1-smooth(t,plan.end-plan.start-.56,plan.end-plan.start));
+      const weight=(plan.handoff?1:smooth(t,0,.36))*(1-smooth(t,plan.end-plan.start-.56,plan.end-plan.start));
       if(!weight)return;
       head.rotateX((drink?.18:call?-.04:-.076)*lift*weight);
       head.rotateZ((call?-.085:.026)*lift*weight);
       const eye=local(head);
       const [,,,upper,lower,hand]=limbs[1];
-      const target=call?eye.clone().add(v(.145,-.109,-.033)):
-        eye.clone().add(v(.085,drink?-.106:-.209,drink?-.198:-.156));
+      const target=call?eye.clone().add(v(.129,-.108,-.092)):
+        eye.clone().add(v(.113,drink?-.185:-.21,drink?-.212:-.107));
+      const bite=1.72-.32*smooth(t,1.55,1.86)-.3*smooth(t,4.19,4.47);
+      // Convert the head's animated lip landmark back into a wrist goal.
+      // Allow for the changing food length and the offset of a curled hand.
+      if(!call&&actor.userData.lipPoint&&lift){
+        target.fromArray(actor.userData.lipPoint);
+        actor.worldToLocal(head.localToWorld(target));
+        target.z-=.003;
+        orientation.setFromEuler(tiltAxis.set(drink?1.54:.47,0,.23));
+        handCenter(actor,1,kind,offset).applyAxisAngle(horizontal,-Math.PI/2);
+        offset.y+=drink?.133:.035+.046*bite;
+        target.sub(offset.applyQuaternion(orientation));
+      }
       const rest=v(.254,plan.seated?.84+.31*rise:1.15,-.28-.31*rise);
       const wrist=local(hand).lerp(rest.lerp(target,lift),weight);
-      const palm=hand.getWorldQuaternion(new T.Quaternion());
-      if(plan.seated)palm.premultiply(new T.Quaternion().setFromAxisAngle(direction(v(1,0,0)),-1.01*weight*(1-rise)));
-      reach(upper,lower,hand,world(wrist),direction(call?v(.4,-1,-.65):v(.65,-1,.12)));
-      const tilt=call?-.15:drink?1.54*lift:.47*lift;
-      const axis=v(call?-.23:-.4,call?.92:drink?.73:.86,call?-.24:-.5).normalize();
-      const fingers=drink?axis.clone().lerp(v(-.81,.31,-.5),lift).normalize():axis;
-      const turn=new T.Quaternion().setFromUnitVectors(v(0,-1,0),fingers).slerp(new T.Quaternion(),1-weight);
-      hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert()
-        .multiply(rotation).multiply(turn).multiply(rotation.clone().invert()).multiply(palm));
+      const take=plan.handoff?smooth(t,0,.36):1;
+      reach(upper,lower,hand,world(wrist),direction(call?v(.24,-1,-.28):v(.47+.18*take,-1,.16-.04*take)));
+      const tilt=call?.34:drink?1.54*lift:.47*lift;
       if(!items.has(kind)){const obj=prop(kind);actor.add(obj);items.set(kind,obj)}
       held=items.get(kind);held.visible=true;heldProps.set(actor,held);
-      held.position.copy(local(hand)).add(axis.multiplyScalar(.088));
-      if(call)held.position.y+=.022*lift;
-      else{
-        held.position.x-=.024*lift;
-        held.position.y-=(drink?.013:.044)*lift;
-        held.position.z+=(drink?.004:.029)*lift;
-      }
-      held.rotation.set(tilt,0,call?.15:.23);
+      held.rotation.set(tilt,0,call?.085:.23*take);
+      holdProp(actor,held,kind,weight);
       held.scale.setScalar(smooth(weight,0,.55));
       if(face){
         mouth=true;
@@ -360,7 +409,7 @@ export function dailyRig(actor,reach){
           const chew=drink?0:pulse(1.62,1.88,2.65,2.99)+pulse(4.21,4.46,5.11,5.42);
           face.mouth.value[0]=lift*(drink?.13:.32)+chew*(.1+.09*Math.sin(t*19));
           face.mouth.value[1]=drink?lift*.66:0;
-          if(!drink)held.children[0].scale.y=1.72-.32*smooth(t,1.55,1.86)-.3*smooth(t,4.19,4.47);
+          if(!drink)held.children[0].scale.y=bite;
         }
       }
     }

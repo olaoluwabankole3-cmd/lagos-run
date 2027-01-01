@@ -1,3 +1,4 @@
+import {holdProp,grip as gripFingers} from '/hands.js';
 import {officeTrim} from '/roofline.js';
 import {cityLight,loadIslandLight} from '/realism.js';
 import {employer,careerLine,absenceRisk} from './careers.mjs';
@@ -2849,9 +2850,8 @@ function weaponArt(){
   const wrist=avatar.getObjectByName('wristR');
   if(!wrist){pistol.visible=false;return;}
   const p=pose(hands);
-  player.worldToLocal(wrist.getWorldPosition(pistol.position));
-  pistol.position.z-=.078;
   pistol.rotation.set(.26*p.kick-.51*p.reload-1.14*(1-p.armed),0,.35*p.reload);
+  holdProp(avatar,pistol,'pistol');
   slide.position.z=-.073+.032*p.kick;
   magazine.position.y=-.101-.12*p.reload;
   flash.visible=p.kick>.62;
@@ -2879,11 +2879,11 @@ function batonStep(dt){
   if(batonOwner){
     const a=batonOwner.avatar,w=a.getObjectByName('wristR');
     if(!w)return;
-    w.getWorldPosition(baton.position);
     const f=defenders.get(batonOwner),swing=f?.move==='swing'?pose(f).reach:0;
     baton.rotation.set(-.47-1.12*swing,batonOwner.yaw,.29,'YXZ');
-    baton.position.x-=.069*Math.sin(batonOwner.yaw);
-    baton.position.z-=.069*Math.cos(batonOwner.yaw);
+    holdProp(a,baton,'baton');
+    baton.translateY(.062);
+    gripFingers(a,1,'baton');
     baton.visible=true;
   }else if(drop){
     drop.t+=dt;
@@ -5618,7 +5618,7 @@ function updateConversation(dt,action=''){
       actor.userData.sale=pass?{kind:'offer',peer:p,start:worldTime-t}:null;
       const sip=t-(conversation.pass?1.45:0);
       const plan=pass?{kind:'receive',peer:q,start:worldTime-t}:
-        sip<2.8?{kind:'drink',paid:true,start:worldTime-sip,end:worldTime-sip+2.8}:null;
+        sip<2.8?{kind:'drink',paid:true,handoff:conversation.pass,start:worldTime-sip,end:worldTime-sip+2.8}:null;
       setTask(avatar,plan,worldTime);
       if(!plan)conversation.water=false;
     }

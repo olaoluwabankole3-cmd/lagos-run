@@ -194,6 +194,7 @@ export function lagoonModel(){
  part(helm,silver,0,0,0,.337,.029,.026);part(helm,dark,0,0,0,.061,.061,.05,cushion);
  part(root,dark,.51,.981,-.014,1,1,1.56,column);
  root.userData.fleet='boat';
+ root.userData.controls={pivot:helm,grip:.16*1.11,radius:.018*1.11};
  root.userData.turnControls=input=>{helm.rotation.z=-input*.49;motor.rotation.y=-input*.38};
  return root
 }

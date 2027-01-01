@@ -51,6 +51,8 @@ const files = new Map([
   ['/face.mjs',['public/face.mjs','text/javascript']],
   ['/portrait-detail.js',['public/portrait-detail.js','text/javascript']],
   ['/shoe-fit.mjs',['public/shoe-fit.mjs','text/javascript']],
+  ['/hand-mesh.js',['public/hand-mesh.js','text/javascript']],
+  ['/hands.js',['public/hands.js','text/javascript']],
   ['/body-motion.js',['public/body-motion.js','text/javascript']],
   ['/skin-field.js',['public/skin-field.js','text/javascript']],
   ['/groom.js',['public/groom.js','text/javascript']],

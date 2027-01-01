@@ -1,3 +1,4 @@
+import {holdProp} from '/hands.js';
 import * as T from '/three.module.js';
 import {reachFor} from '/lead-character.js';
 import {inspection} from '/inspection.mjs';
@@ -110,15 +111,29 @@ export function inspectVehicle({compound,model,driver,officer,caseData,click}){
     torch.visible=examining;form.visible=paperwork;
     if(hand&&blend){
       point.set(.2,paperwork?1.19:1.06,-.45);
-      a.localToWorld(point);reachFor(a,1,point,blend);
-      hand.getWorldPosition(point);
-      form.position.copy(point);form.rotation.set(.28,a.rotation.y,.02,'YXZ');
+      a.localToWorld(point);
+      const mode=paperwork?'pinch':'torch';
+      reachFor(a,1,point,blend,mode);
+      form.rotation.set(.28,a.rotation.y,.02,'YXZ');
       torch.position.copy(point);
     }else point.set(p.x,1.25,p.z);
 
     lamp.intensity=searching?9*door:phase==='rear'&&!waypoint?5:0;
     lamp.target.position.set(0,searching?.73:.56,searching?z+seat+.23*Math.sin(3*time):z+2.18);
     torch.lookAt(lamp.target.position);torch.rotateX(Math.PI/2);
+    if(hand&&blend){
+      if(paperwork){
+        // Present the sheet by its near edge, with the finger pads on
+        // opposite faces. The local X axis of the pinch is the normal.
+        form.rotateZ(Math.PI/2);
+        holdProp(a,form,'pinch',blend);
+        form.rotateZ(-Math.PI/2);
+        form.translateZ(-.105);
+      }else{
+        holdProp(a,torch,'torch',blend);
+        point.copy(torch.position);
+      }
+    }
     lamp.position.copy(point).lerp(lamp.target.position,.19);
     speech?.tick(dt);
     if(!waypoint)check.advance(dt,true);

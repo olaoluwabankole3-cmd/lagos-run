@@ -34,6 +34,9 @@ try{
           if(pt.y<.066)shoes[+(pt.x>0)].push([mesh,k]);
         }
       });
+      // Finger skinning replaced the two wrist displacement zones.
+      const hands=actor.getObjectByName('Hands');
+      if(hands?.skeleton.bones.length!==32||!hands.geometry.attributes.skinWeight)throw Error(file+' missing hand skeleton');
       const dt=1/60;
       let samples=0,flat=0,incline=0,slide=0,min=1,max=0;
       for(const grade of [0,.075,-.075]){
@@ -97,6 +100,6 @@ try{
     assert.ok(row.samples>=20&&row.slide<.005&&row.drift<.008,JSON.stringify(row));
     assert.ok(row.flat<.008&&row.incline<.015,JSON.stringify(row));
     assert.ok(row.independent&&row.point>.66&&row.relaxed<.21&&row.flex>.38,JSON.stringify(row));
-    for(const zone of [1,2,7,9,11])assert.ok(row.zones.split(',').includes(String(zone)),JSON.stringify(row));
+    for(const zone of [1,2,11])assert.ok(row.zones.split(',').includes(String(zone)),JSON.stringify(row));
   }
 }finally{await browser.close()}

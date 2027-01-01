@@ -86,6 +86,21 @@ footer a{color:var(--gold);white-space:nowrap}
  #stage :is(#angle,#playback){right:5px;top:4px}#stage :is(#angle,#playback) button{padding:7px 9px}#rail{margin-top:6px}#rail .row{margin-bottom:3px}
  #hint{bottom:7px;font-size:11px}#line{font-size:12px;bottom:8px}#cast button{flex-basis:59px}
 }
+.tabs{justify-content:space-between;gap:8px}
+#joints label{display:grid;grid-template-columns:62px 1fr;align-items:center;font-size:13px;color:var(--muted)}
+#joints input{width:100%;height:26px;accent-color:var(--gold);margin:1px 0;cursor:pointer}
+#poses{display:flex;gap:6px;margin-top:9px}
+#poses button{padding:8px 2px;flex:1;font-size:12px}
+#poses button:last-child{flex:1.4}
+@media(max-width:780px) and (orientation:portrait){
+ #stage:has(+#panel #fingers:not([hidden])){height:clamp(214px,calc(100svh - 528px),440px)}
+}
+@media(max-height:560px) and (orientation:landscape){
+aside:has(#fingers:not([hidden])) #role,aside:has(#fingers:not([hidden])) .row{display:none}
+aside:has(#fingers:not([hidden])) #actions{grid-template-columns:repeat(3,1fr)}
+#joints input{height:20px}#poses{margin-top:4px}
+#stage:has(+#panel #fingers:not([hidden])){height:80svh}
+}
 </style>
 </head>
 <body>
@@ -102,12 +117,16 @@ footer a{color:var(--gold);white-space:nowrap}
 <div id="bar"></div><input type="range" min="0" max="100" value="44" id="split" aria-label="Reveal the earlier portrait">
 </div>
 </div>
-<aside>
-<div class="row"><small>Phase 13.2 &nbsp; / &nbsp; Cast</small><span id="count"></span></div>
+<aside id="panel">
+<div class="row"><small>Phase 13.3 &nbsp; / &nbsp; Cast</small><span id="count"></span></div>
 <h1 id="name"></h1><p id="role"></p>
-<div class="tabs"><button id="live" aria-pressed="true">Face</button><button id="motion" aria-pressed="false">Motion</button><button id="still" aria-pressed="false">Before &amp; after</button></div>
+<div class="tabs"><button id="live" aria-pressed="true">Face</button><button id="motion" aria-pressed="false">Motion</button><button id="hands" aria-pressed="false">Hands</button><button id="still" aria-pressed="false">Compare</button></div>
 <div id="acting"><div class="label" id="actionLabel">Expression</div>
 <div id="actions" role="group" aria-label="Expression"></div>
+<div id="fingers" hidden>
+<div id="joints" role="group" aria-label="Finger curl"></div>
+<div id="poses"><button id="relax">Open</button><button id="curl">Close</button><button id="switch">Left hand</button></div>
+</div>
 <p id="note"></p></div>
 <p id="explain" hidden>Drag the divider to compare the original Phase 13 portrait with Phase 13.1. Both use the game models under matching studio lights. Blinks and gaze can vary.</p>
 </aside>

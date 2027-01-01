@@ -120,6 +120,16 @@ Run `npm test`, build with `npm run build:static`, and serve `dist` on port 3000
 
 [Inspect movement](https://lagos-run-ebon.vercel.app/faces/?motion#tare) uses the game's animation mixer, gestures and contact solver for all 13 models. Drag to orbit, pause to hold a pose or select half speed. The slider under Before & after compares the earlier portrait releases.
 
-The shared body layer fits the hands and footwear once per mesh. A packed vertex attribute drives soft tissue, palm closure and finger groups from the active pose. The imported hands end at the wrist, so finger curl is an approximation. The leg solver samples four points on each shoe, keeps contact through the weighted part of a step and releases the heel as the foot rolls forward. Street pedestrians beyond 22 metres continue using their scaled clips without ground sampling.
+The shared body layer fits footwear once per mesh. A packed vertex attribute drives soft tissue changes from the active pose. Phase 13.3 adds a separate finger skeleton at each wrist. The leg solver samples four points on each shoe, keeps contact through the weighted part of a step and releases the heel as the foot rolls forward. Street pedestrians beyond 22 metres continue using their scaled clips without ground sampling.
 
 After changing footwear or a skeleton, serve the static build on port 3000, run `node tools/fit-shoes.mjs`, check the updated sole measurements and rebuild. Run `node tests/body-browser.mjs` and repeat with `MOBILE=1` to check the actual skin on level ground and 7.5% grades. Use `node tests/walk-browser.mjs` for turning and gait changes, `node tests/gestures-browser.mjs` for partner contact, and `node tests/studio-browser.mjs` for the cast viewer.
+
+## Phase 13.3 hands and object contact
+
+[Inspect hands](https://lagos-run-ebon.vercel.app/faces/?hands#tare) on Tare or any other cast member. Drag the model to rotate the view. Try Bottle, Phone, Umbrella, Point or Fist at normal or half speed. Choose **Pose** to curl each digit independently, open or close the hand, and switch sides.
+
+The original character files stay intact. At load time, `hand-mesh.js` fits a pair of skinned hands to each model. Each finger has three joints, including the thumb’s base joint for opposition. Each actor has its own joint transforms. Both hands share one draw call, and distant characters use a simpler mesh. The body layer blends the skin colour at the wrist.
+
+`hands.js` blends gestures with movement. Each digit closes at its own speed. Cylindrical grips use the radius of the handle, while phones, banknotes, sleeves and carried boxes use separate poses. For a fixed object, give `reachFor` the world contact point and grip type. For a portable object, `holdProp` places its origin at the moving palm. A new prop needs its dimensions, contact point and orientation set up. The solver approximates soft contact and can clip during transitions.
+
+Serve `npm run build:static` output on port 3000. Run `node tests/hands-browser.mjs` and `MOBILE=1 node tests/hands-browser.mjs` to test the skinned fingertips, independent rigs, bottle and umbrella clearance, food and drink alignment, moving steering wheels and the market handoff. Run `node tests/hand-studio-browser.mjs` to exercise the touch controls and switch characters and tabs.

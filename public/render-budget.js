@@ -49,6 +49,7 @@ export async function actorIndices(){
 export function actorDetail(actors,indices){
   const cache=new Map(),records=[];
   function sizes(g){
+    if(g.userData.detailLevels)return g.userData.detailLevels();
     if(cache.has(g))return cache.get(g);
     const buffers=indices?.get(g.index?.count+':'+g.attributes.position.count);
     if(!buffers)return [g,g,g];
@@ -58,9 +59,9 @@ export function actorDetail(actors,indices){
       alt.attributes=g.attributes;
       alt.morphAttributes=g.morphAttributes;
       alt.morphTargetsRelative=g.morphTargetsRelative;
-      if(g.userData.fitFingers){
+      if(g.userData.trimHands){
         buffer=buffer.slice();
-        g.userData.fitFingers(buffer);
+        g.userData.trimHands(buffer);
       }
       alt.setIndex(new BufferAttribute(buffer,1));
       return alt;

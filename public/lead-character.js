@@ -1,3 +1,5 @@
+import {fitHands} from '/hand-mesh.js';
+import {articulate,grip as gripFingers,handCenter,turnWrist} from '/hands.js';
 import {soles} from '/shoe-fit.mjs';
 import {anatomy,movementLayer,motionSurface} from '/body-motion.js';
 import {skinField} from '/skin-field.js';
@@ -499,37 +501,6 @@ function surfaceMotion(mat){
 const poses=['Takeoff','Leap','GoProne','Prone','Crawl','Idle','Sneak','Crouch','Pivot','Walk','Run','Sprint','Jump','Land','Roll','Ride'];
 const singleActions=new Set(['Takeoff','Leap','GoProne','Jump','Land','Roll']);
 
-// A few fingertips in the imported mesh also follow a thigh. Redirect
-// only those influences to the matching wrist before GPU upload.
-function repairHands(mesh){
-  const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
-  const curl=mesh.geometry.morphAttributes.position?.[mesh.morphTargetDictionary?.RelaxedHands];
-  const names=mesh.skeleton.bones.map(b=>b.name);
-  const wrists=['L','R'].map(s=>names.findIndex(n=>n.replace('.','')==='wrist'+s));
-  if(wrists.includes(-1))return;
-  for(let i=0;i<position.count;i++){
-    const x=position.getX(i);
-    if(Math.abs(x)<.455||position.getY(i)>.32)continue;
-    const y=position.getY(i);
-    // The authored curl cuts off before the ends of several fingers.
-    // Extend its displacement continuously to the tip on both hands.
-    if(curl&&y<.087){
-      const t=MathUtils.smoothstep(y,.047,.087);
-      const d=.14-y;
-      curl.setXYZ(i,mix(-Math.sign(x)*(.003+.62*d),curl.getX(i),t),
-        mix(2.04*d*d,curl.getY(i),t),mix(.255*d,curl.getZ(i),t));
-    }
-    if(y<.16){
-      skinIndex.setXYZW(i,wrists[x>0?1:0],0,0,0);skinWeight.setXYZW(i,1,0,0,0);continue;
-    }
-    for(let j=0;j<4;j++){
-      if(!skinWeight.getComponent(i,j))continue;
-      const bone=names[skinIndex.getComponent(i,j)];
-      if(bone.startsWith('upperleg'))skinIndex.setComponent(i,j,wrists[x>0?1:0]);
-    }
-  }
-}
-
 export async function loadCharacter({file,name},compactAssets=false) {
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const variant=compactAssets&&/^\/models\/(tare|resident)\.glb$/.test(file);
@@ -676,7 +647,7 @@ export async function loadCharacter({file,name},compactAssets=false) {
         `);
       };
     }
-    if(material.name==='Tare Briggs · Tripo'){repairHands(object);briggsSurface(material);}
+    if(material.name==='Tare Briggs · Tripo'){briggsSurface(material);}
     const citizen=/^Lagos citizen (\d+)$/.exec(material.name);
     if(citizen||material.userData.briggs)portraitSurface(material,citizen?Number(citizen[1]):10);
     surfaceMotion(material);
@@ -688,9 +659,10 @@ export async function loadCharacter({file,name},compactAssets=false) {
   scene.traverse(o=>{
     if(!o.isSkinnedMesh||!/Tripo|Lagos citizen|skin and|pigment|ribbed cotton|work shirt|work trousers/i.test(o.material.name))return;
     anatomy(o,profile);
-    if(!o.material.userData.movingBody)motionSurface(o.material);
+    if(!o.material.userData.movingBody)motionSurface(o.material,profile);
   });
   if(id||file==='/models/tare.glb')await groom(scene,id?Number(id[1]):10,compactAssets);
+  fitHands(scene,profile);
   const character=animateCharacter(scene,animations,name);
   character.userData.civilian=(options)=>civilian(scene,animations,options);
   return character;
@@ -811,7 +783,7 @@ function animateCharacter(scene,animations,name) {
   }
   const chest=scene.getObjectByName('spine01');
   const head=scene.getObjectByName('head');
-  const eyelids=[],hands=[],lids=[],attention=new Set();
+  const eyelids=[],lids=[],attention=new Set();
   let profile=12;
   scene.traverse(part=>{
     if(part.material?.userData.attention)attention.add(part.material.userData.attention.value);
@@ -822,11 +794,12 @@ function animateCharacter(scene,animations,name) {
     }
     if(part.material?.userData.mouthIndex!=null){
       profile=part.material.userData.mouthIndex;
+      const skull=part.skeleton?.bones.indexOf(head)??-1;
+      if(skull>=0)scene.userData.lipPoint=new Vector3().fromArray(mouths[profile])
+        .applyMatrix4(part.bindMatrix).applyMatrix4(part.skeleton.boneInverses[skull]).toArray();
       scene.userData.face??=facialRig();
       performances.set(part.material,scene.userData.face);
     }
-    const grip=part.morphTargetDictionary?.RelaxedHands;
-    if(grip!=null) hands.push({part,grip});
     const index=part.morphTargetDictionary?.Blink;
     if(index!=null) eyelids.push({part,index});
   });
@@ -856,6 +829,7 @@ function animateCharacter(scene,animations,name) {
   const floorPoint=new Vector3();
   const movement=movementLayer(scene,phaseOffset);
   scene.userData.muscles=movement.rig;
+  const fingers=articulate(scene,profile,movement.rig);
   let glanceYaw=0,passing=null,lookUntil=0,nextLook=0;
   // Catch a nearby passer-by once, then look back along the route.
   if(isCivilian)scene.userData.notice=(position,time)=>{
@@ -1057,11 +1031,6 @@ function animateCharacter(scene,animations,name) {
     }
     for(const lid of lids)lid.value=lidPose;
     for(const {part,index} of eyelids) part.morphTargetInfluences[index]=lidPose;
-    for(const {part,grip} of hands){
-      const relaxed=engaged?.09:name==='Ride'?.17:name==='Sprint'||name==='Run'?.31:grounded?.26+.035*Math.sin(_time*3.3):0;
-      const value=part.morphTargetInfluences[grip];
-      part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
-    }
     const plan=scene.userData.daily;
     if(plan&&!snap&&(name==='Idle'||(name==='Walk'||name==='Run'||name==='Sprint')&&['shop','carry','brace','umbrella','shield'].includes(plan.kind))){
       daily??=dailyRig(scene,reachLimb);
@@ -1074,13 +1043,13 @@ function animateCharacter(scene,animations,name) {
     if(scene.userData.fight&&!snap){
       fight??=combatRig(scene);
       fight(scene.userData.fight,dt,Math.abs(speed));
-      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=.21-.08*scene.userData.fight.armed;
     }else fight?.reset();
     if(!scene.userData.fight&&!snap&&!plan&&!engaged&&name==='Idle'&&(body.ribs>.01||body.fatigue>.28)){
       recover??=recoveryRig(scene);
       recover.pose(body,dt);
     }else recover?.reset();
     movement.resolve(dt,name,stride,body,cue,plan,scene.userData.fight,snap);
+    fingers(_time,dt,stride,plan,cue,scene.userData.fight,snap);
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -1118,7 +1087,7 @@ function civilian(template,animations,{index=0,young=false,clerk=false,street=fa
       if(variants.has(mat)) return variants.get(mat);
       const newMaterial=mat.clone();
       newMaterial.onBeforeCompile=mat.onBeforeCompile;
-      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);speechSurface(newMaterial,10);motionSurface(newMaterial);}
+      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);speechSurface(newMaterial,10);motionSurface(newMaterial,10);}
       newMaterial.customProgramCacheKey=mat.customProgramCacheKey;
       const tint=/shirt|cotton/i.test(mat.name)?shirt:
         /trouser|cargo|stitch/i.test(mat.name)?trousers:
@@ -1215,6 +1184,8 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
   const cycle=style==='bicycle',motor=style==='motorbike',jet=style==='jetski',boat=style==='boat',bus=style==='bus';
   const saddle=cycle||motor||jet,car=!saddle&&!boat;
   const seat=model.userData.seat,lagoon=model.userData.fleet==='boat';
+  const controls=jet||boat?model.userData.controls:null;
+  const wheelNode=controls?.pivot||(car&&model.userData.wheel);
   const z=seat?seat.z:bus?-1.55:style==='gtd'?.19:.16;
   const target=cycle?vec(0,1.028,.22):motor?vec(0,.96,.245):jet?vec(0,.76,.23):boat?(lagoon?vec(.51,.705,.656):vec(.29,.68,.33)):seat?vec(-seat.x,seat.hip,z):
     vec(style==='gtd'?-.44:-.403,bus?.982:style==='supra'?.405:style==='gtd'?.574:.589,z);
@@ -1262,14 +1233,13 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
     const hand=vec(target.x+sign*bar,
       (cycle?1.19:motor?1.13:jet?.92:boat?(lagoon?1.013:.90):seat?seat.bar:bus?1.29:style==='supra'?.825+lift:.956)+(wheel?steer*sign*bar*.44:0),
       (cycle?-.30:motor?-.42:jet?-.24:boat?(lagoon?.176:-.07):z-.425)+(wheel?0:sign*steer*.067));
-    if(car&&!passenger&&model.userData.wheel){
-      const rim=model.userData.wheel;
-      const radius=seat?.16:style==='supra'?.162:.17;
-      hand.set(sign*radius,-.024,.071);
+    if(wheelNode&&!passenger){
+      const rim=wheelNode;
+      const radius=controls?.grip??(seat?.16:style==='supra'?.162:.17);
+      hand.set(sign*radius,0,0);
       frame.worldToLocal(rim.localToWorld(hand));
     }
     if(passenger)hand.set(target.x+sign*.142,target.y+.14,target.z-.284);
-    const wrist=bones['wrist'+suffix];
     const rest=stand.clone().add(vec(sign*.244,.92,-.07));
     if(car&&outside){
       const pivot=model.userData.doorPivot(side);
@@ -1290,21 +1260,48 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
       muscles.flex.value[offset/2]=.14+.28*hold+.12*Math.abs(steer);
     }
     rest.lerp(hand,reach);
-    reachLimb(bones['upperarm01'+suffix],bones['lowerarm01'+suffix],wrist,world(rest),direction(vec(sign*.71,-1,.44)));
-    if(car&&!passenger&&model.userData.wheel&&reach>0){
-      // Rotate the palm with the spokes, blending from the door handle.
-      const axis=direction(vec(0,.29,.957));
-      const turn=new Quaternion().setFromAxisAngle(axis,model.userData.wheel.rotation.z*reach);
-      const parent=wrist.parent.getWorldQuaternion(new Quaternion());
-      wrist.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
+    const opening=car&&outside?door*(1-smooth(t,.36,.7)):0;
+    const weight=passenger?0:Math.max(reach,opening);
+    const rotation=(wheelNode||frame).getWorldQuaternion(new Quaternion());
+    if(saddle){
+      // The thumbs point towards the middle of the handlebar.
+      if(!wheelNode)rotation.multiply(new Quaternion().setFromAxisAngle(vec(0,1,0),steer*.19));
+      rotation.multiply(new Quaternion().setFromAxisAngle(vec(0,0,1),sign*Math.PI/2));
     }
+    rotation.multiply(new Quaternion().setFromAxisAngle(vec(1,0,0),-Math.PI/2));
+    if(opening>0){
+      const handle=frame.getWorldQuaternion(new Quaternion())
+        .multiply(new Quaternion().setFromAxisAngle(vec(0,1,0),side*door*1.13))
+        .multiply(new Quaternion().setFromAxisAngle(vec(0,0,1),sign*Math.PI/2));
+      rotation.slerp(handle,opening);
+    }
+    const radius=controls?.radius??(saddle||opening>.5?.017:seat?.018:style==='supra'?.017:.023);
+    contactArm(actor,sign,world(rest),direction(vec(sign*.71,-1,.44)),rotation,
+      passenger?'rest':saddle||opening>.5?'handle':'steer',weight,1,passenger?0:radius);
   }
   actor.userData.motion='Ride';
 }
-export function reachFor(actor,sign,worldPoint,amount){
-  if(amount<=0)return;
-  const suffix=sign<0?'L':'R',end=actor.getObjectByName('wrist'+suffix);
-  if(end)reachLimb(actor.getObjectByName('upperarm01'+suffix),actor.getObjectByName('lowerarm01'+suffix),end,worldPoint,vec(0,-1,0),amount);
+// Inverse kinematics controls the wrist. Subtract the palm-to-contact
+// vector first so the fingers, rather than the wrist, reach the target.
+function contactArm(actor,sign,goal,pole,rotation,mode,grasp,reach,radius){
+  const suffix=sign<0?'L':'R',wrist=actor.getObjectByName('wrist'+suffix);
+  if(!wrist)return;
+  if(grasp>0){
+    const offset=handCenter(actor,sign,mode,vec(),radius);
+    offset.multiply(wrist.getWorldScale(vec())).applyQuaternion(rotation);
+    goal.addScaledVector(offset,-grasp);
+  }
+  reachLimb(actor.getObjectByName('upperarm01'+suffix),actor.getObjectByName('lowerarm01'+suffix),wrist,goal,pole,reach);
+  turnWrist(wrist,rotation,grasp);
+  gripFingers(actor,sign,mode,grasp,radius);
+}
+export function reachFor(actor,sign,worldPoint,amount,mode='handle',radius){
+  if(amount<=0||!actor.userData.muscles)return;
+  const facing=actor.getWorldQuaternion(new Quaternion());
+  const pole=vec(sign*.62,-1,.21).applyQuaternion(facing);
+  if(mode==='tool')facing.multiply(new Quaternion().setFromAxisAngle(vec(0,0,1),sign*Math.PI/2));
+  facing.multiply(new Quaternion().setFromAxisAngle(vec(1,0,0),-Math.PI/2));
+  contactArm(actor,sign,worldPoint.clone(),pole,facing,mode,smooth(amount,.17,.96),amount,radius);
 }
 
 // Overlay only idle bones. Restore the exact mixer pose before the next frame,

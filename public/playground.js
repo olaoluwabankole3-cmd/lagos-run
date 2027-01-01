@@ -356,6 +356,7 @@ export function makeVessel(record) {
   steering.position.fromArray(rig.pivot);
   boat.add(steering);
   boat.userData.ridingClip=rig.clip;
+  boat.userData.controls={pivot:steering,grip:rig.grip,radius:.026};
   boat.userData.turnControls=input=>{
     const angle=input*rig.steeringDegrees*Math.PI/180;
     if(jetski) steering.rotation.y=angle;
