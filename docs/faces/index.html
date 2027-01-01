@@ -29,7 +29,7 @@ section{display:grid;grid-template-columns:minmax(0,1fr) minmax(262px,26%);gap:c
 #stage canvas{touch-action:none;cursor:grab}
 #stage:after{content:'';pointer-events:none;box-shadow:inset 0 -68px 80px -54px #07100fd1}
 #stage canvas:active{cursor:grabbing}
-#stage [hidden]{display:none}
+#stage [hidden],#stage :is(#angle,#playback)[hidden]{display:none}
 #compare{--cut:44%;background:#233033}
 .frame img{object-fit:contain}
 #old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
@@ -43,9 +43,10 @@ section{display:grid;grid-template-columns:minmax(0,1fr) minmax(262px,26%);gap:c
 #hint,#line{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;width:max-content;max-width:86%;pointer-events:none;font-size:13px;text-shadow:0 1px 5px #000;background:#0b1314c9;border-radius:4px;padding:7px 12px;z-index:2;text-align:center}
 #line{font-size:16px;bottom:20px;line-height:1.45;padding:10px 16px}
 #hint:empty,#line:empty{display:none}
-#angle{position:absolute;right:12px;top:12px;display:flex;background:#121b19c7;border-radius:4px}
-#angle button{border:0;font-size:12px;padding:10px 14px}
-#angle button[aria-pressed=true]{background:#fff9ee;color:var(--ink)}
+#playback button{min-width:70px}
+#stage :is(#angle,#playback){position:absolute;right:12px;top:12px;display:flex;background:#121b19c7;border-radius:4px}
+#stage :is(#angle,#playback) button{border:0;font-size:12px;padding:10px 14px}
+#stage :is(#angle,#playback) button[aria-pressed=true]{background:#fff9ee;color:var(--ink)}
 aside{align-self:center;padding:6px 0;min-width:0}
 small,.label{font-size:11px;letter-spacing:2px;font-weight:700;text-transform:uppercase;color:var(--gold)}
 #count{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
@@ -82,7 +83,7 @@ footer a{color:var(--gold);white-space:nowrap}
  #stage{height:max(254px,73svh)}aside{padding:0}h1{font-size:26px;margin:4px 0 0}
  #role,#note,#explain{font-size:12px}small{font-size:10px}.tabs{margin:0 0 7px;gap:12px}.tabs button{font-size:12px;padding:9px 0}
  #acting .label{display:none}#actions{gap:4px;margin:0 0 5px}#actions button{font-size:12px;padding:8px 0}
- #angle{right:5px;top:4px}#angle button{padding:7px 9px}#rail{margin-top:6px}#rail .row{margin-bottom:3px}
+ #stage :is(#angle,#playback){right:5px;top:4px}#stage :is(#angle,#playback) button{padding:7px 9px}#rail{margin-top:6px}#rail .row{margin-bottom:3px}
  #hint{bottom:7px;font-size:11px}#line{font-size:12px;bottom:8px}#cast button{flex-basis:59px}
 }
 </style>
@@ -93,6 +94,7 @@ footer a{color:var(--gold);white-space:nowrap}
 <section>
 <div id="stage">
 <div id="angle" role="group" aria-label="Framing"><button aria-pressed="true" id="close">Portrait</button><button aria-pressed="false" id="wide">Outfit</button></div>
+<div id="playback" role="group" aria-label="Playback" hidden><button id="half" aria-pressed="false">½ speed</button><button id="pause">Pause</button></div>
 <div id="hint" role="status">Loading the cast…</div><div id="line" aria-live="polite"></div>
 <div id="compare" hidden>
 <div class="frame" id="new"><img alt="Phase 13.1 portrait"><span class="badge">PHASE 13.1</span></div>
@@ -101,10 +103,10 @@ footer a{color:var(--gold);white-space:nowrap}
 </div>
 </div>
 <aside>
-<div class="row"><small>Phase 13.1 &nbsp; / &nbsp; Cast</small><span id="count"></span></div>
+<div class="row"><small>Phase 13.2 &nbsp; / &nbsp; Cast</small><span id="count"></span></div>
 <h1 id="name"></h1><p id="role"></p>
-<div class="tabs"><button id="live" aria-pressed="true">Live 3D</button><button id="still" aria-pressed="false">Before &amp; after</button></div>
-<div id="acting"><div class="label">Expression</div>
+<div class="tabs"><button id="live" aria-pressed="true">Face</button><button id="motion" aria-pressed="false">Motion</button><button id="still" aria-pressed="false">Before &amp; after</button></div>
+<div id="acting"><div class="label" id="actionLabel">Expression</div>
 <div id="actions" role="group" aria-label="Expression"></div>
 <p id="note"></p></div>
 <p id="explain" hidden>Drag the divider to compare the original Phase 13 portrait with Phase 13.1. Both use the game models under matching studio lights. Blinks and gaze can vary.</p>

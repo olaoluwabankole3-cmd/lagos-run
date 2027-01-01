@@ -115,3 +115,11 @@ Run `npm test` and `npm run build:static`, then serve `dist` on port 3000. Run `
 The eleven uploaded models use eye and lip measurements in bind space. The two older rigs have separate eye meshes. Run `node tools/bake-groom.mjs` when the uploaded meshes, skeletons, textures or landmarks change. Check hats, head wraps, eyelid closure and beard alignment from the front and side. Keep the root data in head-bone space. The compact renderer draws a subset of the fibres close to the camera.
 
 Run `npm test`, build with `npm run build:static`, and serve `dist` on port 3000. Run `node tests/closeups-browser.mjs` and repeat with `MOBILE=1` for compact portraits. Use `POSES=natural,side,cloth,smile,talk,blink SHOTS=./portrait` to capture six views per model. Run `node tests/studio-browser.mjs` for the live controls and before-and-after comparisons. Run `node tests/tare-dialogue-browser.mjs` for the story conversation.
+
+## Phase 13.2 movement
+
+[Inspect movement](https://lagos-run-ebon.vercel.app/faces/?motion#tare) uses the game's animation mixer, gestures and contact solver for all 13 models. Drag to orbit, pause to hold a pose or select half speed. The slider under Before & after compares the earlier portrait releases.
+
+The shared body layer fits the hands and footwear once per mesh. A packed vertex attribute drives soft tissue, palm closure and finger groups from the active pose. The imported hands end at the wrist, so finger curl is an approximation. The leg solver samples four points on each shoe, keeps contact through the weighted part of a step and releases the heel as the foot rolls forward. Street pedestrians beyond 22 metres continue using their scaled clips without ground sampling.
+
+After changing footwear or a skeleton, serve the static build on port 3000, run `node tools/fit-shoes.mjs`, check the updated sole measurements and rebuild. Run `node tests/body-browser.mjs` and repeat with `MOBILE=1` to check the actual skin on level ground and 7.5% grades. Use `node tests/walk-browser.mjs` for turning and gait changes, `node tests/gestures-browser.mjs` for partner contact, and `node tests/studio-browser.mjs` for the cast viewer.

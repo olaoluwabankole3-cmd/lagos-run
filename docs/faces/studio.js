@@ -1,3 +1,4 @@
+import {motionStage} from './motion.js';
 import * as T from '/three.module.js';
 import {loadCharacter,characterClimate} from '/lead-character.js';
 import {performance as playLine,raceLine,exchange} from '/face.mjs';
@@ -17,7 +18,14 @@ scene.add(sun,rim,new T.HemisphereLight(0xdfe9ff,0x9f7862,1.8));
 const selected=(button,on)=>button.setAttribute('aria-pressed',String(on));
 const slug=name=>name.split(' ')[0].toLowerCase();
 let renderer,actor,index=0,ticket=0,portrait=true,yaw=-.19,angle=yaw,start=0,time=0,last=0;
-let delivery,comparison=false;
+let delivery,comparison=false,motion=false,slow=false,paused=false;
+const stageMotion=motionStage(scene);
+$('half').onclick=()=>selected($('half'),slow=!slow);
+function pause(state){
+  paused=state;
+  $('pause').textContent=state?'Resume':'Pause';
+}
+$('pause').onclick=()=>pause(!paused);
 const cache=new Map();
 function frameFit(){
   if(!renderer)return;
@@ -66,9 +74,25 @@ function perform(next){
   }else face.expression=next;
   $('hint').textContent=delivery?'':'Drag to rotate';
 }
-for(const [value,text] of [['Natural','At rest'],['Smile','Smile'],['Doubt','Doubt'],['Focus','Focus'],['Talk','Speak'],['Listen','Listen']]){
-  const button=document.createElement('button');button.textContent=text;button.dataset.expression=value;
-  button.onclick=()=>perform(value);$('actions').append(button);
+function buttons(){
+  const title=motion?'Movement':'Expression';
+  $('actionLabel').textContent=title;
+  $('actions').replaceChildren();
+  $('actions').setAttribute('aria-label',title);
+  const labels={Natural:'At rest',Talk:'Speak'};
+  const items=motion?['Walk','Run','Sprint','Crouch','Wave','Point']:['Natural','Smile','Doubt','Focus','Talk','Listen'];
+  for(const item of items){
+    const b=document.createElement('button');
+    b.textContent=labels[item]||item;
+    b.dataset[motion?'move':'expression']=item;
+    selected(b,item===(motion?stageMotion.action:'Natural'));
+    b.onclick=()=>{
+      if(!motion)return perform(item);
+      for(const el of $('actions').children)selected(el,el===b);
+      stageMotion.select(item);pause(false);
+    };
+    $('actions').append(b);
+  }
 }
 function release(model){
   const assets=new Set();
@@ -83,6 +107,7 @@ function release(model){
 async function show(id){
   const request=++ticket;
   stop();
+  stageMotion.set(null);
   if(actor)scene.remove(actor);
   actor=null;
   index=(id+cast.length)%cast.length;
@@ -90,7 +115,8 @@ async function show(id){
   $('name').textContent=name;$('role').textContent=role;
   $('count').textContent=String(index+1).padStart(2,'0')+' / '+cast.length;
   $('note').textContent=i===10?'Speak plays Tare’s temporary voice track. Listen shows a silent reaction.':'Speak and Listen use silent dialogue animation.';
-  history.replaceState(null,'','#'+slug(name));
+  if(motion)$('note').textContent='Drag to turn the camera. Slow the movement or pause to inspect a pose.';
+  history.replaceState(null,'',location.pathname+(motion?'?motion':comparison?'?compare':'')+'#'+slug(name));
   const list=$('cast'),card=list.children[index];
   for(const b of list.children)selected(b,card===b);
   list.scrollLeft=card.offsetLeft-list.firstChild.offsetLeft+(card.offsetWidth-list.clientWidth)*.5;
@@ -113,6 +139,16 @@ async function show(id){
       cache.set(i,model);
     }
     actor=model;scene.add(actor);
+    actor.position.set(0,0,0);
+    actor.rotation.y=0;
+    actor.userData.animate(time,0,0,'Idle',0,true);
+    if(motion){
+      yaw=angle=-1.04;
+      stageMotion.set(actor);
+      pause(false);
+      $('hint').textContent='';
+      return;
+    }
     yaw=angle=-.19;
     actor.rotation.y=yaw;
     actor.userData.animate(time,0,.016,'Idle');
@@ -125,14 +161,20 @@ async function show(id){
     $('explain').textContent='Live 3D could not load. These are stills from both versions. Drag the divider to compare, or select Live 3D to try again.';
   }
 }
-function tab(compare){
+function tab(compare,body=false){
+  motion=body;
+  buttons();
+  selected($('motion'),motion);
+  $('playback').hidden=!motion;
   comparison=compare;
   $('compare').hidden=!compare;
-  $('angle').hidden=$('acting').hidden=$('hint').hidden=compare;
+  $('angle').hidden=compare||body;
+  $('acting').hidden=$('hint').hidden=compare;
   $('explain').hidden=!compare;
-  selected($('still'),compare);selected($('live'),!compare);
+  selected($('still'),compare);selected($('live'),!compare&&!body);
   show(index);
 }
+$('motion').onclick=()=>tab(false,true);
 $('live').onclick=()=>tab(false);$('still').onclick=()=>tab(true);
 $('split').oninput=e=>{
   const value=e.target.value;
@@ -149,6 +191,15 @@ function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.max(0,Math.min(.1,(now-last)/1000));last=now;
   if(comparison||!actor||document.hidden)return;
+  if(motion){
+    const step=paused?0:slow?dt*.5:dt;
+    time+=step;
+    yaw=T.MathUtils.damp(yaw,angle,19,dt);
+    stageMotion.tick(camera,time,step,yaw);
+    characterClimate(time,0,1,0,.32);
+    renderer.render(scene,camera);
+    return;
+  }
   time+=dt;
   if(delivery){
     delivery.tick(dt);
@@ -166,5 +217,6 @@ function frame(now){
   renderer.render(scene,camera);
 }
 index=Math.max(0,cast.findIndex(([,name])=>'#'+slug(name)===location.hash));
-tab(new URLSearchParams(location.search).has('compare'));
+const query=new URLSearchParams(location.search);
+tab(query.has('compare'),query.has('motion')&&!query.has('compare'));
 requestAnimationFrame(frame);

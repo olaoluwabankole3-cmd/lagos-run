@@ -49,6 +49,23 @@ try{
       await page.click('[data-expression=Talk]');
       assert.ok((await page.locator('#line').innerText()).includes('recording'));
     }
+    await page.click('#motion');
+    await page.waitForFunction(()=>document.querySelector('#hint').textContent==='');
+    await page.click('#half');
+    assert.equal(await page.locator('#half').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#angle').isVisible(),false);
+    assert.equal(await page.locator('[data-move]').count(),6);
+    await page.click('#pause');
+    await capture('walking');
+    for(const action of ['Sprint','Run','Crouch','Point','Wave']){
+      await page.click('[data-move='+action+']');
+      assert.equal(await page.locator('#pause').textContent(),'Pause');
+      assert.equal(await page.locator('[data-move='+action+']').getAttribute('aria-pressed'),'true');
+    }
+    await page.click('#next');
+    await page.waitForFunction(()=>document.querySelector('#hint').textContent==='');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+    await page.click('#live');await wait();
     assert.deepEqual(errors,[]);
     console.log('Cast and 13 comparisons',width,height);
     await page.close();

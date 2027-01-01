@@ -58,6 +58,10 @@ export function actorDetail(actors,indices){
       alt.attributes=g.attributes;
       alt.morphAttributes=g.morphAttributes;
       alt.morphTargetsRelative=g.morphTargetsRelative;
+      if(g.userData.fitFingers){
+        buffer=buffer.slice();
+        g.userData.fitFingers(buffer);
+      }
       alt.setIndex(new BufferAttribute(buffer,1));
       return alt;
     })];

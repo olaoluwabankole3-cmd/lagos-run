@@ -4783,6 +4783,7 @@ function walk(dt,gas,brake,input,hand,poseDT=dt) {
   const landing=!rolling&&!loadTime&&lift===0&&landTime<landDuration;
   if(landing)landTime=Math.min(landDuration,landTime+dt*(speed>2.3?1.95:1));
   if(!poseDT)return;
+  avatar.userData.supportHeight=supportedHeight;
   if(rolling) avatar.userData.animate(worldTime,speed,poseDT,'Roll',0,false,rollTime/rollDuration);
   else if(loadTime>0) avatar.userData.animate(worldTime,speed,poseDT,'Takeoff',0,false,1-loadTime/loadDuration);
   else if(lift>0) avatar.userData.animate(worldTime,speed,poseDT,leaping?'Leap':'Jump',0,false,jumpTime/jumpDuration);

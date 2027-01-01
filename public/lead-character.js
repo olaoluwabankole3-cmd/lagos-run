@@ -1,3 +1,5 @@
+import {soles} from '/shoe-fit.mjs';
+import {anatomy,movementLayer,motionSurface} from '/body-motion.js';
 import {skinField} from '/skin-field.js';
 import {groom} from '/groom.js';
 import {eyes as landmarks,eyeDetail,drape,clothNormal} from '/portrait-detail.js';
@@ -534,6 +536,8 @@ export async function loadCharacter({file,name},compactAssets=false) {
   const {scene,animations}=await (variant?loader.loadAsync(file.replace('/models/','/models/performance/mobile-'))
     .catch(()=>loader.loadAsync(file)):loader.loadAsync(file));
   await contactLight(scene);
+  const id=/^Citizen (\d+)$/.exec(name);
+  const profile=id?Number(id[1]):file.endsWith('tare.glb')?10:file.endsWith('tomi.glb')?11:12;
   const prepared=new Set();
   scene.traverse(object=>{
     if(!object.isMesh) return;
@@ -681,7 +685,11 @@ export async function loadCharacter({file,name},compactAssets=false) {
       speechSurface(material,material.userData.mouthIndex);
     }
   });
-  const id=/^Citizen (\d+)$/.exec(name);
+  scene.traverse(o=>{
+    if(!o.isSkinnedMesh||!/Tripo|Lagos citizen|skin and|pigment|ribbed cotton|work shirt|work trousers/i.test(o.material.name))return;
+    anatomy(o,profile);
+    if(!o.material.userData.movingBody)motionSurface(o.material);
+  });
   if(id||file==='/models/tare.glb')await groom(scene,id?Number(id[1]):10,compactAssets);
   const character=animateCharacter(scene,animations,name);
   character.userData.civilian=(options)=>civilian(scene,animations,options);
@@ -690,39 +698,79 @@ export async function loadCharacter({file,name},compactAssets=false) {
 
 // Correct the inside and outside steps independently on bends. Rotation of the
 // player group would otherwise sweep the support boot sideways across the road.
-function supportLeg(scene,side){
+function supportLeg(scene,side,fit){
   const thigh=scene.getObjectByName('upperleg01'+side);
   const shin=scene.getObjectByName('lowerleg01'+side);
   const foot=scene.getObjectByName('foot'+side);
   const origin=new Vector3(),knee=new Vector3(),ankle=new Vector3(),anchor=new Vector3();
   const forward=new Vector3(),pole=new Vector3(),from=new Vector3(),to=new Vector3();
   const flat=new Quaternion(),orientation=new Quaternion(),basis=new Quaternion(),rotation=new Quaternion();
-  let locked=false;
+  const toe=scene.getObjectByName('toe1-1'+side);
+  const saved=[thigh,shin,foot].map(b=>[b,new Quaternion()]);
+  const local=[0,3,6,9].map(i=>new Vector3().fromArray(fit,i).multiplyScalar(.001));
+  const heel=new Vector3(),tip=new Vector3(),axis=new Vector3(),delta=new Quaternion();
+  const samples=local.map(()=>new Vector3());
+  let locked=false,dirty=false;
+  function restore(){
+    if(!dirty)return;
+    for(const [bone,q] of saved)bone.quaternion.copy(q);
+    dirty=false;
+  }
   function point(bone,base,end,goal) {
     bone.parent.getWorldQuaternion(basis).invert();
     from.subVectors(end,base).applyQuaternion(basis).normalize();
     to.subVectors(goal,base).applyQuaternion(basis).normalize();
     bone.quaternion.premultiply(rotation.setFromUnitVectors(from,to));
   }
-  return (phase,amount,settleLift)=>{
-    if(!settleLift&&(!amount||phase<.078||phase>.497)) {
-      locked=false;
-      return;
-    }
+  function pose(phase,amount,settleLift,contact,base,rest){
+    const planted=rest||(amount>0&&phase>=.078&&phase<=.497);
+    if(!planted)locked=false;
+    if(!planted&&!settleLift&&!contact)return;
+    for(const [bone,q] of saved)q.copy(bone.quaternion);
+    dirty=true;
     foot.getWorldPosition(ankle);
     foot.getWorldQuaternion(orientation);
-    if(!locked||settleLift){
+    if(!locked||anchor.distanceToSquared(ankle)>(rest?.04:.24)**2){
       anchor.copy(ankle);
       flat.copy(orientation);
-      locked=!settleLift;
+      locked=planted;
     }
-    const weight=amount*MathUtils.smoothstep(phase,.078,.131)*(1-MathUtils.smoothstep(phase,.348,.497));
+    const weight=rest?1:amount*MathUtils.smoothstep(phase,.078,.131)*(1-MathUtils.smoothstep(phase,.348,.497));
     forward.subVectors(anchor,ankle);
     forward.y=0;
     forward.clampLength(0,.127).multiplyScalar(weight).add(ankle);
     forward.y+=settleLift;
-    thigh.getWorldPosition(origin);
-    shin.getWorldPosition(knee);
+    // Measure from the actual heel and articulated forefoot. Rotate onto
+    // shallow grades, ignoring drops to another floor or under a bridge.
+    foot.quaternion.copy(shin.getWorldQuaternion(basis).invert().multiply(orientation.slerp(flat,weight)));
+    if(contact){
+      toe.updateWorldMatrix(true,false);
+      const height=scene.userData.supportHeight;
+      for(let i=0;i<4;i++)samples[i].copy(local[i]).applyMatrix4(i<2?foot.matrixWorld:toe.matrixWorld).sub(ankle);
+      heel.copy(samples[0]).add(forward);
+      tip.copy(samples[3]).add(forward);
+      function floor(pt){
+        const h=height?.(pt.x,pt.z,base);
+        return Math.abs(h-base)<.175?h:base;
+      }
+      const h0=floor(heel),h1=floor(tip);
+      if(Math.abs(h1-h0)>.001){
+        axis.subVectors(tip,heel).setY(0);
+        const slope=MathUtils.clamp(Math.atan2(h1-h0,axis.length()),-.28,.28);
+        axis.set(-axis.z,0,axis.x).normalize();
+        delta.setFromAxisAngle(axis,slope*contact);
+        orientation.premultiply(delta);
+        for(const v of samples)v.applyQuaternion(delta);
+      }
+      let rise=-Infinity;
+      for(let i=0;i<4;i++){
+        const v=samples[i].add(forward);
+        rise=Math.max(rise,(i===0?h0:i===3?h1:height?floor(v):base)-v.y);
+      }
+      forward.y+=MathUtils.clamp(rise+.002,-.044,.116)*contact;
+    }
+    origin.setFromMatrixPosition(thigh.matrixWorld);
+    knee.setFromMatrixPosition(shin.matrixWorld);
     const a=knee.distanceTo(origin),b=ankle.distanceTo(knee);
     const reach=forward.sub(origin);
     const d=MathUtils.clamp(reach.length(),Math.abs(a-b)+.002,a+b-.002);
@@ -738,8 +786,9 @@ function supportLeg(scene,side){
     foot.getWorldPosition(ankle);
     point(shin,knee,ankle,forward);
     shin.getWorldQuaternion(basis).invert();
-    foot.quaternion.copy(basis).multiply(orientation.slerp(flat,weight));
-  };
+    foot.quaternion.copy(basis).multiply(orientation);
+  }
+  return {pose,restore};
 }
 
 function animateCharacter(scene,animations,name) {
@@ -763,7 +812,7 @@ function animateCharacter(scene,animations,name) {
   const chest=scene.getObjectByName('spine01');
   const head=scene.getObjectByName('head');
   const eyelids=[],hands=[],lids=[],attention=new Set();
-  const legs=name==='Civilian'?[]:['L','R'].map(side=>supportLeg(scene,side));
+  let profile=12;
   scene.traverse(part=>{
     if(part.material?.userData.attention)attention.add(part.material.userData.attention.value);
     if(part.material?.userData.briggs){
@@ -772,6 +821,7 @@ function animateCharacter(scene,animations,name) {
       lids.push(part.material.userData.briggs.blink);
     }
     if(part.material?.userData.mouthIndex!=null){
+      profile=part.material.userData.mouthIndex;
       scene.userData.face??=facialRig();
       performances.set(part.material,scene.userData.face);
     }
@@ -802,6 +852,10 @@ function animateCharacter(scene,animations,name) {
   if(scene.userData.face)scene.userData.face.background=isCivilian;
   const phaseOffset=isCivilian?(scene.userData.cadence??0):0;
   if(scene.userData.face)scene.userData.face.seed=phaseOffset;
+  const legs=['L','R'].map((side,i)=>supportLeg(scene,side,soles[profile][i]));
+  const floorPoint=new Vector3();
+  const movement=movementLayer(scene,phaseOffset);
+  scene.userData.muscles=movement.rig;
   let glanceYaw=0,passing=null,lookUntil=0,nextLook=0;
   // Catch a nearby passer-by once, then look back along the route.
   if(isCivilian)scene.userData.notice=(position,time)=>{
@@ -875,7 +929,7 @@ function animateCharacter(scene,animations,name) {
     const mix=MathUtils.smoothstep(elapsed,0,blendDuration);
     const turn=Math.min(1,Math.max(-1,steering));
     const targets=group.length===3?[1-Math.abs(turn),Math.max(0,-turn),Math.max(0,turn)]:[1];
-    const pace=name==='Pivot'?Math.sign(steering)||1:gaitSpeed[name]?Math.sign(speed)*Math.min(1.35,Math.abs(speed)/gaitSpeed[name]):1;
+    const pace=name==='Pivot'?Math.sign(steering)||1:gaitSpeed[name]?Math.sign(speed)*Math.min(1.35,Math.abs(speed)/(gaitSpeed[name]*Math.max(.66,scene.scale.y))):1;
     for(const action of running) {
       const index=group.indexOf(action);
       if(index<0&&mix===1) {
@@ -902,15 +956,27 @@ function animateCharacter(scene,animations,name) {
       head.quaternion.copy(headBase);
       hasOffset=false;
     }
+    for(const leg of legs)leg.restore();
+    movement.restore();
     mixer.update(dt);
     const stride=gaitSpeed[name]?group[0].time/group[0].getClip().duration:null;
+    const canMove=!scene.userData.fight&&!scene.userData.daily?.seated&&!scene.userData.daily?.paid;
+    movement.pose(_time,dt,name,stride,turn,snap,canMove);
+    const settle=!scene.userData.distantPose&&!snap&&canMove&&!scene.userData.outOfView;
+    const base=settle?scene.getWorldPosition(floorPoint).y:0;
     for(let i=0;i<legs.length;i++){
       const lift=finishingFoot===i&&mix<1?.047*Math.sin(Math.PI*mix):0;
       // Only lock the planted portion. The heel lifts much earlier at a sprint.
       const p=((stride??0)+.5*i)%1;
       const contact=name==='Run'?.246:name==='Sprint'?.176:name==='Sneak'?.526:0;
       const support=contact ? .078+(p-.025)*.419/(contact-.025) : p;
-      legs[i](support,(contact||name==='Walk')&&!snap?mix:0,lift);
+      const moving=contact||name==='Walk';
+      const stance=moving?(1-MathUtils.smoothstep(support,.37,.54))+MathUtils.smoothstep(p,.931,1):
+        name==='Idle'||name==='Crouch'?1:0;
+      // Once a stop has settled, shift body weight over stationary soles.
+      // Release both anchors for pivots, large displacements and pose changes.
+      const rest=settle&&stance&&!moving&&mix===1&&Math.abs(speed)<.03&&Math.abs(turn)<.01;
+      legs[i].pose(support,settle&&moving?mix:0,lift,settle?mix*stance:0,base,rest);
     }
     const body=condition(scene);
     if(!body.controlled)advanceBody(body,dt,speed);
@@ -992,7 +1058,7 @@ function animateCharacter(scene,animations,name) {
     for(const lid of lids)lid.value=lidPose;
     for(const {part,index} of eyelids) part.morphTargetInfluences[index]=lidPose;
     for(const {part,grip} of hands){
-      const relaxed=part.material.userData.briggs&&(name==='Ride'||scene.userData.canRide(name))?.66:name==='Sprint'?.8:name==='Run'?.64:grounded?.88+.065*Math.sin(_time*3.3):0;
+      const relaxed=engaged?.09:name==='Ride'?.17:name==='Sprint'||name==='Run'?.31:grounded?.26+.035*Math.sin(_time*3.3):0;
       const value=part.morphTargetInfluences[grip];
       part.morphTargetInfluences[grip]=snap?relaxed:MathUtils.damp(value,relaxed,17,dt);
     }
@@ -1008,12 +1074,13 @@ function animateCharacter(scene,animations,name) {
     if(scene.userData.fight&&!snap){
       fight??=combatRig(scene);
       fight(scene.userData.fight,dt,Math.abs(speed));
-      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=.86-.08*scene.userData.fight.armed-.35*scene.userData.fight.grip;
+      for(const {part,grip} of hands)part.morphTargetInfluences[grip]=.21-.08*scene.userData.fight.armed;
     }else fight?.reset();
     if(!scene.userData.fight&&!snap&&!plan&&!engaged&&name==='Idle'&&(body.ribs>.01||body.fatigue>.28)){
       recover??=recoveryRig(scene);
       recover.pose(body,dt);
     }else recover?.reset();
+    movement.resolve(dt,name,stride,body,cue,plan,scene.userData.fight,snap);
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -1051,7 +1118,7 @@ function civilian(template,animations,{index=0,young=false,clerk=false,street=fa
       if(variants.has(mat)) return variants.get(mat);
       const newMaterial=mat.clone();
       newMaterial.onBeforeCompile=mat.onBeforeCompile;
-      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);speechSurface(newMaterial,10);}
+      if(mat.userData.briggs){briggsSurface(newMaterial);portraitSurface(newMaterial,10);speechSurface(newMaterial,10);motionSurface(newMaterial);}
       newMaterial.customProgramCacheKey=mat.customProgramCacheKey;
       const tint=/shirt|cotton/i.test(mat.name)?shirt:
         /trouser|cargo|stitch/i.test(mat.name)?trousers:
@@ -1211,6 +1278,17 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
       rest.lerp(grip,.98);
     }
     const reach=car&&outside?smooth(t,.5,1):smooth(t,0,.56);
+    // A passenger rests open hands on their lap. Drivers release the
+    // handle before wrapping around the rim or handlebar, including re-entry.
+    const muscles=actor.userData.muscles;
+    if(muscles){
+      const offset=sign<0?0:2;
+      const handle=car&&outside?.56*door*(1-smooth(t,.36,.7)):0;
+      const hold=passenger?.10:mix(.10,saddle?.82:.67,reach);
+      muscles.palms.value[offset]=hold+handle;
+      muscles.palms.value[offset+1]=(hold+handle)*.88;
+      muscles.flex.value[offset/2]=.14+.28*hold+.12*Math.abs(steer);
+    }
     rest.lerp(hand,reach);
     reachLimb(bones['upperarm01'+suffix],bones['lowerarm01'+suffix],wrist,world(rest),direction(vec(sign*.71,-1,.44)));
     if(car&&!passenger&&model.userData.wheel&&reach>0){
@@ -1343,9 +1421,18 @@ function conversationPose(actor){
         reachLimb(upper,lower,hand,arm.target,vec(sign*.46,-1,.23).applyQuaternion(rotation));
         // Keep the handshake palm vertical. A raised hand follows the
         // forearm, with a smaller wrist rotation for a conversational beat.
-        const fingers=vec(sign*.08,greeting&&!shake?.89:shake?.035:.12,greeting&&!shake?-.46:-1).normalize();
+        const wave=greeting&&!shake;
+        const pointOut=track?.direction&&speaking&&side===sign?window(.21,.67,1.06,1.7):0;
+        const fingers=vec(sign*(.08+.33*pointOut)+(wave?.23*Math.sin(11*time-.63):0),
+          wave?.89:shake?.035:.11+.09*accent,-(wave?.46:1)).normalize();
         const swing=new Quaternion().setFromUnitVectors(vec(0,-1,0),fingers);
         const world=rotation.clone().multiply(swing).multiply(rotation.clone().invert()).multiply(neutral);
+        // The palm turns after the elbow and opens on the stressed syllable.
+        if(!shake){
+          const open=question?.55:.21;
+          world.multiply(new Quaternion().setFromAxisAngle(vec(0,1,0),
+            sign*(wave?.18*Math.sin(time*11-.73):(open+.18*accent)*(1-pointOut))));
+        }
         hand.quaternion.copy(hand.parent.getWorldQuaternion(inverse).invert().multiply(world));
         for(const [i,b] of [upper,lower,hand].entries())b.quaternion.slerp(rest[i],1-arm.weight);
       }
