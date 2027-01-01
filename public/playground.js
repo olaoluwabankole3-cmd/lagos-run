@@ -1,3 +1,4 @@
+import {streetExpression} from '/face.mjs';
 import {streetRain} from '/weather.mjs';
 import {streetBreak,setTask,smallTalk} from '/daily.js';
 import {scheduledStep,walkerStride} from '/traffic.mjs';
@@ -272,6 +273,7 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
   for(let i=0;i<crowd.length;i++) {
     const person=crowd[i];
     if(person.defending||person.reacting||person.riding){
+      if(person.avatar.userData.face)person.avatar.userData.face.expression='Natural';
       setTask(person.avatar,null,time);
       person.chat?.(0,false);
       if(person.mind)person.mind.pendingTime=0;
@@ -301,6 +303,7 @@ export function updateCrowd(crowd,time,dt,blocked,player,vehicles,groundHeight,m
       const sale=person===speaker&&avatar.userData.sale;
       setTask(avatar,sale|| (distance<22**2?streetBreak(person,time,speed,person===speaker):null),time);
       const busy=person===speaker||['flee','dodge'].includes(person.mind.activity);
+      if(avatar.userData.face)avatar.userData.face.expression=streetExpression(person.mind.activity);
       avatar.userData.notice?.(busy||distance>12?null:player,time);
       avatar.userData.animate(time+person.phase,speed,Math.min(person.poseTime,.15));
       person.poseTime=0;

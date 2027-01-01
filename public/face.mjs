@@ -148,18 +148,52 @@ export function performance(actor){
   return {stop,audio,get silent(){return silent},get done(){return stopped},
     tick(dt){if(silent&&!stopped&&(elapsed+=dt)>7.13)stop()}};
 }
+// A fast sweep down, a short seal, then a slower opening. Timings are
+// deterministic for replay, with different intervals for each person.
+export function blinkAt(clock,seed=0){
+  const period=10.4+.46*Math.sin(seed*4.21);
+  const phase=((clock+seed*.63)%period+period)%period;
+  function stroke(start,amplitude=1){
+    const t=phase-start;
+    if(t<0||t>.225)return 0;
+    return amplitude*smooth(t/.064)*(1-smooth((t-.108)/.117));
+  }
+  const pair=5.23+.42*Math.cos(seed*3.54);
+  return stroke(1.62+.32*Math.sin(seed))+stroke(pair)+
+    (Math.cos(seed*5)>.4?stroke(pair+.324,.86):0)+stroke(8.93+.27*Math.sin(seed*2.31));
+}
+export function streetExpression(activity){
+  switch(activity){
+    case 'dodge':case 'flee':return 'Alert';
+    case 'reporting':case 'watch':return 'Focus';
+    case 'looking':case 'avoiding':return 'Doubt';
+    case 'recognising':return 'Smile';
+    default:return 'Natural';
+  }
+}
 export function facialRig(){
   const mouth={value:new Float32Array(4)},mood={value:new Float32Array(4)},gaze={value:new Float32Array(2)};
-  let clock=0,settling=0,breathing=false;
-  return {mouth,mood,gaze,marks:{value:new Float32Array(4)},nod:0,expression:'Natural',track:null,
+  let clock=0,settling=0,breathing=false,alarm=0;
+  return {mouth,mood,gaze,seed:0,lid:{value:0},cloth:{value:new Float32Array(3)},marks:{value:new Float32Array(4)},nod:0,expression:'Natural',track:null,
     update(dt,speed,turn,blink,body){
       const pain=body?.pain??0,shock=body?.flinch??0,side=body?.impactSide??1;
       const tired=body?.fatigue??0;
       if(body)this.marks.value.set(body.marks);
       if(!this.track&&breathing){mouth.value.fill(0);breathing=false;}
       clock+=dt;
-      if(this.track||this.listening||pain||tired||shock>.002)settling=.85;
-      else if(this.background&&settling<=0)return blink;
+      if(this.track||this.listening||this.expression!=='Natural'||speed>3||pain||tired||shock>.002)settling=1.1;
+      else if(this.background&&settling<=0){
+        // No speech scan on idle extras. Keep a little life between exchanges.
+        const breath=Math.sin(clock*1.64+this.seed);
+        mood.value[0]=.07*breath;
+        mood.value[1]=.048*Math.sin(clock*.85+this.seed);
+        mood.value[2]=.046*breath;
+        mood.value[3]=.03-.022*breath;
+        gaze.value[0]=.0004*breath;
+        gaze.value[1]=-.00023*breath;
+        this.nod=0;
+        return blink;
+      }
       else settling-=dt;
       const line=this.track?.sample?this.track:null;
       const listening=!this.track&&this.listening;
@@ -173,7 +207,7 @@ export function facialRig(){
       let smile=t!=null?.29*beat(6.55,.35)-.22:doubt?-.29:happy?1:focus?-.25:0;
       let asym=doubt?1:t!=null?.76*beat(3.72,.94):.06;
       let squint=happy?.4:focus?.45:t!=null?.51*beat(5.96,.61):0;
-      let nod=0;
+      let nod=0,lookX=0,lookY=0;
       if(line||listening){
         const cue=line||listening,at=cue.time;
         const pulse=(center,width)=>Math.exp(-(((at-center)/width)**2));
@@ -185,7 +219,38 @@ export function facialRig(){
         asym=.35*question+.16*accent;
         squint=cue.wary?.37:cue.warm?.24:.04;
         nod=.034*accent-.041*question;
-        if(listening){brow*=.61;smile*=.54;nod=.061*pulse(.76,.18)-.024*pulse(1.04,.19)}
+        const bias=Math.sin(this.seed*3.12),shift=.085*bias;
+        const reply=smooth((at-.08-shift)/.29);
+        const listenMouth=pulse(.61+shift,.19)+.79*pulse(2.02+shift,.24);
+        if(listening){
+          brow*=.68;smile*=.57*reply;
+          nod=.054*pulse(.81+shift,.18)-.022*pulse(1.07+shift,.19);
+          lookY=-.00192*listenMouth;
+          lookX=.14-.31*pulse(1.27+shift,.26);
+        }else{
+          lookX=-.12+.27*pulse(.86+shift,.22)+.33*pulse(2.44,.19);
+          lookY=-.0014*pulse(1.43,.15);
+          smile*=.82+.18*pulse(.56,.25);
+        }
+        asym+=bias*(.11+.1*accent);
+        // A listener can blink in the short pause following the speaker's emphasis.
+        if(listening&&cue.duration>1.35)blink=Math.max(blink,blinkAt(at+.56-shift));
+        squint*=.89+.11*reply;
+      }
+      // Near misses interrupt a greeting. Release tension over several
+      // frames after the turn, without interrupting an active voice track.
+      const startled=this.expression==='Alert';
+      alarm+=((startled?1:0)-alarm)*(1-Math.exp(-dt*(startled?23:6)));
+      if(alarm>.002){
+        brow+=(.91-brow)*alarm;
+        smile+=(-.42-smile)*alarm;
+        squint*=1-alarm;
+        nod-=.053*alarm;
+        if(!this.track){
+          mouth.value[0]=.25*alarm;
+          mouth.value[2]=.18*alarm;
+          breathing=true;
+        }
       }
       // Preserve speech visemes. Idle exhales part the lips after a wince.
       if(pain||tired||shock>.002){
@@ -203,11 +268,14 @@ export function facialRig(){
       }
       this.nod+=(nod-this.nod)*(1-Math.exp(-dt*13));
       const f=1-Math.exp(-dt*10),m=mood.value;
-      for(const [i,target] of [brow,smile,asym,squint].entries())m[i]+=(target-m[i])*f;
-      const phase=clock%6.3,look=(line||listening) ? .08*Math.sin(clock*4):t!=null?(.25-.53*beat(2.48,.26)):phase<1.8?.02:phase<2.38?-.59:phase<4.6?.12:phase<5.3?.66:.04;
+      m[0]+=(brow-m[0])*f;
+      m[1]+=(smile-m[1])*(1-Math.exp(-dt*8.8));
+      m[2]+=(asym-m[2])*f;
+      m[3]+=(squint-m[3])*(1-Math.exp(-dt*14));
+      const phase=(clock+this.seed)%6.3,look=(line||listening) ? lookX:t!=null?(.25-.53*beat(2.48,.26)):phase<1.8?.02:phase<2.38?-.59:phase<4.6?.12:phase<5.3?.66:.04;
       const g=gaze.value,rate=1-Math.exp(-dt*33);
       g[0]+=(Math.max(-1,Math.min(1,look+turn*.62))*.0042-g[0])*rate;
-      g[1]+=((t!=null?-.0016*beat(2.51,.3):phase>4.6&&phase<5.3?-.0015:0)-g[1])*rate;
-      return Math.max(blink,.34*m[3],Math.min(1,3.6*shock+.16*pain));
+      g[1]+=((line||listening?lookY:t!=null?-.0016*beat(2.51,.3):phase>4.6&&phase<5.3?-.0015:0)-g[1])*rate;
+      return Math.max(blink,.105*m[3],Math.min(1,3.6*shock+.16*pain));
     }};
 }

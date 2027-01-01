@@ -107,3 +107,11 @@ Compare eight matched in-game views at [/realism/](https://lagos-run-ebon.vercel
 Run `node tools/bake-island-light.mjs` after changing the island buildings or roads. This generates the height, sky visibility and kerb data used for nearby reflections and street shading. Moving traffic is absent from the height map. Run `node tools/bake-contact-light.mjs` after changing a character or vehicle mesh. Full and compact versions share the shading data and must keep the same vertex order. Both generated files are checked in.
 
 Run `npm test` and `npm run build:static`, then serve `dist` on port 3000. Run `node tests/realism-browser.mjs` for the game and `node tests/realism-gallery-browser.mjs` for the comparisons. Use `SHOTS=./capture` to save images. For the game test, `TOUCH=1` exercises compact rendering and `PBR=1` forces the hardware shading path in software Chromium. `BENCH=1` records five synchronous render times per view, which include GPU readback and do not measure gameplay frame rate.
+
+## Phase 13.1 character detail
+
+[Meet the cast](https://lagos-run-ebon.vercel.app/faces/) renders the same character loader, materials and facial rigs as the game. Drag to turn, choose Portrait or Outfit, or select Before & after. Tare uses the existing temporary voice track. Other speaking and listening demonstrations use silent cues. The studio and comparisons are separate from the offline game package.
+
+The eleven uploaded models use eye and lip measurements in bind space. The two older rigs have separate eye meshes. Run `node tools/bake-groom.mjs` when the uploaded meshes, skeletons, textures or landmarks change. Check hats, head wraps, eyelid closure and beard alignment from the front and side. Keep the root data in head-bone space. The compact renderer draws a subset of the fibres close to the camera.
+
+Run `npm test`, build with `npm run build:static`, and serve `dist` on port 3000. Run `node tests/closeups-browser.mjs` and repeat with `MOBILE=1` for compact portraits. Use `POSES=natural,side,cloth,smile,talk,blink SHOTS=./portrait` to capture six views per model. Run `node tests/studio-browser.mjs` for the live controls and before-and-after comparisons. Run `node tests/tare-dialogue-browser.mjs` for the story conversation.

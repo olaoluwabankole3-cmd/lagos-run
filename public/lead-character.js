@@ -1,9 +1,12 @@
+import {skinField} from '/skin-field.js';
+import {groom} from '/groom.js';
+import {eyes as landmarks,eyeDetail,drape,clothNormal} from '/portrait-detail.js';
 import {contactLight} from '/render-budget.js';
 import {coast} from '/daylight.js';
 import {condition,advanceBody,stumble} from './condition.mjs';
 import {flutter} from './breeze.mjs';
 import {dailyRig} from '/daily.js';
-import {facialRig,socialCue} from '/face.mjs';
+import {facialRig,socialCue,blinkAt} from '/face.mjs';
 import { AnimationMixer, LoopOnce, Color, MathUtils, Quaternion, Vector3 } from '/three.module.js';
 import { GLTFLoader } from '/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/meshopt_decoder.module.js';
@@ -54,37 +57,39 @@ function briggsSurface(mat){
   };
 }
 
-// Eye centres in normalized mesh coordinates (before skinning). The compact
-// meshes share these coordinates. Never paint over glasses, hats or head wraps.
-const landmarks=[
-  [.041,.852,-.040,.851,.002], [.047,.764,-.031,.763,-.055],
-  [.026,.792,-.047,.792,-.064], [.054,.816,-.023,.816,-.012],
-  [.014,.857,-.063,.857,.006], [.047,.853,-.025,.853,.022],
-  [.033,.785,-.043,.790,-.064], [.060,.872,-.021,.873,-.046],
-  [.045,.852,-.029,.851,-.069], [.054,.844,-.019,.844,-.070],
-  [.039,.878,-.044,.881,-.007]
+// Local upper-lid colour for a UV seam or a fold with a grazing tangent.
+const lidTones=[
+  [.105,.043,.024],[.178,.074,.039],[.137,.061,.039],[.084,.036,.021],
+  [.066,.026,.018],[.164,.078,.042],[.124,.045,.026],[.091,.04,.022],
+  [.087,.034,.019],[.148,.052,.023],[.071,.025,.016]
 ];
 function portraitSurface(mat,index){
   const lead=index===10;
-  const [lx,ly,rx,ry,depth]=landmarks[index];
+  const [lx,ly,rx,ry,depth,width,upper,lower,tilt,iris]=landmarks[index];
   const previous=mat.onBeforeCompile;
   if(!lead)mat.userData.attention={value:[0,0,0]};
   mat.customProgramCacheKey=()=>lead?'briggs-portrait-v1':'street-portrait-v1';
   mat.onBeforeCompile=function(shader,renderer){
     previous.call(this,shader,renderer);
     Object.assign(shader.uniforms,{
+      skinField,lidTone:{value:lidTones[index]},clothPose:performances.get(this).cloth,lidShape:{value:[width,upper,lower,tilt]},irisRadius:{value:iris},
       eyePair:{value:[lx,ly,rx,ry]},eyeDepth:{value:depth},portraitLight:climate.uSkyFill,
       portraitSun:coast.sunBearing,portraitCloud:coast.cloudCover,portraitRain:climate.uRain,attention:this.userData.attention??{value:[0,0,0]}
     });
-    shader.vertexShader='varying vec3 atlasPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=drape+'varying vec3 atlasPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       atlasPoint=position;
+      vec3 garment=position-vec3(.5*(eyePair.x+eyePair.z),eyePair.y-.179,0.);
+      if(garment.y<-.09&&garment.y>-.62&&abs(garment.x)<.23){
+        transformed+=normal*drapeHeight(garment)*.68;
+      }
     `);
     // Eye-relative bind space excludes the face and hands, even while crouched.
     shader.vertexShader='uniform float portraitRain; uniform vec4 eyePair;\n'+shader.vertexShader;
     flutter(shader,`(1.-smoothstep(.115,.19,abs(position.x)))*
       smoothstep(.27,.52,eyePair.y-position.y)*(1.-smoothstep(.66,.78,eyePair.y-position.y))`,'portraitRain');
-    shader.fragmentShader='varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform vec3 portraitSun; uniform float portraitCloud,eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform sampler2D skinField; varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform vec3 portraitSun; uniform float portraitCloud,eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
+    .replace('void main() {',eyeDetail+drape+clothNormal+'void main() {')
     .replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
       vec3 base=diffuseColor.rgb;
@@ -100,6 +105,16 @@ function portraitSurface(mat,index){
         skinWeight=max(skinWeight,skinMask*(1.-cloth)*smoothstep(.98,1.16,bindPoint.y));
       `:''}
       float roots=smoothstep(.035,.10,local.y)*(1.-smoothstep(.012,.08,base.r));
+      ${lead?`
+        // Keep the hairline continuous across the temples and back of the
+        // head, even where the face texture and close-up fibres fade out.
+        float hairline=.073-.29*abs(local.x)-.40*local.z+.002*sin(64.*local.x);
+        float scalp=smoothstep(hairline-.024,hairline+.016,local.y)
+           *smoothstep(-.014,.028,local.y+.31*local.z)
+           *(1.-smoothstep(.081,.095,abs(local.x))*(1.-smoothstep(.012,.043,local.y)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.017,.015,.014),scalp*.84);
+        roots=max(roots,scalp);
+      `:''}
       float fabric=1.-smoothstep(-.24,-.145,local.y);
       float nearDetail=1.-smoothstep(2.8,7.,vViewPosition.z);
       float wetFace=portraitRain;
@@ -111,6 +126,10 @@ function portraitSurface(mat,index){
       float cornea=0.,glintLight=0.,stubble=0.,thread=0.;
       float tZone=face*(1.-smoothstep(.012,.041,abs(local.x)))*(1.-smoothstep(.018,.074,abs(local.y+.02)));
       float nap=0.;
+      float wrinkle=0.;
+      vec4 complexion=vec4(.5,.5,.5,.25);
+      vec2 skinCoord=(atlasPoint.xy+vec2(atlasPoint.z*.67,atlasPoint.z*.32))*19.;
+      vec2 skinX=dFdx(skinCoord),skinY=dFdy(skinCoord);
       if(nearDetail>0.){
         float resolved=nearDetail*(1.-smoothstep(.001,.0038,pixel));
         // Recover local contrast from the existing atlas mip chain. Bound
@@ -138,31 +157,51 @@ function portraitSurface(mat,index){
         diffuseColor.rgb*=1.+stubble*(micro.y*.57-.13);
         nap=clamp(fabric*(1.-skinWeight),0.,1.);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.96,.975,1.01),skinWeight);
-        if(face>.45&&abs(local.y)<.022){
-          vec2 eye=atlasPoint.xy-(local.x>0.?eyePair.xy:eyePair.zw);
-          vec2 unit=eye/vec2(.021,.008);
-          float inside=1.-smoothstep(.68,1.19,length(unit));
-          float determinantXY=ax.x*ay.y-ax.y*ay.x;
-          vec2 look=${lead?'gaze':'attention.xy'};
-          float blink=${lead?'blinkLid':'attention.z'};
-          if(abs(determinantXY)>1e-12&&inside>0.){
-            mat2 uvBasis=mat2(tx*ay.y-ty*ax.y,ty*ax.x-tx*ay.x)/determinantXY;
-            vec2 shift=uvBasis*look;
-            vec3 iris=textureGrad(map,vMapUv-shift,tx,ty).rgb;
-            float lid=inside*smoothstep(.02,.16,blink)*smoothstep(1.-2.32*blink,1.26-2.32*blink,unit.y);
-            vec3 upper=textureGrad(map,vMapUv+uvBasis*vec2(0.,.012-eye.y*.73),tx,ty).rgb;
-            float fold=1.-smoothstep(.03,.28,abs(unit.y+.36-.25*unit.x*unit.x));
-            diffuseColor.rgb=mix(diffuseColor.rgb,iris,inside*nearDetail);
-            diffuseColor.rgb=mix(diffuseColor.rgb,upper*(1.-.70*fold),lid*nearDetail);
-            cornea=inside*(1.-blink)*nearDetail;
-            float distanceToLight=length(eye-look-vec2(.002,.0018));
-            glintLight=cornea*(1.-smoothstep(.00035,.00165,distanceToLight))*resolved;
+        if(skinWeight>.025||roots>.05){
+          complexion=textureGrad(skinField,skinCoord,skinX,skinY);
+          vec2 pigment=complexion.zw-vec2(.5,.25);
+          diffuseColor.rgb*=1.+(vec3(.20,.257,.24)*pigment.x-.37*pigment.y)*skinWeight*nearDetail;
+          micro=mix(micro,complexion.xy-.5,skinWeight*.68);
+          // Hair flow changes around the parting. Scale out before a strand
+          // falls below the pixel footprint.
+          float fibres=sin((atlasPoint.x+.23*atlasPoint.z+.006*sin(55.*local.y)+.11*local.y)*4532.);
+          diffuseColor.rgb*=1.+roots*(.31*pigment.x+.21*fibres*(1.-smoothstep(.0004,.0013,pixel)));
+        }
+        if(face>.22&&resolved>0.){
+          // Expression lines follow the lifted cheek and inner brow, including
+          // the nasolabial fold from the nostril to the mouth corner.
+          float h=abs(local.x);
+          float grin=max(0.,emotion.y),tense=max(0.,-emotion.x);
+          float cheek=h-.023+.24*(local.y+.032)+.005*grin;
+          float crease=exp(-cheek*cheek*106000.)*smoothstep(-.082,-.065,local.y)*(1.-smoothstep(-.047,-.028,local.y));
+          float furrow=h-.009-.23*(local.y-.02);
+          float brow=exp(-furrow*furrow*126000.)*(1.-smoothstep(.011,.032,abs(local.y-.029)));
+          float lid=local.y+.012-4.*(h-.035)*(h-.035);
+          float bag=exp(-lid*lid*428000.)*smoothstep(.015,.028,h)*(1.-smoothstep(.042,.063,h));
+          wrinkle=face*resolved*((.045+.225*grin)*crease+(.027+.16*tense)*brow+(.08+.15*emotion.w)*bag);
+          float lip=(1.-smoothstep(.015,.023,abs(lipLocal.x)))*(1.-smoothstep(.004,.010,abs(lipLocal.y)));
+          float groove=sin(lipLocal.x*3020.+1.6*sin(lipLocal.y*490.)+micro.y*2.);
+          diffuseColor.rgb*=1.-wrinkle+.08*groove*lip*resolved;
+          roughnessFactor=mix(roughnessFactor,.38+.07*groove,lip*resolved);
+          if(abs(local.y)<.019){
+            vec2 eye=atlasPoint.xy-(local.x>0.?eyePair.xy:eyePair.zw);
+            float determinantXY=ax.x*ay.y-ax.y*ay.x;
+            vec2 look=${lead?'gaze':'attention.xy'};
+            float blink=${lead?'blinkLid':'attention.z'};
+            if(abs(determinantXY)>1e-12&&abs(eye.x)<.024){
+              mat2 uvBasis=mat2(tx*ay.y-ty*ax.y,ty*ax.x-tx*ay.x)/determinantXY;
+              vec3 corrected=livingEye(diffuseColor.rgb,eye,look,blink,sign(local.x),
+                  emotion.xyw,uvBasis,tx,ty,max(.00012,pixel*.7),cornea,glintLight);
+              diffuseColor.rgb=mix(diffuseColor.rgb,corrected,resolved);
+              glintLight*=resolved;
+              cornea*=resolved;
+            }
           }
         }
       }
       metalnessFactor*=1.-max(face,skinWeight);
-      roughnessFactor=mix(roughnessFactor,.59-.18*wetFace+.13*micro.x-.105*tZone,skinWeight);
-      roughnessFactor=mix(roughnessFactor,.68-.24*portraitRain,roots);
+      roughnessFactor=mix(roughnessFactor,.64-.18*wetFace+.112*micro.x-.072*tZone,skinWeight);
+      roughnessFactor=mix(roughnessFactor,.79-.19*portraitRain,roots);
       // Damp shoulders and hems first. Work in bind space so patches follow the cloth.
       float soak=portraitRain;
       if(portraitRain>.001&&fabric>.0){
@@ -172,12 +211,20 @@ function portraitSurface(mat,index){
         diffuseColor.rgb*=1.-(soak-portraitRain)*fabric*.25;
       }
       roughnessFactor=mix(roughnessFactor,.87-.21*soak,fabric*(1.-skinWeight));
-      roughnessFactor=mix(roughnessFactor,.26,cornea);
+      roughnessFactor=mix(roughnessFactor,.56,cornea);
       ${lead?'':'diffuseColor.rgb*=1.-portraitRain*(.08+.18*fabric);'}
     `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
+      // Limit hard highlights from the baked normal map on cheeks and eyelids.
+      normal=normalize(mix(normal,normalize(vNormal),.48*face));
+      vec3 dp1=dFdx(-vViewPosition),dp2=dFdy(-vViewPosition);
+      float relief=-.00155*wrinkle;
+      if(nearDetail>0.&&local.y<-.265&&local.y>-.79&&abs(local.x)<.235){
+        relief+=drapeHeight(vec3(local.x,local.y+.179,atlasPoint.z))*.72*fabric*nearDetail;
+      }
+      normal=reliefNormal(normal,dp1,dp2,vec2(dFdx(relief),dFdy(relief)));
       vec3 pores=vec3(micro.x,micro.y,micro.x-micro.y);
-      normal=normalize(normal+mat3(viewMatrix)*pores*(.095*skinWeight+.14*roots+.10*stubble)
+      normal=normalize(normal+mat3(viewMatrix)*pores*(.209*skinWeight+.128*roots+.112*stubble)*(1.-cornea)
                            +vec3(thread*.085,thread*.037,0.));
     `).replace('#include <opaque_fragment>',`
       vec3 viewRay=normalize(vViewPosition);
@@ -204,7 +251,7 @@ function portraitSurface(mat,index){
       outgoingLight+=portraitLight*diffuseColor.rgb*bounce*(.68*skinWeight+.25*face+.34*fabric)*(1.-.35*smoothstep(.16,.55,base.r));
       outgoingLight+=skinWeight*rim*rim*vec3(.52,.18,.085)*(reflectedLight.indirectDiffuse+.35*reflectedLight.directDiffuse);
       outgoingLight+=portraitLight*rim*rim*(.032*roots+.017*fabric+.013*skinWeight)*vec3(.78,.86,1.);
-      outgoingLight+=portraitLight*(vec3(.81,.86,.89)*glintLight+cornea*(.22*diffuseColor.rgb+vec3(.008,.005,.003)));
+      outgoingLight+=portraitLight*(vec3(.81,.86,.89)*glintLight+cornea*(.08*diffuseColor.rgb+vec3(.002,.001,.0007)));
       #include <opaque_fragment>
     `);
   };
@@ -213,10 +260,10 @@ function portraitSurface(mat,index){
 // Mouth centre in each mesh's unposed coordinates and local units per metre.
 // The same landmarks work on the compact versions.
 const mouths=[
-  [.004,.772,-.023,1.12],[.012,.683,-.066,1.18],[-.007,.724,-.066,1.13],
-  [.010,.742,-.038,1.1],[-.025,.778,-.002,1.09],[.006,.779,0,1.16],
-  [-.009,.720,-.073,1.12],[.009,.797,-.066,1.06],[.003,.784,-.074,1.12],
-  [.010,.770,-.088,1.18],[.001,.8045,-.027,1.06],[-.002,.403,.016,1.68],[.003,.799,-.019,1.05]
+  [.004,.772,-.023,1.12],[.012,.689,-.066,1.18],[-.007,.723,-.066,1.13],
+  [.010,.738,-.038,1.1],[-.025,.779,-.002,1.09],[.006,.775,0,1.16],
+  [-.009,.716,-.073,1.12],[.009,.797,-.066,1.06],[.003,.779,-.074,1.12],
+  [.010,.767,-.088,1.18],[.001,.804,-.027,1.06],[-.002,.403,.016,1.68],[.003,.799,-.019,1.05]
 ];
 // Bind-space scuffs stay attached to the shirt when the wearer twists.
 // The two sides accumulate separately. Resolve fibres only at close range.
@@ -250,8 +297,16 @@ function speechSurface(mat,id){
     previous.call(this,shader,renderer);
     const rig=performances.get(this);
     Object.assign(shader.uniforms,{lipOrigin:{value:mouths[id]},articulation:rig.mouth,emotion:rig.mood,impactMarks:rig.marks});
-    const shared='uniform vec4 lipOrigin,articulation,emotion; varying vec3 lipLocal;\n';
+    shader.uniforms.closeLid=rig.lid;
+    const shared='uniform float closeLid; uniform vec4 lipOrigin,articulation,emotion; varying vec3 lipLocal;\n';
     shader.vertexShader=shared+shader.vertexShader.replace('#include <morphtarget_vertex>',`
+      ${id===11?`
+        vec2 socket=vec2(abs(position.x)-.051,position.y-.5185);
+        float lid=closeLid*(1.-smoothstep(.012,.023,abs(socket.x)))*(1.-smoothstep(.009,.024,abs(socket.y)))
+          *(1.-smoothstep(.056,.08,position.z));
+        transformed.y-=lid*(socket.y+.0024);
+        transformed.z-=lid*.0055;
+      `:''}
       lipLocal=(position-lipOrigin.xyz)/lipOrigin.w;
       vec3 q=lipLocal;
       float side=abs(q.x);
@@ -259,16 +314,20 @@ function speechSurface(mat,id){
         float front=(1.-smoothstep(.017,.069,q.z))*(1.-smoothstep(.055,.086,side));
         float line=abs(q.y);
         float lips=(1.-smoothstep(.017,.046,side))*(1.-smoothstep(.006,.024,line));
-        float corners=smoothstep(.005,.026,side)*(1.-smoothstep(.027,.053,side))*(1.-smoothstep(.007,.032,line));
+        float corners=smoothstep(.001,.035,side)*(1.-smoothstep(.034,.064,side))*(1.-smoothstep(.009,.039,line));
         float jaw=(1.-smoothstep(-.022,.006,q.y))*smoothstep(-.088,-.035,q.y);
         float cheeks=smoothstep(.017,.047,side)*(1.-smoothstep(.012,.048,abs(q.y-.032)));
         float brow=(1.-smoothstep(.006,.022,abs(q.y-.094)))*smoothstep(.004,.021,side);
         float lowerLid=(1.-smoothstep(.003,.014,abs(q.y-.064)))*smoothstep(.009,.024,side);
         vec3 d=vec3(0.);
-        d.y+=.006*brow*(emotion.x+emotion.z*sign(q.x))+.003*lowerLid*emotion.w;
-        d.y+=emotion.y*(.008*corners+.0035*cheeks);
-        d.x+=sign(q.x)*.0045*emotion.y*corners;
-        d.z-=.002*cheeks*max(0.,emotion.y);
+        // Ease the inner brows on Tare's stern rest pose. Lift cheeks over
+        // a broad area instead of pinching a single row of lip vertices.
+        float relax=${id===10?'.0034':'0.'}*(1.-smoothstep(.009,.044,side));
+        d.y+=brow*(relax+.0048*emotion.x+.0041*emotion.z*sign(q.x))+.0012*lowerLid*emotion.w;
+        d.y+=emotion.y*(.0054*corners+.0031*cheeks+.0013*lips);
+        d.x+=sign(q.x)*.0037*emotion.y*corners;
+        d.z-=.0019*cheeks*max(0.,emotion.y);
+        d.z+=.0016*corners*emotion.y;
         d.y+=articulation.x*(.0018*lips-.014*jaw);
         d.z+=.005*jaw*articulation.x-.007*lips*articulation.y;
         d.x+=q.x*lips*(.21*articulation.z-.13*articulation.y);
@@ -331,6 +390,10 @@ function speechSurface(mat,id){
   };
 }
 
+const fittedCloth=`
+  uniform vec4 shirtFrame;
+  vec3 garmentPoint(vec3 p){return vec3((p.xy-shirtFrame.xy)*shirtFrame.zw,p.z*.215);}
+`;
 function surfaceMotion(mat){
   const cloth=/shirt|cotton|trouser|cargo/i.test(mat.name);
   const curls=/coiled crop|cropped curls/i.test(mat.name);
@@ -338,7 +401,7 @@ function surfaceMotion(mat){
   if(!cloth&&!curls&&!skin)return;
   const compile=mat.onBeforeCompile,category=skin?'skin':cloth?'cloth':'crop';
   const tomi=/Tomi · skin/.test(mat.name);
-  mat.customProgramCacheKey=()=>category+'-weather-v3'+(tomi?'-tomi':'');
+  mat.customProgramCacheKey=()=>category+'-weather-v4'+(/shirt|ribbed cotton|work trousers/i.test(mat.name)?'-drape':'')+(tomi?'-tomi':'');
   mat.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer);
     Object.assign(shader.uniforms,climate);
@@ -362,6 +425,19 @@ function surfaceMotion(mat){
       `}
     `);
     if(cloth)flutter(shader,'.68','uRain');
+    const shirt=/shirt|ribbed cotton|work trousers/i.test(mat.name);
+    if(shirt){
+      shader.uniforms.clothPose=performances.get(this)?.cloth??{value:[0,0,0]};
+      shader.vertexShader=drape+fittedCloth+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        transformed+=normal*drapeHeight(garmentPoint(position))*.76;
+      `);
+      shader.fragmentShader=drape+clothNormal+fittedCloth+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        float folds=drapeHeight(garmentPoint(bodyUV))*(1.-smoothstep(3.,7.,vViewPosition.z));
+        normal=reliefNormal(normal,dFdx(-vViewPosition),dFdy(-vViewPosition),vec2(dFdx(folds),dFdy(folds))*.73);
+      `);
+    }
     shader.fragmentShader=common+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       vec3 cells=floor(bodyUV*134.);
@@ -372,10 +448,10 @@ function surfaceMotion(mat){
         // Rest coordinates for the quantized Tomi skin mesh, in metres.
         vec3 bind=bodyUV*.5959+vec3(0.,1.41035,-.1765);
         float bx=(abs(bind.x)-.031)/.023;
-        float by=bind.y-1.744+.005*bx*bx+.001*bx;
+        float by=bind.y-1.744+.005*bx*bx+.001*bx+.00069*sin(bx*66.+bind.y*695.);
         float brow=1.-smoothstep(.002,.0055,abs(by)+.002*abs(bx));
         brow*=(1.-smoothstep(.72,1.05,abs(bx)))*(1.-smoothstep(-.138,-.122,bind.z));
-        diffuseColor.rgb*=1.-brow*(.81+.14*breakup);
+        diffuseColor.rgb*=1.-brow*(.68+.22*breakup);
         roughnessFactor+=.25*brow;
         `:''}
         float film=wet*(.76+.24*breakup);
@@ -396,10 +472,10 @@ function surfaceMotion(mat){
         roughnessFactor=clamp(roughnessFactor-.19*breakup-.23*uRain,.28,1.);
       `}
     `);
-    if(cloth&&/shirt|cotton/i.test(mat.name)){
+    if(shirt){
       shader.uniforms.impactMarks=performances.get(this)?.marks??{value:[0,0,0,0]};
       shader.uniforms.shirtFrame={value:this.userData.shirtFrame??[0,0,1,1]};
-      shader.fragmentShader=wearShader+'uniform vec4 shirtFrame;\n'+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+      shader.fragmentShader=wearShader+shader.fragmentShader.replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
         if(vViewPosition.z<9.)wornCloth((bodyUV.xy-shirtFrame.xy)*shirtFrame.zw-vec2(0.,.14),1.,diffuseColor.rgb,roughnessFactor);
       `);
@@ -470,13 +546,19 @@ export async function loadCharacter({file,name},compactAssets=false) {
       material.specularIntensity=.63;
       material.color.setRGB(1.16,1.16,1.17);
       if(material.map) material.onBeforeCompile=shader=>{
-        shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+        shader.uniforms.skinField=skinField;
+        shader.fragmentShader='uniform sampler2D skinField;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
           #include <color_fragment>
           vec2 skinUV=vMapUv*2780.;
           float detail=1.-smoothstep(.6,2.6,length(fwidth(skinUV)));
           vec3 pore=fract(floor(skinUV).xyx*vec3(.1031,.103,.0973));
           pore+=dot(pore,pore.yzx+33.33);
-          diffuseColor.rgb*=1.+detail*.105*(fract((pore.x+pore.y)*pore.z)-.5);
+          vec4 textureSkin=texture2D(skinField,bodyUV.xy*17.+bodyUV.zz*vec2(7.4,4.3));
+          diffuseColor.rgb*=1.+detail*.07*(fract((pore.x+pore.y)*pore.z)-.5)
+            +.22*(textureSkin.b-.5)-.38*(textureSkin.a-.25);
+        `).replace('#include <normal_fragment_maps>',`
+          #include <normal_fragment_maps>
+          normal=normalize(normal+vec3(textureSkin.rg-.5,0.)*.174);
         `);
       };
     }
@@ -518,19 +600,37 @@ export async function loadCharacter({file,name},compactAssets=false) {
       material.normalScale?.setScalar(.36);
     }
     if(/anatomical brown eyes|^Eyes /i.test(material.name)) {
-      material.customProgramCacheKey=()=>'cornea-v3';
-      material.roughness=.24;
-      material.onBeforeCompile=shader=>{
+      const disc=/iris|pupil|limbal/i.test(material.name),both=/anatomical/i.test(material.name);
+      material.customProgramCacheKey=()=>disc?'iris-v4':both?'cornea-both-v4':'sclera-v4';
+      material.roughness=.315;
+      material.onBeforeCompile=function(shader){
         shader.uniforms.uSkyFill=climate.uSkyFill;
+        const face=performances.get(this);
+        shader.uniforms.eyeMove=face?.gaze??{value:[0,0]};
+        shader.uniforms.closeLid=face?.lid??{value:0};
+        shader.vertexShader='uniform vec2 eyeMove; uniform float closeLid;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          ${disc?`
+            vec2 offset=eyeMove/.00643;
+            transformed.xy+=offset;
+            transformed.z+=.33*dot(position.xy,offset)+.175*dot(offset,offset)+closeLid*.23;
+          `:both?`
+            vec3 centre=vec3(sign(position.x)*.695,0.,0.);
+            vec3 p=position-centre;
+            vec2 shift=eyeMove/.016;
+            transformed.xy-=p.z*shift;
+            transformed.z+=dot(p.xy,shift);
+          `:'transformed.z+=closeLid*.08;'}
+        `);
         shader.fragmentShader='uniform float uSkyFill;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
           vec3 eyeView=normalize(vViewPosition);
           vec3 glint=reflect(-eyeView,normal);
           float curvature=clamp(dot(eyeView,normal),0.,1.);
-          outgoingLight*=.7+.3*smoothstep(.12,.9,curvature);
+          outgoingLight*=.48+.26*smoothstep(.12,.9,curvature);
           float pin=pow(max(0.,dot(glint,normalize(vec3(-.57,.33,.82)))),112.);
           float windowLight=pow(max(0.,dot(glint,normalize(vec3(.35,.42,.88)))),23.);
           outgoingLight+=uSkyFill*(vec3(1.,.95,.88)*pin*1.12+vec3(.115,.15,.21)*windowLight+
-            diffuseColor.rgb*.21);
+            diffuseColor.rgb*.125);
           #include <opaque_fragment>
         `);
       };
@@ -551,6 +651,27 @@ export async function loadCharacter({file,name},compactAssets=false) {
         `);
       };
     }
+    if(/short dark facial hair|close-trimmed facial hair/i.test(material.name)){
+      // The two legacy rigs use separate eyebrow and beard meshes. Move
+      // those vertices along with the underlying lip, chin and brow poses.
+      const previous=material.onBeforeCompile,oldTomi=/close-trimmed/.test(material.name);
+      material.customProgramCacheKey=()=>oldTomi?'tomi-trim-motion':'resident-trim-motion';
+      material.onBeforeCompile=function(shader,renderer){
+        previous.call(this,shader,renderer);
+        const face=performances.get(this);
+        shader.uniforms.trimJaw=face.mouth;
+        shader.uniforms.trimMood=face.mood;
+        shader.vertexShader='uniform vec4 trimJaw,trimMood;\n'+shader.vertexShader.replace('#include <morphtarget_vertex>',`
+          vec3 hairPoint=position*${oldTomi?'.07657':'.07841'}+vec3(0.,${oldTomi?'.038':'.029'},0.);
+          float jaw=(1.-smoothstep(-.022,.006,hairPoint.y))*smoothstep(-.088,-.035,hairPoint.y);
+          float brow=smoothstep(.066,.092,hairPoint.y)*(1.-smoothstep(.102,.127,hairPoint.y));
+          float corner=smoothstep(.001,.035,abs(hairPoint.x))*(1.-smoothstep(.01,.036,abs(hairPoint.y)));
+          transformed+=vec3(0.,-.014,.005)*jaw*trimJaw.x*12.8;
+          transformed.y+=.059*brow*(trimMood.x+sign(hairPoint.x)*trimMood.z)+.056*corner*trimMood.y;
+          #include <morphtarget_vertex>
+        `);
+      };
+    }
     if(material.name==='Tare Briggs · Tripo'){repairHands(object);briggsSurface(material);}
     const citizen=/^Lagos citizen (\d+)$/.exec(material.name);
     if(citizen||material.userData.briggs)portraitSurface(material,citizen?Number(citizen[1]):10);
@@ -560,6 +681,8 @@ export async function loadCharacter({file,name},compactAssets=false) {
       speechSurface(material,material.userData.mouthIndex);
     }
   });
+  const id=/^Citizen (\d+)$/.exec(name);
+  if(id||file==='/models/tare.glb')await groom(scene,id?Number(id[1]):10,compactAssets);
   const character=animateCharacter(scene,animations,name);
   character.userData.civilian=(options)=>civilian(scene,animations,options);
   return character;
@@ -658,12 +781,16 @@ function animateCharacter(scene,animations,name) {
     if(index!=null) eyelids.push({part,index});
   });
   scene.traverse(part=>{
-    if(!part.isMesh||!scene.userData.face||!/shirt|cotton/i.test(part.material?.name))return;
+    if(!part.isMesh||!scene.userData.face)return;
+    if(part.name==='Groom')part.material.userData.jaw=scene.userData.face.mouth;
+    if(/anatomical brown eyes|^Eyes |short dark facial hair|close-trimmed facial hair/i.test(part.material?.name))performances.set(part.material,scene.userData.face);
+    if(!/shirt|cotton|work trousers/i.test(part.material?.name))return;
     performances.set(part.material,scene.userData.face);
     const g=part.geometry;
     if(!g.boundingBox)g.computeBoundingBox();
     const {min,max}=g.boundingBox;
-    part.material.userData.shirtFrame=[(min.x+max.x)/2,max.y,.52/Math.max(.01,max.x-min.x),.56/Math.max(.01,max.y-min.y)];
+    const length=/denim/i.test(part.material.name)?1.48:.56;
+    part.material.userData.shirtFrame=[(min.x+max.x)/2,max.y,.52/Math.max(.01,max.x-min.x),length/Math.max(.01,max.y-min.y)];
   });
   const forward=new Vector3(0,0,1);
   const across=new Vector3(1,0,0);
@@ -674,6 +801,7 @@ function animateCharacter(scene,animations,name) {
   const isCivilian=name==='Civilian';
   if(scene.userData.face)scene.userData.face.background=isCivilian;
   const phaseOffset=isCivilian?(scene.userData.cadence??0):0;
+  if(scene.userData.face)scene.userData.face.seed=phaseOffset;
   let glanceYaw=0,passing=null,lookUntil=0,nextLook=0;
   // Catch a nearby passer-by once, then look back along the route.
   if(isCivilian)scene.userData.notice=(position,time)=>{
@@ -795,6 +923,12 @@ function animateCharacter(scene,animations,name) {
     breath=MathUtils.damp(breath,name==='Idle'||name==='Crouch'?1:0,6,dt);
     const face=scene.userData.face;
     const engaged=face?.track||face?.listening;
+    if(face){
+      const cloth=face.cloth.value;
+      cloth[0]=body.air-.5;
+      cloth[1]=MathUtils.damp(cloth[1],MathUtils.clamp(turn*.52+Math.sin((stride??0)*6.283)*Math.min(.7,speed*.19),-1,1),13,dt);
+      cloth[2]=MathUtils.damp(cloth[2],name==='Crouch'||name==='Ride'?1:Math.min(.85,speed*.16),9,dt);
+    }
     const clock=_time+phaseOffset;
     const glance=clock%5.9;
     if(isCivilian){
@@ -844,14 +978,14 @@ function animateCharacter(scene,animations,name) {
         head.quaternion.multiply(offset.setFromAxisAngle(forward,-.056*beat(3.7,.86)));
       }
     }
-    const cycle=(clock+1.2+.29*Math.sin(_time*.48)+.17*Math.sin(_time*1.16))%4.17;
-    const blink=1-MathUtils.smoothstep(Math.abs(cycle-.12),.012,.104);
+    const blink=blinkAt(_time,phaseOffset);
     const lidPose=face?.update(dt,speed,turn,blink,body)??blink;
+    if(face)face.lid.value=lidPose;
     if(attention.size){
       const aim=passing!=null?-passing*.006:glance<2.3?.0003:glance<3.15?-.003:glance<5.2?.0006:.0027;
       for(const eyes of attention){
-        eyes[0]=MathUtils.damp(eyes[0],engaged?0:aim+turn*.001,26,dt);
-        eyes[1]=MathUtils.damp(eyes[1],!engaged&&glance>5.2?-.0013:0,22,dt);
+        eyes[0]=MathUtils.damp(eyes[0],engaged?face.gaze.value[0]:aim*.75+turn*.001,26,dt);
+        eyes[1]=MathUtils.damp(eyes[1],engaged?face.gaze.value[1]:glance>5.2?-.0013:0,22,dt);
         eyes[2]=lidPose;
       }
     }

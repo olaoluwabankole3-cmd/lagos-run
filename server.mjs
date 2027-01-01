@@ -22,7 +22,7 @@ const files = new Map([
   ['/game.webmanifest',['public/game.webmanifest','application/manifest+json']],
   ['/lagos-run.svg',['public/lagos-run.svg','image/svg+xml']],
   ...[192,512].map(n=>['/lagos-'+n+'.png',['public/lagos-'+n+'.png','image/png']]),
-  ...['actors','contact',...optimizedFleet].map(id=>['/models/performance/'+id+'.bin',['public/models/performance/'+id+'.bin','application/octet-stream']]),
+  ...['actors','contact','groom',...optimizedFleet].map(id=>['/models/performance/'+id+'.bin',['public/models/performance/'+id+'.bin','application/octet-stream']]),
   ...['world-index.mjs','world-stream.mjs'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
   ...['business.mjs','business-phone.js','careers.mjs','career-phone.js','credit.mjs','banking.mjs','bank-phone.js','property.mjs','property-phone.js','city-growth.mjs','growth-scene.js','public-works.mjs','public-works-scene.js','flood.mjs','flood-service.js','flood-scene.js','fire.mjs','fire-service.js','fire-effects.js'].map(name=>['/'+name,['public/'+name,'text/javascript']]),
   ['/care.mjs',['public/care.mjs','text/javascript']],
@@ -49,6 +49,9 @@ const files = new Map([
   ['/market.js',['public/market.js','text/javascript']],
   ['/daily.js',['public/daily.js','text/javascript']],
   ['/face.mjs',['public/face.mjs','text/javascript']],
+  ['/portrait-detail.js',['public/portrait-detail.js','text/javascript']],
+  ['/skin-field.js',['public/skin-field.js','text/javascript']],
+  ['/groom.js',['public/groom.js','text/javascript']],
   ['/tare-race.mp3',['public/tare-race.mp3','audio/mpeg']],
   ['/tare',['public/visuals/tare.html','text/html; charset=utf-8']],
   ...['portrait','idle','run','ride','walk','back'].map(shot=>['/visuals/briggs-'+shot+'.jpg',['public/visuals/briggs-'+shot+'.jpg','image/jpeg']]),
@@ -216,6 +219,7 @@ if(process.argv.includes('--static')){
   await copyFile('docs/props.mp4','dist/props.mp4');
   await cp("docs/light","dist/light",{recursive:true});
   await cp("docs/realism","dist/realism",{recursive:true});
+  await cp("docs/faces","dist/faces",{recursive:true});
   await copyFile('docs/tare-dialogue.mp4','dist/tare-dialogue.mp4');
   await copyFile('ASSET-LICENSES.md','dist/ASSET-LICENSES.txt');
   await copyFile('node_modules/three/LICENSE','dist/THREE-LICENSE.txt');

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
-const page=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true}),errors=[];
+const page=await browser.newPage({serviceWorkers:'block',viewport:{width:844,height:390},isMobile:true,hasTouch:true}),errors=[];
 page.on('pageerror',e=>{errors.push(e.stack);console.log(e.stack);});
 page.on('console',e=>{if(e.type()==='error')errors.push(e.text().slice(0,350));});
 const source=await readFile('public/game.js','utf8');
