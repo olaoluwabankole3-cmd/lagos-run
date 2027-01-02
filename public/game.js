@@ -1,3 +1,5 @@
+import {updateFabric} from '/body-motion.js';
+import {advanceFabric} from './fabric.mjs';
 import {holdProp,grip as gripFingers} from '/hands.js';
 import {officeTrim} from '/roofline.js';
 import {cityLight,loadIslandLight} from '/realism.js';
@@ -77,7 +79,7 @@ import {createRideAudio} from '/harbour/audio.js';
 import {playerName,nextChapter,postcardSubjects,postcardSubject,readAlbum,cameraClearance,clockText,createMarinaJob,dayMinute,readFoundationSave,saveKey,timeScale} from '/foundation.mjs';
 import {coast,createDaylight,broadPoint,broadShops,fillingStation,motorWorks} from '/daylight.js';
 import {footPace,groundMotion,jumpImpulse,landDuration,proneDuration,rollDistanceAt,rollDuration} from '/locomotion.mjs';
-import {fabricStep,advanceWeather,boatMotion,showerAt,roadResponse,stepCarSpeed,weatherLabel} from '/weather.mjs';
+import {advanceWeather,boatMotion,showerAt,roadResponse,stepCarSpeed,weatherLabel} from '/weather.mjs';
 import {createWeatherEffects} from '/weather-effects.js';
 import {createMarinaOffice} from '/marina-office.mjs';
 import {HDRLoader} from '/HDRLoader.js';
@@ -140,7 +142,7 @@ function elapse(minutes){
 }
 const album=readAlbum({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
 const weather=save.weather;
-const fabricWet=[0,0];
+const airAtPlayer={},atRest={shelter:1,far:true};
 const chapter=()=>nextChapter(save,life,!!cycling);
 let afterRain=false;
 let completion=null;
@@ -505,6 +507,10 @@ const jumpDuration=2*jumpImpulse/gravity;
 const onCycle=()=>travel==='bicycle'||travel==='motorbike';
 const originalAvatar=tomi ?? makePerson({shirt:0x37635b,skin:0x825139,trousers:0x363b44});
 let avatar=originalAvatar;
+for(const lead of [tomi,tare]){
+  const suit=lead?.userData.muscles?.fabric;
+  if(suit)suit.external=true;
+}
 const driverId=()=>Number(avatar===tare);
 const wardrobe=new WeakMap();
 function changeOutfit(index){
@@ -5087,11 +5093,23 @@ function stationAction(){
   if(result?.leave&&divisionView.inside&&result.car==null)return showStation(false);
   if(result?.leave)leaveDivision(result.car);
 }
+// These scenes render on their own clock while the city is suspended.
+function roomFabric(dt,shelter){
+  if(!avatar.userData.muscles?.fabric.external)return;
+  const motion=avatar.userData.motion;
+  const speed=motion==='Walk'?1.65:motion==='Run'?3.55:0;
+  airAtPlayer.shelter=shelter;
+  airAtPlayer.airSpeed=airAtPlayer.splash=0;
+  airAtPlayer.yaw=avatar.rotation.y;
+  airAtPlayer.rain=weather.rain;
+  updateFabric(avatar,dt,speed,0,condition(avatar),avatar.userData.stride,motion,avatar.userData.daily,airAtPlayer);
+}
 function stationFrame(dt){
   const x=Number(heldKey('KeyD')||heldKey('ArrowRight'))-Number(heldKey('KeyA')||heldKey('ArrowLeft'));
   const z=Number(heldKey('KeyS')||heldKey('ArrowDown'))-Number(heldKey('KeyW')||heldKey('ArrowUp'));
   const info=stationSet.frame(dt,x+stick.amount*Math.sin(stick.bearing),z-stick.amount*Math.cos(stick.bearing),
     stick.amount>.85||heldKey('ShiftLeft')||heldKey('ShiftRight'));
+  roomFabric(dt,divisionView.hospital||(divisionView.inside&&avatar.position.z< -1.54));
   if(divisionView.hospital)get('stationExit').hidden=stationSet.busy();
   const button=get('stationAction');button.hidden=!info.action;
   write(button,(mobile?'':'E · ')+info.action);write(get('stationLine'),info.line);
@@ -5320,6 +5338,7 @@ function custodyFrame(dt){
   const rise=Math.max(1-ease(t,4,5.08),ease(c.exit,0,.96));
   setTask(avatar,waiting?{seated:true,rise,start:0}:{kind:'restrain',start:0},t);
   avatar.userData.animate(t,c.exit>1?1.42:0,dt,c.exit>1?'Walk':'Idle');
+  roomFabric(dt,true);
   for(let i=0;i<2;i++){
     const point=c.targets[i],ring=rings[i];
     if(c.wrists[i])c.wrists[i].getWorldPosition(point);
@@ -5672,7 +5691,10 @@ function simulation(dt,poseDT=dt) {
   const health=condition(avatar);
   health.controlled=true;health.energy=energy;
   const oldInjury=life.profile(driverId()).health.injury;
-  advanceBody(health,dt,travel==='foot'&&!crossing?v.length():0);
+  // Coasting provides airflow without the effort of driving the pedals.
+  const pedalling=travel==='bicycle'&&!boarding&&gas>0&&!brake&&!lift&&(!courseRide||courseRide.grounded);
+  const exertionSpeed=pedalling?gas*(3.2+Math.min(2.8,v.length()*.30)):0;
+  advanceBody(health,dt,travel==='foot'&&!crossing?v.length():exertionSpeed);
   life.recover(driverId(),health,dt,travel==='foot'?v.length():0);
   if(health.hurt>=.4&&oldInjury<.4&&mode==='free')dispatchNotice('Injured · Map → Call ambulance',4);
   if(travel==='foot'&&!crossing&&!boarding)breathing(health);
@@ -7141,19 +7163,21 @@ function runFrame(time) {
   const glint=soundscape?.frame(worldTime,active&&!paused&&!crossing?.flight?cityAcoustics:null,earAxis,crowd,!speech.hidden||!!boarding);
   if(glint&&!reducedVibration.matches)renderer.toneMappingExposure*=1+glint;
   renderer.toneMappingExposure*=(graphics.exposure??1)*lensState.gain;
-  const sheltered=indoors||Math.abs(player.position.x-flood.shelter.x)<3.96&&Math.abs(player.position.z-flood.shelter.z)<1.62;
+  const roofed=overhead(player.position,indoors,cycling?.surface(player.position.x,player.position.z),works?.origin,forecourt,spawn.yaw)>.55;
+  const inHall=Math.abs(player.position.x+666)<6.4&&hallZ.some(z=>Math.abs(player.position.z-z)<20);
+  const sheltered=roofed||inHall||Math.abs(player.position.x-flood.shelter.x)<3.96&&Math.abs(player.position.z-flood.shelter.z)<1.62;
   weatherFx.update(photoMode?0:dt,worldTime,weather,camera,player.position,yaw,travel==='car',v.length(),
     sheltered,day,renderer.getPixelRatio(),audioContext,active,crowd,
     travel==='car'?{axles:carModel.userData.axles,speed:-v.x*Math.sin(yaw)-v.z*Math.cos(yaw),slip:v.x*Math.cos(yaw)-v.z*Math.sin(yaw)}:null);
-  const condition=weatherLabel(weather);
+  const roadCondition=weatherLabel(weather);
   const badge=get('roadWeather');
-  badge.hidden=condition==='Dry';
+  badge.hidden=roadCondition==='Dry';
   const pooled=flood.streetDepth(player.position);
   const repairZone=(travel==='car'||!!cycle)&&repairs.zone(player.position.x,player.position.z)>.37;
   if(pooled>.03||repairZone)badge.hidden=false;
   const weatherCopy=pooled>.03?'Floodwater · '+Math.round(pooled*100)+' cm':
     repairZone?'Road works · Slow down':
-    travel==='car'&&weather.wetness>.55?condition+' · Reduced grip':condition;
+    travel==='car'&&weather.wetness>.55?roadCondition+' · Reduced grip':roadCondition;
   if(badge.textContent!==weatherCopy) badge.textContent=weatherCopy;
   refreshClock();
   if (audioContext) {
@@ -7167,12 +7191,26 @@ function runFrame(time) {
     trial.guide.avatar.userData.animate(worldTime,0,dt);
   hud();
   const marinaView=district.local()||!!crossing||travel==='boat'||travel==='jetski'||Math.hypot(player.position.x-marina.x,player.position.z-marina.z)<126;
-  if(active&&!paused){
-    const lead=driverId();
-    fabricWet[lead]=fabricStep(fabricWet[lead],sheltered||travel==='car'?0:weather.rain,dt);
-    fabricWet[1-lead]=fabricStep(fabricWet[1-lead],0,dt);
+  // The rider's mixer can be stationary for a whole journey. Advance the
+  // outfit once per live frame, including the open-air speed of the vehicle.
+  const suit=avatar.userData.muscles?.fabric;
+  if(active&&!paused&&suit){
+    const speed=v.length(),foot=travel==='foot',enclosed=travel==='car'||sheltered||!!crossing?.flight;
+    // The other playable character rests off screen between switches.
+    const resting=(avatar===tare?tomi:tare)?.userData.muscles?.fabric;
+    if(resting?.ready)advanceFabric(resting,dt,atRest);
+    airAtPlayer.position=player.position;
+    airAtPlayer.shelter=enclosed;
+    airAtPlayer.yaw=yaw;
+    airAtPlayer.rain=weather.rain;
+    airAtPlayer.airSpeed=foot||enclosed?0:Math.min(13,speed);
+    airAtPlayer.splash=foot?Math.min(1,pooled*3.6+weather.wetness*Math.max(0,speed-.9)*.071):
+      afloat?Math.min(.62,speed*.035):onCycle()?weather.wetness*Math.min(.53,speed*.049):0;
+    const strideSpeed=walkSpeed<0?-speed:speed;
+    updateFabric(avatar,dt,foot?strideSpeed:0,foot?walkTurn:steer,condition(avatar),avatar.userData.stride,
+      foot?avatar.userData.motion:'Ride',avatar.userData.daily,airAtPlayer);
   }
-  characterClimate(worldTime,travel==='foot'?v.length():onCycle()?v.length()*.6:0,life.profile(driverId()).energy,fabricWet[driverId()],scene.environmentIntensity*(indoors?.56:1));
+  characterClimate(worldTime,travel==='foot'?v.length():onCycle()?v.length()*.6:0,life.profile(driverId()).energy,suit?.rain.value??0,scene.environmentIntensity*(indoors?.56:1));
   link.terminal.render(player.position,life.passenger,!!crossing?.shuttle);
   quay.cull(compact?frustum:null);
   link.update(player.position,compact,linkStage>0,worldTime,save.minute,compact?frustum:null,v,far);

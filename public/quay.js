@@ -1041,6 +1041,7 @@ export function makeQuay(scene,character,district){
     recordTeam(minute,near&&Math.abs(player.x-centerX-rx)<24&&player.z>shoreZ+24);
     for(const p of locals){
       const a=p.avatar,here=a.position;
+      a.userData.underCover=indoor(here.x,here.z);
       if(p.offDuty&&!p.evacuating){a.visible=false;continue}
       if(p.evacuating){
         a.visible=near;

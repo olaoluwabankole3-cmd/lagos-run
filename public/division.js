@@ -425,6 +425,7 @@ export function divisionScene({central,officer,visitor,shadow,vehicle,life,garag
     const turn=heading-patrol.rotation.y;
     patrol.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-6*dt));
     for(const [i,a] of people.entries()){
+      a.userData.underCover=a.position.z< -1.54;
       if(a===patrol){a.userData.animate(time,walking?.6:0,dt,walking?'Walk':'Idle');continue;}
       const seated=a===waiting||a===detective||a===detainee;
       const at=a.position.distanceTo(h)<3.45;

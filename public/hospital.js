@@ -161,7 +161,7 @@ export function hospital({second,staff,shadow,life,click}){
     room.add(batch);
   }
   const staffList=[8,9,9,6].map((role,i)=>{
-    const person=staff(i);person.rotation.order="YXZ";uniform(person,role);room.add(person);return person;
+    const person=staff(i);person.userData.underCover=true;person.rotation.order="YXZ";uniform(person,role);room.add(person);return person;
   });
   const [doctor,nurse,clerk,porter]=staffList;
   const shade=shadow();room.add(shade);

@@ -130,6 +130,7 @@ export function terminalScenery(scene,section,solid,origin,person){
      const near=!ride&&Math.hypot(p.x+667,p.z-z)<32;
      a.visible=near;bag.visible=false;
      if(!near)continue;
+     a.userData.underCover=true;
      // Travellers queue on the counter side of the aisle, leaving a clear path to every desk.
      const t=(clock+j*10+i*3)%50;
      const path=[[0,-659,-7],[5,-668.38,-7],[7,-668.38,-3],[11,-668.38,-3],

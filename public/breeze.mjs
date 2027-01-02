@@ -1,11 +1,11 @@
 // Metres per second. Keep headings continuous at weather transitions.
-export const wind={flow:{value:[1,0]},clock:{value:0},contact:{value:[0,0,0,0]},wet:{value:0}};
+export const wind={rain:0,flow:{value:[1,0]},clock:{value:0},contact:{value:[0,0,0,0]},wet:{value:0}};
 export function setBreeze(time,rain,wetness,pos,radius){
   const a=-.36+.38*Math.sin(time*.092)+.18*Math.sin(time*.41);
   const strength=(1.65+2.55*rain)*(.91+.24*Math.sin(.69*time)+.13*Math.sin(1.37*time));
   const v=wind.flow.value;
   v[0]=Math.cos(a)*strength;v[1]=Math.sin(a)*strength;
-  wind.clock.value=time;wind.wet.value=wetness;
+  wind.rain=rain;wind.clock.value=time;wind.wet.value=wetness;
   const p=wind.contact.value;
   p[0]=pos.x;p[1]=pos.z;p[2]=pos.y;p[3]=radius;
 }

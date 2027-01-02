@@ -187,14 +187,15 @@ export function fitHands(actor,profile){
   detail.userData.detailLevels=low.userData.detailLevels=()=>levels;
   const mat=new MeshStandardMaterial({vertexColors:true,roughness:.61});
   mat.name='Articulated hands';
-  mat.customProgramCacheKey=()=>'hand-skin-133';
-  mat.onBeforeCompile=shader=>{
+  mat.customProgramCacheKey=()=>'hand-skin-134';
+  mat.onBeforeCompile=function(shader){
+    shader.uniforms.skinMoisture=this.userData.skinMoisture;
     shader.uniforms.handTexture=skinField;
     shader.vertexShader='attribute float nail; varying vec4 handPatch;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       handPatch=vec4(position,nail);
     `);
-    shader.fragmentShader='varying vec4 handPatch; uniform sampler2D handTexture;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader='varying vec4 handPatch; uniform sampler2D handTexture; uniform vec4 skinMoisture;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 uvHand=handPatch.yz*20.+handPatch.xx*vec2(7.3,12.8);
       vec4 pore=texture2D(handTexture,uvHand);
@@ -210,7 +211,9 @@ export function fitHands(actor,profile){
     `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
       normal=normalize(normal+textureWeight*vec3((pore.rg-.5)*.19,grain*.036));
-      roughnessFactor=mix(roughnessFactor,.32,polish);
+      float waterFilm=max(skinMoisture.z,skinMoisture.w*.36);
+      roughnessFactor=mix(roughnessFactor,.32,polish)*(1.-.46*waterFilm);
+      diffuseColor.rgb*=1.-.083*waterFilm;
     `);
   };
   const hands=new SkinnedMesh(detail,mat);

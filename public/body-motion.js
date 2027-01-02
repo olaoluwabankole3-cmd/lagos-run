@@ -1,4 +1,7 @@
 import {Color,BufferAttribute,MathUtils,Matrix4,Vector3,Quaternion} from '/three.module.js';
+import {wind,gust} from './breeze.mjs';
+import {fabricState,advanceFabric,changeFabric} from './fabric.mjs';
+import {tailoring,dressSurface} from './fabric-surface.js';
 import {trimScan,dimensions} from './hand-mesh.js';
 
 // Relative soft tissue response of each scan.
@@ -22,6 +25,9 @@ export function anatomy(mesh,id){
   const origin=name=>v().setFromMatrixPosition(relative(name).invert());
   const center=origin('root');
   const meters=v().setFromMatrixColumn(relative('root'),0).length();
+  const fit=new Uint8Array(a.count*4);
+  tailoring(mesh,id,center,meters,fit);
+  g.setAttribute('tailoring',new BufferAttribute(fit,4,true));
   const limbs=['L','R'].map((side,j)=>{
     const arm=origin('upperarm01'+side),elbow=origin('lowerarm01'+side);
     const thigh=origin('upperleg01'+side),knee=origin('lowerleg01'+side);
@@ -74,6 +80,14 @@ export function anatomy(mesh,id){
         const front=.5-.5*u.z*meters/r;
         const bias=k===0?.22+.78*front:k===3?1.18-.62*front:.76;
         d.copy(u).multiplyScalar(belly*bias*definition*part.amount/r);
+        // Deltoids roll into the upper arm. A shortening biceps tightens
+        // near the elbow while the triceps belly shifts up the arm.
+        const axial=1-Math.abs(u.y*meters/r);
+        const cap=k===0?(1-s(f,.08,.41))*axial:0;
+        const taper=k===0?s(f,.65,.89)*(1-s(f,.89,1))*front:0;
+        d.multiplyScalar(1+.48*front+.22*cap);
+        d.addScaledVector(u,definition*(.009*cap-.003*taper)*s(f,0,.12)/r);
+        d.addScaledVector(part.axis,-.011*belly*front*definition);
         zone=part.zone;
         break;
       }
@@ -94,7 +108,7 @@ export function anatomy(mesh,id){
 export function motionSurface(mat,profile){
   mat.userData.movingBody=true;
   const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-  mat.customProgramCacheKey=()=>key+'-body-133';
+  mat.customProgramCacheKey=()=>key+'-body-134';
   mat.onBeforeCompile=function(shader,renderer){
     previous.call(this,shader,renderer);
     const rig=live.get(this);
@@ -118,13 +132,47 @@ export function motionSurface(mat,profile){
         transformed+=tissue.xyz*(contraction/131068.);
       }
     `);
+    dressSurface(shader,rig,this);
   };
 }
 
-export function movementLayer(actor,seed){
+// A moving character feels the air in body space. Use the actual weather
+// field, including gusts at this character's location, even in a crowd.
+export function updateFabric(actor,dt,speed,turn,body,phase,name,task,exterior){
+  const suit=actor.userData.muscles?.fabric;
+  if(!suit||dt<=0)return;
+  const pose=suit.pose;
+  const covered=exterior?.shelter??(actor.userData.underCover||name==='Ride'||task?.kind==='shop');
+  const yaw=exterior?.yaw??actor.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+  const [x,z]=wind.flow.value;
+  const far=!!(actor.userData.distantPose||actor.userData.outOfView);
+  const point=exterior?.position??actor.position;
+  const g=far?1:gust(point.x,point.z,wind.clock.value);
+  pose.windX=g*(x*c-z*s);pose.windZ=g*(x*s+z*c);
+  pose.speed=speed;pose.airSpeed=exterior?.airSpeed??0;
+  pose.turn=turn;pose.phase=phase??0;pose.far=far;
+  pose.effort=body.effort;pose.breath=body.air;
+  pose.rain=exterior?.rain??actor.userData.damp?.rain??wind.rain;
+  pose.splash=exterior?.splash??(wind.wet.value*clamp((Math.abs(speed)-.8)*.072,0,.41));
+  pose.umbrella=task?.kind==='umbrella'?task.open:0;
+  pose.shelter=covered?1:0;
+  if(covered)pose.splash=0;
+  pose.compression=name==='Crouch'||name==='Ride'||name==='Crawl'||task?.seated?1:name==='Sneak'?.7:0;
+  pose.landing=name==='Land'||name==='Roll'?1:0;
+  if(body.outfit!=null&&suit.outfit!==body.outfit){
+    if(suit.outfit!=null)changeFabric(suit);
+    suit.outfit=body.outfit;
+  }
+  advanceFabric(suit,dt,pose);
+}
+export function movementLayer(actor,seed,profile){
   const bone=name=>actor.getObjectByName(name);
-  const rig={flex:{value:new Float32Array(4)},palms:{value:new Float32Array(4)},loadPose:{value:new Float32Array(3)}};
-  actor.traverse(o=>{if(o.material?.userData.movingBody)live.set(o.material,rig)});
+  const rig={fabric:fabricState(profile),flex:{value:new Float32Array(4)},palms:{value:new Float32Array(4)},loadPose:{value:new Float32Array(3)}};
+  rig.fabric.pose={};
+  actor.traverse(o=>{
+    if(o.material?.userData.movingBody)live.set(o.material,rig);
+    if(o.name==='Hands')o.material.userData.skinMoisture={value:rig.fabric.water};
+  });
   const sides=['L','R'].map(side=>({
     clavicle:bone('clavicle'+side),upper:bone('upperarm01'+side),
     elbow:bone('lowerarm01'+side),hand:bone('wrist'+side),knee:bone('lowerleg01'+side)
@@ -184,7 +232,9 @@ export function movementLayer(actor,seed){
         const phase=stride==null?0:(stride+.5*i)%1;
         const active=stride!=null&&name!=='Crawl';
         const drive=active?Math.max(0,Math.sin(phase*Math.PI*2)):0;
-        const strength=(grip?.74:running?.54:.065)+.31*Math.sqrt(Math.max(0,1-elbow.quaternion.w**2))+.12*body.effort;
+        const bent=Math.sqrt(Math.max(0,1-elbow.quaternion.w**2));
+        const strength=(grip?.48:running?.27:.048)+.62*bent+.12*body.effort+
+          (running?.095*drive:0)+(fight?.hand===sign?.15*(fight.reach||0):0);
         let curl=fight?.88-.24*(fight.armed||0)-.26*(fight.grip||0):grip?.79:running?.46:.12+.078*drive+.035*variation;
         let point=0;
         if(task&&!fight){

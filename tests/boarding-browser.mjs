@@ -120,7 +120,18 @@ window.checkAccess=({kind,lead,photos,fleet})=>{
   const start=player.position.clone();
   if(kind!=='parked'){
     keys.add('KeyW');
-    for(let i=0;i<42;i++)simulation(fixedStep);
+    let pedalDifference=0;
+    for(let i=0;i<42;i++){
+      simulation(fixedStep);
+      if(kind==='bicycle'){
+        const leg=avatar.userData.muscles.flex.value;
+        pedalDifference=Math.max(pedalDifference,Math.abs(leg[2]-leg[3]));
+      }
+    }
+    if(kind==='bicycle'){
+      check(pedalDifference>.015,'legs stayed locked together');
+      check(condition(avatar).effort>.03,'no effort while pedalling');
+    }
     keys.delete('KeyW');
     check(player.position.distanceTo(start)>.02,'stationary');
   }

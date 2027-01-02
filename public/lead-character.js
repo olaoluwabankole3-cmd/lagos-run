@@ -1,14 +1,13 @@
 import {fitHands} from '/hand-mesh.js';
 import {articulate,grip as gripFingers,handCenter,turnWrist} from '/hands.js';
 import {soles} from '/shoe-fit.mjs';
-import {anatomy,movementLayer,motionSurface} from '/body-motion.js';
+import {anatomy,movementLayer,motionSurface,updateFabric} from '/body-motion.js';
 import {skinField} from '/skin-field.js';
 import {groom} from '/groom.js';
 import {eyes as landmarks,eyeDetail,drape,clothNormal} from '/portrait-detail.js';
 import {contactLight} from '/render-budget.js';
 import {coast} from '/daylight.js';
 import {condition,advanceBody,stumble} from './condition.mjs';
-import {flutter} from './breeze.mjs';
 import {dailyRig} from '/daily.js';
 import {facialRig,socialCue,blinkAt} from '/face.mjs';
 import { AnimationMixer, LoopOnce, Color, MathUtils, Quaternion, Vector3 } from '/three.module.js';
@@ -31,12 +30,12 @@ function briggsSurface(mat){
   const u=mat.userData.briggs={rig:facialRig(),tone:{value:new Color(1,1,1)},print:{value:0},blink:{value:0}};
   mat.customProgramCacheKey=()=>'briggs-atlas-2';
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{gaze:u.rig.gaze,vestTone:u.tone,printVest:u.print,blinkLid:u.blink,uRain:climate.uRain,uSweat:climate.uSweat});
+    Object.assign(shader.uniforms,{gaze:u.rig.gaze,vestTone:u.tone,printVest:u.print,blinkLid:u.blink,uSweat:climate.uSweat});
     shader.vertexShader='uniform vec2 gaze; varying vec3 bindPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       bindPoint=position*.9445+vec3(.0023,.9417,-.1175);
     `);
-    shader.fragmentShader='uniform vec2 gaze; varying vec3 bindPoint; uniform vec3 vestTone; uniform float printVest,blinkLid,uRain,uSweat;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform vec2 gaze; varying vec3 bindPoint; uniform vec3 vestTone; uniform float printVest,blinkLid,uSweat;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 c=diffuseColor.rgb;
@@ -54,7 +53,7 @@ function briggsSurface(mat){
         if(bindPoint.y>1.63&&bindPoint.z<-.08){
           roughnessFactor=max(.51,roughnessFactor);
         }
-        float moisture=max(uRain,uSweat*(1.-cloth)*.65);
+        float moisture=max(regionalRain(),uSweat*(1.-cloth)*.65);
         roughnessFactor=mix(roughnessFactor,.34,moisture*.72);
         diffuseColor.rgb*=1.-moisture*(.08+.17*cloth);
       `);
@@ -78,7 +77,7 @@ function portraitSurface(mat,index){
     Object.assign(shader.uniforms,{
       skinField,lidTone:{value:lidTones[index]},clothPose:performances.get(this).cloth,lidShape:{value:[width,upper,lower,tilt]},irisRadius:{value:iris},
       eyePair:{value:[lx,ly,rx,ry]},eyeDepth:{value:depth},portraitLight:climate.uSkyFill,
-      portraitSun:coast.sunBearing,portraitCloud:coast.cloudCover,portraitRain:climate.uRain,attention:this.userData.attention??{value:[0,0,0]}
+      portraitSun:coast.sunBearing,portraitCloud:coast.cloudCover,attention:this.userData.attention??{value:[0,0,0]}
     });
     shader.vertexShader=drape+'varying vec3 atlasPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
@@ -88,11 +87,8 @@ function portraitSurface(mat,index){
         transformed+=normal*drapeHeight(garment)*.68;
       }
     `);
-    // Eye-relative bind space excludes the face and hands, even while crouched.
-    shader.vertexShader='uniform float portraitRain; uniform vec4 eyePair;\n'+shader.vertexShader;
-    flutter(shader,`(1.-smoothstep(.115,.19,abs(position.x)))*
-      smoothstep(.27,.52,eyePair.y-position.y)*(1.-smoothstep(.66,.78,eyePair.y-position.y))`,'portraitRain');
-    shader.fragmentShader='uniform sampler2D skinField; varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform vec3 portraitSun; uniform float portraitCloud,eyeDepth,portraitLight,portraitRain;\n'+shader.fragmentShader
+    shader.vertexShader='uniform vec4 eyePair;\n'+shader.vertexShader;
+    shader.fragmentShader='uniform sampler2D skinField; varying vec3 atlasPoint; uniform vec4 eyePair; uniform vec3 attention; uniform vec3 portraitSun; uniform float portraitCloud,eyeDepth,portraitLight;\n'+shader.fragmentShader
     .replace('void main() {',eyeDetail+drape+clothNormal+'void main() {')
     .replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
@@ -121,6 +117,7 @@ function portraitSurface(mat,index){
       `:''}
       float fabric=1.-smoothstep(-.24,-.145,local.y);
       float nearDetail=1.-smoothstep(2.8,7.,vViewPosition.z);
+      float portraitRain=regionalRain();
       float wetFace=portraitRain;
       ${lead?'wetFace=max(wetFace,uSweat*.63);fabric=cloth;':''}
       vec2 ax=dFdx(atlasPoint.xy),ay=dFdy(atlasPoint.xy);
@@ -420,7 +417,7 @@ function surfaceMotion(mat){
     shader.vertexShader=common+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       bodyUV=position;
-      ${skin?'':`
+      ${skin||cloth?'':`
         float phase=dot(position,vec3(5.1,8.1,2.4));
         float air=sin(phase+uGameTime*3.6)+.48*sin(phase*1.7-uGameTime*5.8);
         float fold=sin(phase*2.+uGameTime*10.5)*uFabric;
@@ -428,7 +425,6 @@ function surfaceMotion(mat){
         transformed+=normal*offset*${cloth?'.0052':'.012'};
       `}
     `);
-    if(cloth)flutter(shader,'.68','uRain');
     const shirt=/shirt|ribbed cotton|work trousers/i.test(mat.name);
     if(shirt){
       shader.uniforms.clothPose=performances.get(this)?.cloth??{value:[0,0,0]};
@@ -446,7 +442,8 @@ function surfaceMotion(mat){
       #include <roughnessmap_fragment>
       vec3 cells=floor(bodyUV*134.);
       float breakup=fract(sin(dot(cells,vec3(17.21,53.3,9.7)))*8391.);
-      float wet=max(uRain,uSweat*.84);
+      float localRain=${this.userData.movingBody?'regionalRain()':'uRain'};
+      float wet=max(localRain,uSweat*.84);
       ${skin?`
         ${tomi?`
         // Rest coordinates for the quantized Tomi skin mesh, in metres.
@@ -470,8 +467,8 @@ function surfaceMotion(mat){
           diffuseColor.rgb=mix(vec3(.012,.048,.22),vec3(.73,.82,.93),dye)*(.94+.06*sin(bodyUV.y*440.));
         }
         float fibre=sin(bodyUV.y*625.)*sin(bodyUV.x*487.);
-        diffuseColor.rgb*=(1.-uRain*.29)*(1.+fibre*.036*(1.-smoothstep(.001,.005,length(fwidth(bodyUV)))));
-        roughnessFactor*=1.-.19*uRain;
+        diffuseColor.rgb*=(1.-localRain*.29)*(1.+fibre*.036*(1.-smoothstep(.001,.005,length(fwidth(bodyUV)))));
+        roughnessFactor*=1.-.19*localRain;
       `:`
         roughnessFactor=clamp(roughnessFactor-.19*breakup-.23*uRain,.28,1.);
       `}
@@ -488,7 +485,7 @@ function surfaceMotion(mat){
       float nap=1.-abs(dot(normal,normalize(vViewPosition)));
       outgoingLight+=uSkyFill*(.52+.43*normal.y)*(
         vec3(.006,.008,.011)+vec3(.058,.064,.075)*nap*nap+
-        diffuseColor.rgb*vec3(.21,.25,.32))*(1.-.56*uRain);
+        diffuseColor.rgb*vec3(.21,.25,.32))*(1.-.56*localRain);
       #include <opaque_fragment>
     `);
     if(skin&&mat.map)shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`
@@ -827,7 +824,7 @@ function animateCharacter(scene,animations,name) {
   if(scene.userData.face)scene.userData.face.seed=phaseOffset;
   const legs=['L','R'].map((side,i)=>supportLeg(scene,side,soles[profile][i]));
   const floorPoint=new Vector3();
-  const movement=movementLayer(scene,phaseOffset);
+  const movement=movementLayer(scene,phaseOffset,profile);
   scene.userData.muscles=movement.rig;
   const fingers=articulate(scene,profile,movement.rig);
   let glanceYaw=0,passing=null,lookUntil=0,nextLook=0;
@@ -1050,6 +1047,8 @@ function animateCharacter(scene,animations,name) {
     }else recover?.reset();
     movement.resolve(dt,name,stride,body,cue,plan,scene.userData.fight,snap);
     fingers(_time,dt,stride,plan,cue,scene.userData.fight,snap);
+    if(!movement.rig.fabric.external&&!snap)
+      updateFabric(scene,dt,speed,turn,body,stride,requested||name,plan);
     scene.userData.motion=movingBrace?requested:current;
     scene.userData.stride=stride;
   };
@@ -1068,6 +1067,7 @@ function civilian(template,animations,{index=0,young=false,clerk=false,street=fa
   // private mixer and skeleton while keeping the same GPU geometry and maps.
   person.userData=model?{citizen:Number(model[1])}:{};
   if(street)person.userData.damp={value:0};
+  if(clerk)person.userData.underCover=true;
   const [shirt,trousers]=wardrobe[index%wardrobe.length];
   const variants=new Map();
   let head=null;
@@ -1099,13 +1099,6 @@ function civilian(template,animations,{index=0,young=false,clerk=false,street=fa
         newMaterial.roughness=Math.max(.68,newMaterial.roughness??.8);
       }
       if((young||clerk)&&/facial hair|goatee|salt in beard/i.test(mat.name)) newMaterial.visible=false;
-      if(street){
-        const compile=newMaterial.onBeforeCompile;
-        newMaterial.onBeforeCompile=function(shader,renderer){
-          compile.call(this,shader,renderer);
-          for(const id of ['uRain','portraitRain'])if(shader.uniforms[id])shader.uniforms[id]=person.userData.damp;
-        };
-      }
       variants.set(mat,newMaterial);
       return newMaterial;
     });
@@ -1258,6 +1251,10 @@ export function riderPose(actor,style,t,side,model,steer=0,door=0,passenger=fals
       muscles.palms.value[offset]=hold+handle;
       muscles.palms.value[offset+1]=(hold+handle)*.88;
       muscles.flex.value[offset/2]=.14+.28*hold+.12*Math.abs(steer);
+      // Use the solved knee angle on each side, including unequal pedal heights.
+      const bend=Math.sqrt(Math.max(0,1-bones['lowerleg01'+suffix].quaternion.w**2));
+      muscles.flex.value[2+offset/2]=.07+bend*(cycle?.85:.45);
+      muscles.loadPose.value[offset/2]=cycle?.53*(1-bend):.03;
     }
     rest.lerp(hand,reach);
     const opening=car&&outside?door*(1-smooth(t,.36,.7)):0;

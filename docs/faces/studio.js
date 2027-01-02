@@ -1,3 +1,4 @@
+import {fabricStudio} from './fabric.js';
 import {handStudio} from './hands.js';
 import {motionStage} from './motion.js';
 import * as T from '/three.module.js';
@@ -21,7 +22,8 @@ const slug=name=>name.split(' ')[0].toLowerCase();
 let renderer,actor,index=0,ticket=0,portrait=true,yaw=-.19,angle=yaw,start=0,time=0,last=0;
 let delivery,comparison=false,motion=false,slow=false,paused=false;
 const stageMotion=motionStage(scene),handsView=handStudio();
-let hands=false;
+const clothView=fabricStudio(scene,stageMotion);
+let hands=false,fabric=false;
 $('half').onclick=()=>selected($('half'),slow=!slow);
 function pause(state){
   paused=state;
@@ -77,19 +79,19 @@ function perform(next){
   $('hint').textContent=delivery?'':'Drag to rotate';
 }
 function buttons(){
-  const title=hands?'Hand movement':motion?'Movement':'Expression';
+  const title=fabric?'Movement':hands?'Hand movement':motion?'Movement':'Expression';
   $('actionLabel').textContent=title;
   $('actions').replaceChildren();
   $('actions').setAttribute('aria-label',title);
-  const labels={Natural:'At rest',Talk:'Speak'};
-  const items=hands?['Bottle','Phone','Umbrella','Point','Fist','Pose']:motion?['Walk','Run','Sprint','Crouch','Wave','Point']:['Natural','Smile','Doubt','Focus','Talk','Listen'];
+  const labels={Idle:'Rest',Natural:'At rest',Talk:'Speak'};
+  const items=fabric?['Idle','Walk','Sprint','Crouch','Run','Wave']:hands?['Bottle','Phone','Umbrella','Point','Fist','Pose']:motion?['Walk','Run','Sprint','Crouch','Wave','Point']:['Natural','Smile','Doubt','Focus','Talk','Listen'];
   for(const item of items){
     const b=document.createElement('button');
     b.textContent=labels[item]||item;
-    b.dataset[hands?'hand':motion?'move':'expression']=item;
-    selected(b,item===(hands?handsView.action:motion?stageMotion.action:'Natural'));
+    b.dataset[fabric?'fabric':hands?'hand':motion?'move':'expression']=item;
+    selected(b,item===(fabric?'Run':hands?handsView.action:motion?stageMotion.action:'Natural'));
     b.onclick=()=>{
-      if(!motion&&!hands)return perform(item);
+      if(!motion&&!hands&&!fabric)return perform(item);
       for(const el of $('actions').children)selected(el,el===b);
       if(hands)handsView.select(item);
       else stageMotion.select(item);
@@ -111,7 +113,7 @@ function release(model){
 async function show(id){
   const request=++ticket;
   stop();
-  stageMotion.set(null);handsView.set(null);
+  stageMotion.set(null);handsView.set(null);clothView.set(null);
   if(actor)scene.remove(actor);
   actor=null;
   index=(id+cast.length)%cast.length;
@@ -121,7 +123,8 @@ async function show(id){
   $('note').textContent=i===10?'Speak plays Tare’s temporary voice track. Listen shows a silent reaction.':'Speak and Listen use silent dialogue animation.';
   if(motion)$('note').textContent='Drag to turn the camera. Slow the movement or pause to inspect a pose.';
   if(hands)$('note').textContent='Drag to rotate. Choose Pose to move each finger on either hand.';
-  history.replaceState(null,'',location.pathname+(hands?'?hands':motion?'?motion':comparison?'?compare':'')+'#'+slug(name));
+  if(fabric)$('note').textContent='Sprint to work up a sweat. Switch from rain to shelter to watch the fabric dry.';
+  history.replaceState(null,'',location.pathname+(fabric?'?fabric':hands?'?hands':motion?'?motion':comparison?'?compare':'')+'#'+slug(name));
   const list=$('cast'),card=list.children[index];
   for(const b of list.children)selected(b,card===b);
   list.scrollLeft=card.offsetLeft-list.firstChild.offsetLeft+(card.offsetWidth-list.clientWidth)*.5;
@@ -147,9 +150,11 @@ async function show(id){
     actor.position.set(0,0,0);
     actor.rotation.y=0;
     actor.userData.animate(time,0,0,'Idle',0,true);
-    if(motion||hands){
-      yaw=angle=hands?1.07:-1.04;
-      if(hands)handsView.set(actor);else stageMotion.set(actor);
+    if(motion||hands||fabric){
+      yaw=angle=fabric?-.55:hands?1.07:-1.04;
+      if(fabric)clothView.set(actor);
+      else if(hands)handsView.set(actor);
+      else stageMotion.set(actor);
       pause(false);
       $('hint').textContent='';
       return;
@@ -166,21 +171,26 @@ async function show(id){
     $('explain').textContent='Live 3D could not load. These are stills from both versions. Drag the divider to compare, or select Live 3D to try again.';
   }
 }
-function tab(compare,body=false,detail=false){
+function tab(compare,body=false,detail=false,clothing=false){
+  fabric=clothing;
+  selected($('fabric'),fabric);
   hands=detail;
   selected($('hands'),hands);
   motion=body;
+  if(fabric)stageMotion.select('Run');
+  else if(motion&&stageMotion.action==='Idle')stageMotion.select('Walk');
   buttons();
   selected($('motion'),motion);
-  $('playback').hidden=!motion&&!hands;
+  $('playback').hidden=!motion&&!hands&&!fabric;
   comparison=compare;
   $('compare').hidden=!compare;
-  $('angle').hidden=compare||body||hands;
+  $('angle').hidden=compare||body||hands||fabric;
   $('acting').hidden=$('hint').hidden=compare;
   $('explain').hidden=!compare;
-  selected($('still'),compare);selected($('live'),!compare&&!body&&!hands);
+  selected($('still'),compare);selected($('live'),!compare&&!body&&!hands&&!fabric);
   show(index);
 }
+$('fabric').onclick=()=>tab(false,false,false,true);
 $('hands').onclick=()=>tab(false,false,true);
 $('motion').onclick=()=>tab(false,true);
 $('live').onclick=()=>tab(false);$('still').onclick=()=>tab(true);
@@ -199,11 +209,11 @@ function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.max(0,Math.min(.1,(now-last)/1000));last=now;
   if(comparison||!actor||document.hidden)return;
-  if(motion||hands){
+  if(motion||hands||fabric){
     const step=paused?0:slow?dt*.5:dt;
     time+=step;
     yaw=T.MathUtils.damp(yaw,angle,19,dt);
-    (hands?handsView:stageMotion).tick(camera,time,step,yaw);
+    (fabric?clothView:hands?handsView:stageMotion).tick(camera,time,step,yaw);
     characterClimate(time,0,1,0,.32);
     renderer.render(scene,camera);
     return;
@@ -226,5 +236,8 @@ function frame(now){
 }
 index=Math.max(0,cast.findIndex(([,name])=>'#'+slug(name)===location.hash));
 const query=new URLSearchParams(location.search);
-tab(query.has('compare'),query.has('motion')&&!query.has('compare'),query.has('hands')&&!query.has('compare'));
+if(query.has('compare'))tab(true);
+else if(query.has('fabric'))tab(false,false,false,true);
+else if(query.has('hands'))tab(false,false,true);
+else tab(false,query.has('motion'));
 requestAnimationFrame(frame);

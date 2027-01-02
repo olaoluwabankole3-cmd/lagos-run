@@ -87,5 +87,8 @@ export function streetRain(p,rain,dt,interacting){
   m.open=allowed?approach(m.open||0,target?1:0,dt*(target?1.42:2)):0;
   m.hurry=!carries&&allowed&&rain>.44&&m.shower>=delay;
   m.moisture=fabricStep(m.moisture||0,rain*(1-.9*m.open),dt);
-  if(p.avatar.userData.damp)p.avatar.userData.damp.value=m.moisture;
+  if(p.avatar.userData.damp){
+    p.avatar.userData.damp.value=m.moisture;
+    p.avatar.userData.damp.rain=rain;
+  }
 }

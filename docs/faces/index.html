@@ -101,6 +101,23 @@ aside:has(#fingers:not([hidden])) #actions{grid-template-columns:repeat(3,1fr)}
 #joints input{height:20px}#poses{margin-top:4px}
 #stage:has(+#panel #fingers:not([hidden])){height:80svh}
 }
+#lenses:not([hidden]){display:flex;gap:2px;position:absolute;bottom:13px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:3px;border-radius:6px;background:#08120fd9}
+#lenses button{padding:8px 14px;border:none;font-size:12px}
+#sky{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 12px}
+#sky button{font-size:13px;padding:10px 5px}
+#conditions .label{margin-top:21px}
+.tabs button{font-size:13px}
+aside:has(#conditions:not([hidden])) #actions{grid-template-columns:repeat(3,1fr)}
+@media(max-width:780px) and (orientation:portrait){
+ #sky{grid-template-columns:repeat(4,1fr);gap:4px}
+ #conditions .label{display:none}
+}
+@media(max-height:560px) and (orientation:landscape){
+ #lenses:not([hidden]){bottom:6px}#lenses button{padding:6px 10px}
+ #sky{margin:8px 0 0;gap:4px}#sky button{font-size:12px;padding:7px 3px}
+ .tabs{gap:4px}.tabs button{font-size:11px}
+ aside:has(#conditions:not([hidden])) #note{display:none}
+}
 </style>
 </head>
 <body>
@@ -110,6 +127,7 @@ aside:has(#fingers:not([hidden])) #actions{grid-template-columns:repeat(3,1fr)}
 <div id="stage">
 <div id="angle" role="group" aria-label="Framing"><button aria-pressed="true" id="close">Portrait</button><button aria-pressed="false" id="wide">Outfit</button></div>
 <div id="playback" role="group" aria-label="Playback" hidden><button id="half" aria-pressed="false">½ speed</button><button id="pause">Pause</button></div>
+<div id="lenses" role="group" aria-label="Camera" hidden><button data-lens="Full" aria-pressed="false">Full body</button><button data-lens="Outfit" aria-pressed="true">Outfit</button><button data-lens="Skin" aria-pressed="false">Skin</button></div>
 <div id="hint" role="status">Loading the cast…</div><div id="line" aria-live="polite"></div>
 <div id="compare" hidden>
 <div class="frame" id="new"><img alt="Phase 13.1 portrait"><span class="badge">PHASE 13.1</span></div>
@@ -118,11 +136,15 @@ aside:has(#fingers:not([hidden])) #actions{grid-template-columns:repeat(3,1fr)}
 </div>
 </div>
 <aside id="panel">
-<div class="row"><small>Phase 13.3 &nbsp; / &nbsp; Cast</small><span id="count"></span></div>
+<div class="row"><small>Phase 13.4 &nbsp; / &nbsp; Cast</small><span id="count"></span></div>
 <h1 id="name"></h1><p id="role"></p>
-<div class="tabs"><button id="live" aria-pressed="true">Face</button><button id="motion" aria-pressed="false">Motion</button><button id="hands" aria-pressed="false">Hands</button><button id="still" aria-pressed="false">Compare</button></div>
+<div class="tabs"><button id="live" aria-pressed="true">Face</button><button id="motion" aria-pressed="false">Motion</button><button id="hands" aria-pressed="false">Hands</button><button id="fabric" aria-pressed="false">Fabric</button><button id="still" aria-pressed="false">Compare</button></div>
 <div id="acting"><div class="label" id="actionLabel">Expression</div>
 <div id="actions" role="group" aria-label="Expression"></div>
+<div id="conditions" hidden>
+<div class="label">Weather</div>
+<div role="group" aria-label="Weather" id="sky"><button data-sky="Dry" aria-pressed="false">Dry</button><button data-sky="Wind" aria-pressed="true">Wind</button><button data-sky="Rain" aria-pressed="false">Rain</button><button data-sky="Shelter" aria-pressed="false">Shelter</button></div>
+</div>
 <div id="fingers" hidden>
 <div id="joints" role="group" aria-label="Finger curl"></div>
 <div id="poses"><button id="relax">Open</button><button id="curl">Close</button><button id="switch">Left hand</button></div>

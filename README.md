@@ -133,3 +133,13 @@ The original character files stay intact. At load time, `hand-mesh.js` fits a pa
 `hands.js` blends gestures with movement. Each digit closes at its own speed. Cylindrical grips use the radius of the handle, while phones, banknotes, sleeves and carried boxes use separate poses. For a fixed object, give `reachFor` the world contact point and grip type. For a portable object, `holdProp` places its origin at the moving palm. A new prop needs its dimensions, contact point and orientation set up. The solver approximates soft contact and can clip during transitions.
 
 Serve `npm run build:static` output on port 3000. Run `node tests/hands-browser.mjs` and `MOBILE=1 node tests/hands-browser.mjs` to test the skinned fingertips, independent rigs, bottle and umbrella clearance, food and drink alignment, moving steering wheels and the market handoff. Run `node tests/hand-studio-browser.mjs` to exercise the touch controls and switch characters and tabs.
+
+## Phase 13.4 fabric, muscle movement and perspiration
+
+[Inspect fabric on the cast](https://lagos-run-ebon.vercel.app/faces/?fabric#tare). Choose **Sprint** for 10–15 seconds and switch between **Skin** and **Outfit**. Sweat builds on the skin before it shows through the shirt. Select **Rest** and **Wind**, then compare Tare’s fitted vest with Kunle’s kaftan. Try **Rain** followed by **Shelter** to watch the wet material cling and gradually dry. Drag to rotate, pause or slow the motion. This viewer runs the game’s character code independently of your save.
+
+The 13 outfits have individual sleeve, waist, hem, stretch and absorption settings in `public/fabric.mjs`. Each actor retains its own momentum, effort and moisture. Damped springs respond to starts, turns, stops, landings and wind. Rain reaches the shoulders first while surface water wets the legs. Umbrellas limit exposure above the waist. The skin, upper garment and lower garment dry at different rates.
+
+`public/fabric-surface.js` packs four bytes per vertex on the original skinned meshes. The shader moves loose areas before skinning and adds folds at the elbows, waist and knees. Muscle definition follows joint bend, load and the phase of each step. Distant actors can skip spring integration. This lightweight approach approximates contact with the body. Extreme poses can still produce clipping because the clothes share the character mesh.
+
+Run `npm test` for motion and moisture checks. Serve the static build on port 3000 and run `node tests/fabric-browser.mjs` and `MOBILE=1 node tests/fabric-browser.mjs` for WebGL checks across the full cast. Run `node tests/fabric-studio-browser.mjs` for the touch controls and layout in both orientations.
